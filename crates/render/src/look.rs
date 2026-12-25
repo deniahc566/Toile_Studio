@@ -71,6 +71,10 @@ pub struct FabricLook {
     pub sheen: f32,
     pub sheen_power: f32,
     pub sheen_both: bool,
+    /// A quilt's cells (v2 ticket 36): their size (m) and their pattern (1 diamonds, 2 squares,
+    /// 3 channels); 0 for another fabric.
+    pub quilt_size: f32,
+    pub quilt_pattern: u32,
 }
 
 impl FabricLook {
@@ -88,6 +92,8 @@ impl FabricLook {
         sheen: 0.0,
         sheen_power: 16.0,
         sheen_both: true,
+        quilt_size: 0.0,
+        quilt_pattern: 0,
     };
 
     /// The look of the placed pieces of the older tickets (the avatar's muslin): plain weave.
@@ -101,12 +107,11 @@ impl FabricLook {
         )
     }
 
-    /// The quilt's cells: `size` m, in `pattern` (1 diamonds, 2 squares, 3 channels), kept in the
-    /// slub's length and the twill's direction, which a quilt has no use for.
+    /// The quilt's cells: `size` m, in `pattern` (1 diamonds, 2 squares, 3 channels).
     pub fn quilted(self, pattern: u32, size: f32) -> Self {
         Self {
-            slub_length: size,
-            twill: pattern as f32,
+            quilt_size: size,
+            quilt_pattern: pattern,
             ..self
         }
     }
@@ -117,8 +122,8 @@ impl FabricLook {
         if self.weave != Weave::Quilted {
             return 0.0;
         }
-        let pattern = self.twill as u32;
-        let (mut a, mut b) = (u / self.slub_length, v / self.slub_length);
+        let pattern = self.quilt_pattern;
+        let (mut a, mut b) = (u / self.quilt_size, v / self.quilt_size);
         if pattern == 1 {
             let turn = std::f32::consts::FRAC_1_SQRT_2;
             (a, b) = ((a + b) * turn, (b - a) * turn);
@@ -137,7 +142,7 @@ impl FabricLook {
     /// `material.wgsl` is shaped for up to 9 mm).
     pub fn puff(&self) -> f32 {
         if self.weave == Weave::Quilted {
-            (0.13 * self.slub_length).min(0.006)
+            (0.13 * self.quilt_size).min(0.006)
         } else {
             0.0
         }
@@ -435,6 +440,7 @@ pub fn fabric_type_look(key: &str) -> Option<FabricLook> {
         "knit" => "cotton-jersey",
         "suiting" => "wool-suiting",
         "heavy-woven" => "cotton-twill",
+        "leather" => "leather",
         _ => return None,
     })
 }
@@ -588,6 +594,7 @@ mod tests {
             "knit",
             "suiting",
             "heavy-woven",
+            "leather",
         ] {
             assert!(fabric_type_look(key).is_some(), "{key}");
         }
@@ -619,6 +626,17 @@ mod tests {
         }
         assert!(look.puff() > 0.005);
         assert_eq!(preset_look("denim").unwrap().puff_at(0.03, 0.03), 0.0);
+    }
+
+    #[test]
+    fn a_quilts_cells_leave_the_weave_fields_as_they_are() {
+        // The topstitch's shader reads the slub and the twill of any fabric.
+        let look = preset_look("quilted").unwrap();
+        let cells = look.quilted(2, 0.1);
+        assert_eq!(
+            (cells.slub_length, cells.twill),
+            (look.slub_length, look.twill)
+        );
     }
 
     #[test]

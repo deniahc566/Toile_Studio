@@ -3,7 +3,7 @@
 // The thick materials (v2 ticket 36): leather, faux leather, wool coating, quilted cloth. They
 // have their own fragment stages (and pipelines), so a frame of any other fabric costs what it
 // cost. `Cloth.weave.x` says which (look.rs `Weave`), y the grain's cell (m); a quilt has in
-// `fibre.y` the size of a cell (m) and in `fibre.z` its pattern (1 diamonds, 2 squares,
+// `quilt.x` the size of a cell (m) and in `quilt.y` its pattern (1 diamonds, 2 squares,
 // 3 channels). `shine.x` is how strong the highlight is, `shine.y` how narrow.
 
 // The grain of leather at `p` (in cells): (height, crease). Pebbles with creases between them
@@ -36,9 +36,18 @@ fn wrinkles(m: vec2<f32>) -> f32 {
     return noise(m / vec2<f32>(19.0, 11.0)) + 0.5 * noise(m / vec2<f32>(7.0, 9.0) + vec2<f32>(3.7, 1.9));
 }
 
-// The puff of a quilt at `q` (cells): x the height (0 at a seam, 1 in the middle of a cell), yz
-// its slope in `q`, w the distance to the nearest seam in cells.
-fn quilt(q: vec2<f32>, pattern: u32) -> vec4<f32> {
+struct Puff {
+    // 0 at a seam, 1 in the middle of a cell.
+    height: f32,
+    // Of the height in `q`.
+    slope: vec2<f32>,
+    // The distance to the nearest seam and the place along that seam, in cells.
+    seam: f32,
+    along: f32,
+}
+
+// The puff of a quilt at `q` (cells).
+fn quilt(q: vec2<f32>, pattern: u32) -> Puff {
     // The two directions across the seams.
     var a = q;
     var ax = vec2<f32>(1.0, 0.0);
@@ -61,10 +70,11 @@ fn quilt(q: vec2<f32>, pattern: u32) -> vec4<f32> {
     }
     // Round, not a ridge along the middle: the wadding fills the cell.
     let root = sqrt(max(h, vec2<f32>(0.04)));
-    let height = root.x * root.y;
     let slope_a = dh.x / (2.0 * root.x) * root.y;
     let slope_b = dh.y / (2.0 * root.y) * root.x;
-    return vec4<f32>(height, ax * slope_a + ay * slope_b, min(d.x, d.y));
+    // A seam across `a.x` runs along `a.y`.
+    let along = select(a.x, a.y, d.x < d.y);
+    return Puff(root.x * root.y, ax * slope_a + ay * slope_b, min(d.x, d.y), along);
 }
 
 // What the highlights of a smooth surface mirror: a room with a soft panel on the key light's side,
@@ -92,10 +102,9 @@ fn material_light(in: ClothOut, front: bool, image_color: vec4<f32>) -> vec3<f32
     let duv_y = dpdy(in.uv.xy);
     let r1 = cross(dp_y, n0);
     let r2 = cross(n0, dp_x);
-    let weft_raw = (r1 * duv_x.x + r2 * duv_y.x) * sign(dot(dp_x, r1));
-    let warp_raw = (r1 * duv_x.y + r2 * duv_y.y) * sign(dot(dp_x, r1));
-    let weft = select(vec3<f32>(1.0, 0.0, 0.0), normalize(weft_raw), dot(weft_raw, weft_raw) > 1.0e-30);
-    let warp = select(vec3<f32>(0.0, 1.0, 0.0), normalize(warp_raw), dot(warp_raw, warp_raw) > 1.0e-30);
+    let threads = warp_and_weft(r1, r2, duv_x, duv_y) * sign(dot(dp_x, r1));
+    let warp = unit_or(threads[0], vec3<f32>(0.0, 1.0, 0.0));
+    let weft = unit_or(threads[1], vec3<f32>(1.0, 0.0, 0.0));
     // How the surface turns over a pixel: below 0 in a fold's hollow (darker), above on a ridge.
     let dn_x = dpdx(n0);
     let dn_y = dpdy(n0);
@@ -104,7 +113,7 @@ fn material_light(in: ClothOut, front: bool, image_color: vec4<f32>) -> vec3<f32
     // Millimetres along the weft and the warp, and how many a pixel spans.
     let m = in.uv.xy * 1000.0;
     let pixel = max(length(fwidth(m)) * 0.7071, 1.0e-4);
-    let inside = select(frame.light.w, 0.0, front);
+    let inside = inside_shade(front);
     var albedo = mix(cloth.albedo.rgb, image_color.rgb, image_color.a * select(1.0, 0.3, inside > 0.0));
     var strength = cloth.shine.x;
     var narrow = max(cloth.shine.y, 1.0);
@@ -117,11 +126,14 @@ fn material_light(in: ClothOut, front: bool, image_color: vec4<f32>) -> vec3<f32
         let cell = max(cloth.weave.y * 1000.0, 0.1);
         let fade = 1.0 - smoothstep(0.3, 0.8, pixel / cell);
         let natural = select(0.0, 1.0, kind == 11u);
-        let at = pebble(m / cell);
-        let dx = pebble(m / cell + vec2<f32>(0.12, 0.0)).x;
-        let dy = pebble(m / cell + vec2<f32>(0.0, 0.12)).x;
-        let depth = cloth.weave.z;
-        slope = vec2<f32>(dx - at.x, dy - at.x) / 0.12 * depth * fade;
+        // No work for a grain too small to see.
+        var at = vec2<f32>(0.0);
+        if fade > 0.0 {
+            at = pebble(m / cell);
+            let dx = pebble(m / cell + vec2<f32>(0.12, 0.0)).x;
+            let dy = pebble(m / cell + vec2<f32>(0.0, 0.12)).x;
+            slope = vec2<f32>(dx - at.x, dy - at.x) / 0.12 * cloth.weave.z * fade;
+        }
         // A hide has wrinkles and uneven color; a coated cloth is even.
         let w0 = wrinkles(m);
         let large = 1.0 - smoothstep(2.0, 7.0, pixel);
@@ -147,20 +159,27 @@ fn material_light(in: ClothOut, front: bool, image_color: vec4<f32>) -> vec3<f32
         cavity = 1.0 - 0.25 * hollow;
     } else {
         // Quilted: puffed cells between stitched seams, a fine plain weave on them.
-        let size = max(cloth.fibre.y * 1000.0, 5.0);
-        let q = quilt(m / size, u32(cloth.fibre.z + 0.5));
+        let size = max(cloth.quilt.x * 1000.0, 5.0);
+        let q = quilt(m / size, u32(cloth.quilt.y + 0.5));
         // How high the middle of a cell is, mm: less in small cells.
         let puff = min(0.13 * size, 9.0);
+        // Far away, where a cell is a few pixels, the puff's light fades into its mean.
+        let cells = 1.0 - smoothstep(size / 10.0, size / 4.0, pixel);
         // Gathers of the shell where the seam holds it in.
-        let near = 1.0 - smoothstep(0.02, 0.22, q.w);
+        let near = 1.0 - smoothstep(0.02, 0.22, q.seam);
         let gathers = vec2<f32>(noise(m / 5.0) - 0.5, noise(m / 5.0 + vec2<f32>(9.0, 2.0)) - 0.5);
-        slope = q.yz * puff / size + gathers * 0.45 * near * (1.0 - smoothstep(1.0, 3.0, pixel));
-        let d = q.w * size;
-        cavity = 1.0 - 0.45 * exp(-d / max(0.06 * size, 1.5)) - 0.15 * hollow - 0.1 * (1.0 - q.x);
-        // The row of stitches in the seam: dashes of 3 mm.
+        slope = q.slope * puff / size * cells + gathers * 0.45 * near * (1.0 - smoothstep(1.0, 3.0, pixel));
+        let d = q.seam * size;
+        // The groove at a seam is no narrower than a pixel, and as much lighter as it is wider.
+        let groove = max(0.06 * size, 1.5);
+        let wide = max(groove, pixel);
+        let in_seam = mix(0.45 * 2.0 * groove / size, 0.45 * exp(-d / wide) * groove / wide, cells);
+        cavity = 1.0 - in_seam - 0.15 * hollow - 0.1 * mix(0.3, 1.0 - q.height, cells);
+        // The row of stitches in the seam: dashes of 3 mm along it, gone where thinner than about
+        // a third of a pixel.
         let line = clamp((0.6 - d) / pixel + 0.5, 0.0, 1.0);
-        let along = fract((m.x + m.y) / 4.0);
-        thread = line * mix(step(along, 0.72), 0.72, smoothstep(1.0, 3.0, pixel));
+        let along = fract(q.along * size / 4.0);
+        thread = line * mix(step(along, 0.72), 0.72, smoothstep(1.0, 2.0, pixel)) * (1.0 - smoothstep(1.5, 3.5, pixel));
     }
     let bumped = n0 - (weft * slope.x + warp * slope.y);
     n = normalize(select(n0, bumped, dot(bumped, bumped) > 1.0e-12));
@@ -186,8 +205,7 @@ fn material_light(in: ClothOut, front: bool, image_color: vec4<f32>) -> vec3<f32
         let edge = pow(1.0 - max(dot(n0, to_eye), 0.0), 1.6);
         color += (albedo * 1.4 + vec3<f32>(0.05)) * edge * felt * (hemisphere + frame.key.rgb * 0.45);
     }
-    let edge = pow(1.0 - abs(dot(n0, to_eye)), 2.0);
-    color = mix(color, cloth.highlight.rgb, cloth.highlight.a * (0.18 + 0.82 * edge));
+    color = selection_tint(color, n0, to_eye);
     return color * (1.0 - inside);
 }
 
@@ -201,9 +219,11 @@ fn material_fs(in: ClothOut, @builtin(front_facing) front: bool) -> @location(0)
 @fragment
 fn material_logo_fs(in: ClothOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
     let st = image_coordinates(in.uv);
-    let within = all(st >= vec2<f32>(0.0)) && all(st <= vec2<f32>(1.0));
     let logo = textureSample(image, image_sampler, st);
+    let within = all(st >= vec2<f32>(0.0)) && all(st <= vec2<f32>(1.0));
+    // A logo does not show through to the inside (a still).
+    let shown = within && (front || frame.light.w <= 0.0);
+    let alpha = select(0.0, logo.a * cloth.map_o.z, shown);
     let color = material_light(in, front, vec4<f32>(logo.rgb, 1.0));
-    let alpha = select(0.0, logo.a, within);
     return vec4<f32>(color * alpha, alpha);
 }

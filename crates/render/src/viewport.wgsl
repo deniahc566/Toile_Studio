@@ -66,6 +66,8 @@ struct Cloth {
     map_s: vec4<f32>,
     map_t: vec4<f32>,
     map_o: vec4<f32>,
+    // A quilt's cells: x their size (m), y their pattern (1 diamonds, 2 squares, 3 channels).
+    quilt: vec4<f32>,
 }
 
 @group(0) @binding(0) var<uniform> frame: Frame;
@@ -464,6 +466,28 @@ fn weave_at(kind: u32, p: vec2<f32>, twill: f32) -> vec2<f32> {
     }
 }
 
+// The warp and the weft in the world, not yet of unit length, from the UV's derivatives on the
+// screen and `r1`, `r2` (the position's derivatives crossed with the normal).
+fn warp_and_weft(r1: vec3<f32>, r2: vec3<f32>, duv_x: vec2<f32>, duv_y: vec2<f32>) -> mat2x3<f32> {
+    return mat2x3<f32>(r1 * duv_x.y + r2 * duv_y.y, r1 * duv_x.x + r2 * duv_y.x);
+}
+
+fn unit_or(v: vec3<f32>, other: vec3<f32>) -> vec3<f32> {
+    return select(other, normalize(v), dot(v, v) > 1.0e-30);
+}
+
+// In a still, the back of a triangle is the inside of the garment (pieces are counterclockwise
+// seen from outside): how much darker it is.
+fn inside_shade(front: bool) -> f32 {
+    return select(frame.light.w, 0.0, front);
+}
+
+// A selected piece: the selection color at the silhouette, a light tint elsewhere.
+fn selection_tint(color: vec3<f32>, n0: vec3<f32>, to_eye: vec3<f32>) -> vec3<f32> {
+    let edge = pow(1.0 - abs(dot(n0, to_eye)), 2.0);
+    return mix(color, cloth.highlight.rgb, cloth.highlight.a * (0.18 + 0.82 * edge));
+}
+
 // A cloth fragment lit: the fabric's color with its structure, or `image_color` over it (a
 // print's or a logo's color, its alpha how much).
 fn cloth_light(in: ClothOut, front: bool, image_color: vec4<f32>) -> vec3<f32> {
@@ -500,16 +524,14 @@ fn cloth_light(in: ClothOut, front: bool, image_color: vec4<f32>) -> vec3<f32> {
     // The warp direction in the world (from the UV's derivatives), for the sheen.
     let duv_x = dpdx(in.uv.xy);
     let duv_y = dpdy(in.uv.xy);
-    let warp_raw = r1 * duv_x.y + r2 * duv_y.y;
-    let weft_raw = r1 * duv_x.x + r2 * duv_y.x;
-    let warp = select(vec3<f32>(0.0, 1.0, 0.0), normalize(warp_raw), dot(warp_raw, warp_raw) > 1.0e-30);
-    let weft = select(vec3<f32>(1.0, 0.0, 0.0), normalize(weft_raw), dot(weft_raw, weft_raw) > 1.0e-30);
+    let threads = warp_and_weft(r1, r2, duv_x, duv_y);
+    let warp = unit_or(threads[0], vec3<f32>(0.0, 1.0, 0.0));
+    let weft = unit_or(threads[1], vec3<f32>(1.0, 0.0, 0.0));
     // Slubs: streaks along the warp; mottle for a brushed fabric.
     let slub_length = max(cloth.fibre.y, 1.0e-4);
     let slub = noise(vec2<f32>(in.uv.x / (slub_length * 0.08), in.uv.y / slub_length)) - 0.5;
-    // In a still, the back of a triangle is the inside of the garment (pieces are counterclockwise
-    // seen from outside): darker, and its image faint.
-    let inside = select(frame.light.w, 0.0, front);
+    // The inside (a still): darker, and its image faint.
+    let inside = inside_shade(front);
     // The fabric's color: lighter where the weft is on top, slubs.
     var fabric = cloth.albedo.rgb * max(1.0 + cloth.weave.w * pattern.y * 1.6 + cloth.fibre.x * slub, 0.0);
     fabric = mix(fabric, vec3<f32>(0.9), clamp(cloth.weave.w * (pattern.y + 0.5) * 0.35 * fade, 0.0, 1.0) * step(0.2, cloth.weave.w));
@@ -537,9 +559,7 @@ fn cloth_light(in: ClothOut, front: bool, image_color: vec4<f32>) -> vec3<f32> {
     let body = albedo * (hemisphere + frame.key.rgb * diffuse);
     let shine = frame.key.rgb * (specular + sheen * mix(vec3<f32>(1.0), albedo * 2.0, 0.5));
     var color = gloss_light(body, shine, n, to_eye, albedo, cloth.shine) + frame.sky.rgb * rim + mix(albedo, vec3<f32>(1.0), 0.35) * fuzz * (hemisphere + frame.key.rgb * 0.5);
-    // Selection: the selection color at the silhouette, a light tint elsewhere.
-    let edge = pow(1.0 - abs(dot(n0, to_eye)), 2.0);
-    color = mix(color, cloth.highlight.rgb, cloth.highlight.a * (0.18 + 0.82 * edge));
+    color = selection_tint(color, n0, to_eye);
     return color * (1.0 - inside);
 }
 

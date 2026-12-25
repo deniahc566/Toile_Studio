@@ -300,12 +300,13 @@ puts it on the pieces (one undo step).
           />
         </Prop>
         {#if current.quilt}
-          {#each [current.quilt] as quilt (quilt)}
+          <!-- Keyed by the fabric, not by its quilt: a change keeps the controls and their focus. -->
+          {#key current.id}
             <Prop label={t('fabric.quiltPattern')}>
               <Select
                 items={QUILT_PATTERNS.map(([value, label]) => ({ value, label: t(label) }))}
-                value={quilt.pattern}
-                onchange={(pattern) => setQuilt(current, { ...quilt, pattern: pattern as Quilt['pattern'] })}
+                value={current.quilt.pattern}
+                onchange={(pattern) => setQuilt(current, { ...current.quilt!, pattern: pattern as Quilt['pattern'] })}
               />
             </Prop>
             <Prop label={t('fabric.quiltSize')}>
@@ -316,10 +317,10 @@ puts it on the pieces (one undo step).
                 max={200}
                 step={5}
                 precision={0}
-                bind:value={() => quilt.size, (size) => setQuilt(current, { ...quilt, size })}
+                bind:value={() => current.quilt!.size, (size) => setQuilt(current, { ...current.quilt!, size })}
               />
             </Prop>
-          {/each}
+          {/key}
         {/if}
         <Prop label={t('fabric.friction')}>
           <NumberField

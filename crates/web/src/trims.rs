@@ -161,6 +161,59 @@ pub(crate) fn batches(
     batches
 }
 
+/// The places of a piece that stay flat under its buttons and zippers in a quilt's final picture
+/// (v2 ticket 36): each a middle and a radius on the pattern, mm.
+pub(crate) fn flat_spots(engine: &Engine, piece: PieceId) -> Vec<[f32; 3]> {
+    let mut spots = Vec::new();
+    let mut add = |line: &TrimLine, s: f64, offset: f64, radius: f64| {
+        let (p, _, inward) = line.sample(s);
+        let at = [p.x + inward.x * offset, p.y + inward.y * offset];
+        spots.push([at[0] as f32, at[1] as f32, radius as f32]);
+    };
+    for trim in engine.trims() {
+        match trim.spec {
+            TrimSpec::Buttons {
+                size,
+                row,
+                first,
+                last,
+                offset,
+            } => {
+                for line in engine.trim_lines(trim) {
+                    if line.piece != piece {
+                        continue;
+                    }
+                    for s in line.buttons(row, first, last) {
+                        add(&line, s, offset, size / 2.0);
+                    }
+                }
+            }
+            TrimSpec::Zip { length, invisible } => {
+                let half = if invisible {
+                    INVISIBLE_ZIP_HALF_WIDTH
+                } else {
+                    ZIP_HALF_WIDTH
+                };
+                for (line, partner) in engine.zip_sides(trim) {
+                    let length = length.min(line.length());
+                    for side in std::iter::once(&line).chain(&partner) {
+                        if side.piece != piece {
+                            continue;
+                        }
+                        let length = length.min(side.length());
+                        let steps = (length / half).ceil().max(1.0) as usize;
+                        for i in 0..=steps {
+                            add(side, length * i as f64 / steps as f64, 0.0, half);
+                        }
+                    }
+                }
+            }
+            TrimSpec::Topstitch { .. } => {}
+        }
+    }
+    spots
+}
+
 /// What the canvas's trims were made from: the project's revision, the cloth's epoch (and whether
 /// there is a cloth) and the placed pieces.
 pub(crate) type TrimKey = (u64, u64, bool, Option<(u64, u64, u64, u64)>);

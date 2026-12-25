@@ -16,6 +16,7 @@ use wasm_bindgen::prelude::*;
 use crate::drape_stills::{draped_pieces, drawn_pieces};
 use crate::hem::{puff, thicken};
 use crate::mockup::{MockupRead, worn_of};
+use crate::trims::flat_spots;
 use crate::{Engine, ViewportCanvas};
 
 /// The samples that are drawn between two waits for the GPU.
@@ -75,7 +76,7 @@ impl ViewportCanvas {
                 let mut drawn = drawn_pieces(core, &pieces, &worn);
                 for (piece, drawn) in pieces.iter().zip(&mut drawn) {
                     thicken(piece, drawn);
-                    puff(piece, drawn);
+                    puff(piece, drawn, &flat_spots(core, piece.piece));
                 }
                 drop(drape);
                 self.show_drape(core, &pieces, &drawn);

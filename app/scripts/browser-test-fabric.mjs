@@ -413,7 +413,7 @@ export async function fabricChecks(h) {
 
   await check('Fabric (v2 ticket 36): a quilted fabric has a pattern and a cell size that the 3D view shows; undo; leather; axe', async () => {
     // In WebGL2: a screenshot does not hold the WebGPU canvas on every machine without a GPU.
-    const { context, page, problems } = await openPlain(undefined, { viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1 });
+    const { context, page, problems } = await openPlain(undefined, { viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1, hasTouch: true });
     await page.getByRole('button', { name: 'New project' }).first().click();
     await page.waitForFunction((sel) => document.querySelector(sel)?.dataset.avatar === 'ready', CANVAS, { timeout: 60_000 });
     await openSample(page);
@@ -448,6 +448,31 @@ export async function fabricChecks(h) {
     assert.ok(changed(channels, await look()) > 500, 'the view shows the larger cells');
     await page.keyboard.press('Control+z');
     await page.waitForFunction(() => document.querySelector('[aria-label="Cell size"]')?.value === '60');
+    // By keyboard: the controls keep the focus after each change.
+    const focused = (locator) => locator.evaluate((element) => element === document.activeElement);
+    await pattern.focus();
+    await page.keyboard.press('Enter');
+    await page.getByRole('option', { name: 'Channels' }).waitFor();
+    await page.keyboard.press('ArrowUp');
+    await page.keyboard.press('Enter');
+    await page.getByRole('option', { name: 'Diamonds' }).waitFor({ state: 'detached' });
+    assert.doesNotMatch(await pattern.innerText(), /Channels/);
+    assert.ok(await focused(pattern), 'the pattern keeps the focus');
+    await size.focus();
+    await page.keyboard.press('Control+a');
+    await page.keyboard.type('100');
+    await page.keyboard.press('Enter');
+    assert.equal(await size.inputValue(), '100');
+    assert.ok(await focused(size), 'the cell size keeps the focus');
+    // By touch.
+    await pattern.tap();
+    await page.getByRole('option', { name: 'Diamonds' }).tap();
+    await page.getByRole('option', { name: 'Diamonds' }).waitFor({ state: 'detached' });
+    assert.match(await pattern.innerText(), /Diamonds/);
+    await size.tap();
+    await size.fill('70');
+    await size.press('Enter');
+    assert.equal(await size.inputValue(), '70');
     await axe(page, 'the Fabric panel of a quilted fabric');
     await shot(page, 'quilted');
     assert.deepEqual(problems, []);

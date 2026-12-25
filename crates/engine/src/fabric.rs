@@ -566,6 +566,11 @@ impl Project {
             if let Some(value) = fabric.properties.invalid() {
                 return Err(format!("fabric {id}: the {} is not valid", value.key()));
             }
+            if let Some(quilt) = fabric.quilt
+                && !(QUILT_SIZE_RANGE.0..=QUILT_SIZE_RANGE.1).contains(&quilt.size)
+            {
+                return Err(format!("fabric {id}: the quilt's cell size is not valid"));
+            }
             if let Some(measurements) = &fabric.measurements {
                 measurements
                     .check_loaded()
@@ -1169,5 +1174,12 @@ mod tests {
         let mut read = Engine::new();
         read.load(&bytes).unwrap();
         assert_eq!(fabrics(&read.snapshot())[1].quilt, Some(channels));
+        // A file with a cell size that no one can choose does not open.
+        let text = String::from_utf8(bytes).unwrap();
+        for size in ["-5000.0", "5.0", "500.0"] {
+            let damaged = text.replace("\"size\": 45.0", &format!("\"size\": {size}"));
+            assert_ne!(damaged, text, "{text}");
+            assert!(Engine::new().load(damaged.as_bytes()).is_err(), "{size}");
+        }
     }
 }

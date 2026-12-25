@@ -200,6 +200,8 @@ pub(crate) struct ClothUniform {
     map_s: [f32; 4],
     map_t: [f32; 4],
     map_o: [f32; 4],
+    /// A quilt's cells: size (m), pattern.
+    quilt: [f32; 4],
 }
 
 impl ClothUniform {
@@ -234,6 +236,7 @@ impl ClothUniform {
                 if map.is_some() && has_image { 1.0 } else { 0.0 },
                 if look.sheen_both { 1.0 } else { 0.0 },
             ],
+            quilt: [look.quilt_size, look.quilt_pattern as f32, 0.0, 0.0],
         }
     }
 }
