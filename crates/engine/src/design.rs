@@ -636,11 +636,7 @@ impl Project {
             .ok_or_else(|| CommandError::TemplateNotFound(recipe.template.clone()))?;
         let template = merged_template(base, &recipe)?;
         let measurements = recipe.size.measurements()?;
-        let (mut drafted, options) =
-            draft(&template, &measurements, combined_options(&recipe), changed)?;
-        if let Some(lining) = recipe.lining {
-            crate::lining::add(&mut drafted, lining.shorter);
-        }
+        let (drafted, options) = draft_garment(&recipe, &template, &measurements, changed)?;
 
         // The lining's fabric was deleted: its new pieces take the library's one again.
         let without = |p: &crate::template::DraftedPiece| p.lines_piece.is_some();
@@ -1452,11 +1448,21 @@ pub(crate) fn draft_recipe(
     let base = template(&recipe.template)
         .ok_or_else(|| CommandError::TemplateNotFound(recipe.template.clone()))?;
     let template = merged_template(base, recipe)?;
-    let (mut drafted, _) = draft(&template, measurements, combined_options(recipe), None)?;
+    Ok(draft_garment(recipe, &template, measurements, None)?.0)
+}
+
+/// [`draft`] of a recipe's merged template, with the recipe's lining.
+fn draft_garment(
+    recipe: &Recipe,
+    template: &Template,
+    measurements: &Measurements,
+    changed: Option<&str>,
+) -> Result<(Drafted, BTreeMap<String, OptionValue>), CommandError> {
+    let (mut drafted, options) = draft(template, measurements, combined_options(recipe), changed)?;
     if let Some(lining) = recipe.lining {
         crate::lining::add(&mut drafted, lining.shorter);
     }
-    Ok(drafted)
+    Ok((drafted, options))
 }
 
 /// Drafts the garment; an option other than `changed` whose value the recipe no longer takes

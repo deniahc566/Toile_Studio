@@ -32,7 +32,7 @@ sideways hid them). `end` holds what is not an option of the subject (the 3D | P
 </script>
 
 {#snippet control(option: ToolbarOption)}
-  {#if option.note}<p class="hint">{option.note}</p>{/if}
+  {#if option.note}<p class="hint" id="note-{option.id}">{option.note}</p>{/if}
   {#if option.kind === 'select'}
     <Select
       label={option.label}
@@ -82,7 +82,7 @@ sideways hid them). `end` holds what is not an option of the subject (the 3D | P
       {#each option.swatches as swatch (swatch.color)}
         <ColorSwatch color={swatch.color} name={swatch.name} pressed={option.value === swatch.color} onclick={() => option.onchange(swatch.color)} />
       {/each}
-      <Button size="dense" pressed={option.value === null} onclick={() => option.onchange(null)}>{option.auto}</Button>
+      <Button aria-describedby={option.note ? `note-${option.id}` : undefined} size="dense" pressed={option.value === null} onclick={() => option.onchange(null)}>{option.auto}</Button>
     </div>
   {:else if option.kind === 'group'}
     <!-- v2 ticket 17: the trims, in a panel. -->

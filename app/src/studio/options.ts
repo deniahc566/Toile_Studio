@@ -9,7 +9,8 @@
 // body has the template's options, a part of a detail its style (the other details of its attach
 // point) and its detail's options; then the fabric and the trims of the selected pieces. Other
 // selected pieces have their fabric and trims only.
-import { detailName, detailOptions, setDetail, setDetailOption, setOption, shownDesign, templateText, MAX_LINING, NEW_LINING, setLining } from '../design/design.js';
+import { withoutLinings } from '../pieces.js';
+import { detailName, detailOptions, setDetail, setDetailOption, setOption, shownDesign, templateText, maxLining, NEW_LINING, setLining } from '../design/design.js';
 import { partName, partOfSelection, partsOf, type Part, type PartKind } from '../design/parts.js';
 import { commonFabric, fabricTypeHeading, presetName } from '../fabric/fabric.js';
 import type { Command, DesignSnapshot, FabricPreset, OptionValue, PieceSnapshot, ProjectSnapshot, SizeChart } from '../generated/toile_web.js';
@@ -139,7 +140,7 @@ function liningOptions(host: OptionsHost, design: DesignSnapshot): ToolbarOption
       value: shorter / 10,
       unit: 'cm',
       min: 0,
-      max: MAX_LINING,
+      max: maxLining(),
       step: 0.5,
       precision: 1,
       onchange: (next) => {
@@ -160,8 +161,9 @@ const projectValue = (id: number) => `project:${id}`;
  */
 export function fabricOption(host: OptionsHost, pieces: readonly PieceSnapshot[]): SelectOption {
   const { project, presets, defaultPreset, dispatch } = host;
-  const ids = pieces.map((piece) => piece.id);
-  const common = commonFabric([...pieces]);
+  const outer = withoutLinings(pieces);
+  const ids = outer.map((piece) => piece.id);
+  const common = commonFabric([...outer]);
   const value = common === undefined ? '' : common === null ? defaultPreset : projectValue(common);
   return {
     kind: 'select',

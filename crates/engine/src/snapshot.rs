@@ -103,6 +103,9 @@ pub struct PieceSnapshot {
     /// The interfacing is the template's and the 3D view does not show it.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub interfacing_not_draped: bool,
+    /// The piece is the lining of the one it names in `traced_from`.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub lining: bool,
     /// The darts and the pleats (ticket 47), in the order they were added.
     pub darts: Vec<crate::darts::DartSnapshot>,
     pub pleats: Vec<crate::darts::PleatSnapshot>,

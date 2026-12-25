@@ -1405,7 +1405,7 @@ export const vi: Record<MessageKey, string> = {
   'undo.removeLining': 'Bỏ lớp lót',
   'undo.changeLining': 'Đổi lớp lót',
   'error.liningNotOffered': 'Thiết kế này không có chi tiết để may lót.',
-  'error.liningNotValid': 'Giá trị không hợp lệ. Gõ giá trị từ {min} đến {max} mm.',
+  'error.liningNotValid': 'Giá trị không hợp lệ. Gõ giá trị từ {min} đến {max} cm.',
   'undo.setDesignDetail': 'Thêm bộ phận vào thiết kế',
   'undo.removeDesignDetail': 'Bỏ bộ phận khỏi thiết kế',
   'undo.changeDetailOption': 'Đổi tuỳ chọn bộ phận',

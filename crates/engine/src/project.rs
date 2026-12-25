@@ -426,6 +426,7 @@ fn piece_snapshot(piece: &Arc<Piece>, fabrics: &[crate::fabric::Fabric]) -> Piec
         interfacing: piece.interfacing(),
         interfaced_edges: piece.interfaced_edges().copied().collect(),
         interfacing_not_draped: !piece.interfacing_draped(),
+        lining: piece.is_lining(),
         darts: crate::darts::dart_snapshots(piece),
         pleats: crate::darts::pleat_snapshots(piece),
         print: piece.print(),

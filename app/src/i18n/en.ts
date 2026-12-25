@@ -1404,7 +1404,7 @@ export const en = {
   'undo.removeLining': 'Remove lining',
   'undo.changeLining': 'Change lining',
   'error.liningNotOffered': 'This design has no piece for a lining.',
-  'error.liningNotValid': 'The value is not valid. Type a value from {min} to {max} mm.',
+  'error.liningNotValid': 'The value is not valid. Type a value from {min} to {max} cm.',
   'undo.setDesignDetail': 'Put a detail on the design',
   'undo.removeDesignDetail': 'Remove a detail from the design',
   'undo.changeDetailOption': 'Change detail option',

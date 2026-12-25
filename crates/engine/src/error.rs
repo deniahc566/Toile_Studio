@@ -487,9 +487,10 @@ impl CommandError {
             }
             Self::DesignDetached => Message::new("error.designDetached"),
             Self::LiningNotOffered => Message::new("error.liningNotOffered"),
+            // In cm, as the field has it.
             Self::LiningNotValid => Message::new("error.liningNotValid")
-                .number("min", crate::lining::MIN_SHORTER)
-                .number("max", crate::lining::MAX_SHORTER),
+                .number("min", crate::lining::MIN_SHORTER / 10.0)
+                .number("max", crate::lining::MAX_SHORTER / 10.0),
             Self::DesignOptionNotValid(option) => {
                 Message::new("error.designOptionNotValid").text("option", option.clone())
             }

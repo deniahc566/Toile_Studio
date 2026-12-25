@@ -13,7 +13,7 @@ detached: the panel says so and has no fields. Ticket v2 03 moves it into the ne
   import type { EngineStore } from '../engine.svelte.js';
   import { sizeCharts, type DesignOption, type DesignSnapshot } from '../generated/toile_web.js';
   import { t } from '../i18n/i18n.svelte.js';
-  import { attachName, chartSize, detailName, detailOptions, setDetail, setDetailOption, setLining, MAX_LINING, NEW_LINING, setOption, shownDesign, softForPleats, templateName, templateText } from './design.js';
+  import { attachName, chartSize, detailName, detailOptions, setDetail, setDetailOption, setLining, maxLining, NEW_LINING, setOption, shownDesign, softForPleats, templateName, templateText } from './design.js';
 
   let { editor, engine }: { editor: Editor; engine: EngineStore } = $props();
 
@@ -139,7 +139,7 @@ detached: the panel says so and has no fields. Ticket v2 03 moves it into the ne
               aria-label={t('design.liningShorter')}
               unit="cm"
               min={0}
-              max={MAX_LINING}
+              max={maxLining()}
               step={0.5}
               precision={1}
               value={design.lining.shorter / 10}

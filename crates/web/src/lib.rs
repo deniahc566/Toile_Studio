@@ -595,6 +595,8 @@ export interface PieceSnapshot {
   interfacedEdges?: InterfacedEdge[];
   /** The interfacing is the template's, and the 3D view does not show it. */
   interfacingNotDraped?: boolean;
+  /** The piece is the lining of the one it names in `tracedFrom`. */
+  lining?: boolean;
   /** Its print (v2 ticket 11), or null. */
   print: PrintId | null;
   /** The pieces that this one was traced from (v2 ticket 30); it does not follow them. */
@@ -609,6 +611,8 @@ export interface InterfacedEdge {
   to: PointId;
   width: number;
   weight: Weight;
+  /** The template's strip that the 3D view does not show. */
+  notDraped?: boolean;
 }
 
 /** A dart (ticket 47): three outline points in a row (its legs meet at the apex) and its numbers, mm and degrees. Its edge runs from the outline point before the dart to the point after it. */
@@ -842,6 +846,18 @@ pub(crate) fn message_error(message: &toile_engine::Message) -> JsValue {
         let _ = js_sys::Reflect::set(&error, &"values".into(), &values);
     }
     error.into()
+}
+
+/// The narrowest and the widest strip of interfacing, mm, and the most that a lining is shorter
+/// than its garment, mm.
+#[wasm_bindgen(js_name = stripWidths)]
+pub fn strip_widths() -> Vec<f64> {
+    vec![toile_engine::MIN_STRIP_WIDTH, toile_engine::MAX_STRIP_WIDTH]
+}
+
+#[wasm_bindgen(js_name = maxLiningShorter)]
+pub fn max_lining_shorter() -> f64 {
+    toile_engine::MAX_SHORTER
 }
 
 /// The highest layer of a piece (ticket 46, `toile_engine::MAX_LAYER`).
