@@ -1325,7 +1325,7 @@ In the advanced editor, under **Change the pattern** in the inspector. While one
 
 It is refused, with the reason, if the pattern would overlap itself, a cut would cross a dart, a pleat or an internal line, a slash across would cross the fold, two darts do not point to the same bust point, a front has a bust dart only, or a part of a dart would leave a dart under 1 mm.
 
-On the shift dress (size M, cotton interlock, CPU drape) the drape with the bust dart at the shoulder differs from the first one by 1.7 mm on average (95 % under 6.0 mm, at most 18.7 mm); with the princess seam by 1.9 mm (6.5 mm, 15.9 mm). Three 8° slashes in each skirt piece take the hem from 415 × 240 mm to 493 × 362 mm.
+On the shift dress (size M, cotton interlock, CPU drape) the drape with the bust dart at the shoulder differs from the first one by 1.7 mm on average (95 % under 6.0 mm, at most 18.7 mm); with the princess seam by 1.9 mm (6.6 mm, 15.3 mm). Three 8° slashes in each skirt piece take the hem from 415 × 240 mm to 493 × 362 mm.
 
 ![The shift dress with a princess seam: front, side, near](.scratch/toile-v2/pictures/29/princess.jpg)
 
