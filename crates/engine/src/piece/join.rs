@@ -32,6 +32,21 @@ pub(crate) struct Joined {
     pub(crate) removed: BTreeSet<PointId>,
 }
 
+/// `count + 1` points at equal steps along an edge of length `total`, from its end if `back`.
+pub(crate) fn places(
+    count: usize,
+    total: f64,
+    back: bool,
+    at: impl Fn(f64) -> Point,
+) -> Vec<Point> {
+    (0..=count)
+        .map(|i| {
+            let f = i as f64 / count as f64;
+            at(total * if back { 1.0 - f } else { f })
+        })
+        .collect()
+}
+
 /// The turn and shift that bring `b` onto `a` best (the least squares of the distances of the
 /// points at the same places), and the largest distance that stays, mm.
 pub(crate) fn fit(a: &[Point], b: &[Point]) -> (Motion, f64) {
@@ -94,16 +109,10 @@ impl Piece {
         // The places of the two edges that are sewn to each other: the same fraction of the
         // length, the second edge from its end.
         let count = ((a.length.max(b.length) / 2.0).ceil() as usize).clamp(8, 1000);
-        let places = |edge: &SpanGeometry, back: bool| -> Vec<Point> {
-            (0..=count)
-                .map(|i| {
-                    let f = i as f64 / count as f64;
-                    edge.at_length(edge.length * if back { 1.0 - f } else { f })
-                        .0
-                })
-                .collect()
+        let along = |edge: &SpanGeometry, back: bool| {
+            places(count, edge.length, back, |s| edge.at_length(s).0)
         };
-        let (on_a, on_b) = (places(&a, false), places(&b, true));
+        let (on_a, on_b) = (along(&a, false), along(&b, true));
         let (motion, gap) = fit(&on_a, &on_b);
         let differ = gap.max((a.length - b.length).abs());
         if differ > JOIN_TOLERANCE {

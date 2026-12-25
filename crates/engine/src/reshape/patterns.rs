@@ -65,13 +65,17 @@ impl Engine {
     /// Tries `command` on a copy of the project (cheap: the pieces are shared).
     pub fn preview(&self, command: &Command) -> Result<Preview, CommandError> {
         let before = self.project.as_ref().ok_or(CommandError::NoProject)?;
-        if let Command::TracePiece { parts, width, .. } = command {
+        if let Command::TracePiece {
+            parts,
+            width,
+            sew,
+            name,
+        } = command
+        {
             // Drawn where it is traced, not where the new piece goes. The command is tried too:
             // the preview refuses what Apply would.
             let shape = before.trace_shape(parts, *width)?;
-            before
-                .clone()
-                .apply(command.clone(), &mut self.ids.clone())?;
+            (before.clone()).add_traced(&shape, *sew, name, &mut self.ids.clone())?;
             return Ok(Preview {
                 paths: shape.outline(),
                 old: Vec::new(),

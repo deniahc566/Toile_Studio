@@ -1,6 +1,6 @@
 //! Round a corner of the outline with a radius (v2 ticket 30).
 
-use super::cut::crossing;
+use super::cut::last_crossing;
 use super::edit::curve_of;
 use super::{Piece, SegmentAt};
 use crate::error::CommandError;
@@ -52,17 +52,7 @@ impl Piece {
                 .collect()
         };
         let (one, two) = (parallel(from_a, a), parallel(from_b, b));
-        let found = one.windows(2).rev().find_map(|p| {
-            two.windows(2).find_map(|q| {
-                crossing(p[0].1, p[1].1, q[0].1, q[1].1).map(|(t, u)| {
-                    (
-                        p[0].0 + (p[1].0 - p[0].0) * t,
-                        q[0].0 + (q[1].0 - q[0].0) * u,
-                        p[0].1.lerp(p[1].1, t),
-                    )
-                })
-            })
-        });
+        let found = last_crossing(&one, &two);
         let (t_a, t_b, center) = found.ok_or(too_large.clone())?;
         let (first, last) = (a.point_at(from_a, t_a), b.point_at(from_b, t_b));
         let kept = a

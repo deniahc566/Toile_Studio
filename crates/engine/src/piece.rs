@@ -20,12 +20,14 @@ mod spread;
 
 pub use allowance::Allowance;
 pub use cut::FoldedCut;
-pub(crate) use cut::{VERTEX_SNAP, crossing, polygon_crosses_itself, rename};
+pub(crate) use cut::{
+    VERTEX_SNAP, crossing, distance_to_polyline, last_crossing, polygon_crosses_itself, rename,
+};
 pub use darts::{DART_ANGLE, DART_LENGTH, DART_WIDTH, Dart, DartShape, DartSize};
 pub use fold::{FullDart, FullLine, FullNotch, FullPleat, FullSegment, Mirror, PieceGeometry};
 pub use grain::{AUTOMATIC_LENGTH, GrainPlacement, Grainline, MIN_GRAIN_LENGTH, normalize_angle};
 pub use join::JOIN_TOLERANCE;
-pub(crate) use join::fit;
+pub(crate) use join::{fit, places};
 pub(crate) use lines::SegmentAt;
 pub use lines::{InternalLine, ON_OUTLINE_TOLERANCE};
 pub(crate) use motion::Motion;

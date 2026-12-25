@@ -19,9 +19,12 @@
 use serde::{Deserialize, Serialize};
 
 use crate::error::CommandError;
-use crate::geometry::{Path, Point, Segment};
+use crate::geometry::{Path, Point, Segment, add, cross, dot, scale, sub};
 use crate::id::{IdSource, InternalLineId, PieceId, PointId};
-use crate::piece::{Mirror, Motion, Piece, VERTEX_SNAP, crossing, fit, polygon_crosses_itself};
+use crate::piece::{
+    Mirror, Motion, Piece, VERTEX_SNAP, crossing, distance_to_polyline, fit, last_crossing, places,
+    polygon_crosses_itself,
+};
 use crate::project::Project;
 use crate::seam::EdgeSpan;
 
@@ -161,28 +164,15 @@ impl Arc {
     }
 }
 
-fn add(a: Point, b: Point) -> Point {
-    Point::new(a.x + b.x, a.y + b.y)
-}
-
-fn sub(a: Point, b: Point) -> Point {
-    Point::new(a.x - b.x, a.y - b.y)
-}
-
-fn times(a: Point, s: f64) -> Point {
-    Point::new(a.x * s, a.y * s)
-}
-
-fn cross(a: Point, b: Point) -> f64 {
-    a.x * b.y - a.y * b.x
-}
-
-fn dot(a: Point, b: Point) -> f64 {
-    a.x * b.x + a.y * b.y
-}
-
 fn unit(a: Point) -> Point {
-    times(a, 1.0 / a.x.hypot(a.y).max(1e-12))
+    scale(a, 1.0 / a.x.hypot(a.y).max(1e-12))
+}
+
+/// Starts each arc where the one before it ends.
+fn join_up(chain: &mut [Arc]) {
+    for i in 1..chain.len() {
+        chain[i].from = chain[i - 1].to();
+    }
 }
 
 fn refuse(key: &'static str) -> CommandError {
@@ -218,9 +208,9 @@ fn extend(chain: &mut Chain, more: f64) {
     let (Some(first), Some(last)) = (chain.first().copied(), chain.last().copied()) else {
         return;
     };
-    let before = sub(first.from, times(first.direction(0.0), more));
+    let before = sub(first.from, scale(first.direction(0.0), more));
     chain.insert(0, Arc::line(before, first.from));
-    let after = add(last.to(), times(last.direction(1.0), more));
+    let after = add(last.to(), scale(last.direction(1.0), more));
     chain.push(Arc::line(last.to(), after));
 }
 
@@ -248,9 +238,9 @@ fn true_line(chain: &mut Chain, at: Point) {
             Segment::Cubic { ctrl1, ctrl2, .. } => (ctrl1, ctrl2),
         };
         if end {
-            ctrl2 = sub(arc.to(), times(along, third));
+            ctrl2 = sub(arc.to(), scale(along, third));
         } else {
-            ctrl1 = add(arc.from, times(along, third));
+            ctrl1 = add(arc.from, scale(along, third));
         }
         chain[k].seg = Segment::Cubic {
             ctrl1,
@@ -267,7 +257,7 @@ fn nearest(line: &[(f64, Point)], p: Point) -> (f64, f64) {
             let d = sub(w[1].1, w[0].1);
             let t = (dot(sub(p, w[0].1), d) / dot(d, d).max(1e-12)).clamp(0.0, 1.0);
             let s = w[0].0 + (w[1].0 - w[0].0) * t;
-            (s, p.distance(add(w[0].1, times(d, t))))
+            (s, p.distance(add(w[0].1, scale(d, t))))
         })
         .min_by(|a, b| a.1.total_cmp(&b.1))
         .unwrap_or((0.0, f64::INFINITY))
@@ -331,9 +321,9 @@ fn slice(chain: &[Arc], a: f64, b: f64) -> Chain {
 fn offset(chain: &[Arc], distance: f64, side: f64) -> Result<Chain, CommandError> {
     let normal = |arc: &Arc, t: f64| {
         let d = arc.direction(t);
-        times(Point::new(-d.y, d.x), side)
+        scale(Point::new(-d.y, d.x), side)
     };
-    let moved = |arc: &Arc, t: f64| add(arc.at(t), times(normal(arc, t), distance));
+    let moved = |arc: &Arc, t: f64| add(arc.at(t), scale(normal(arc, t), distance));
     let count = chain.len();
     let sampled: Vec<Vec<(f64, Point)>> = chain
         .iter()
@@ -364,16 +354,7 @@ fn offset(chain: &[Arc], distance: f64, side: f64) -> Result<Chain, CommandError
         if turn * side * distance > 0.0 {
             // The two parallels overlap: each is cut where they cross.
             let (a, b) = (&sampled[i], &sampled[j]);
-            let found = a.windows(2).rev().find_map(|p| {
-                b.windows(2).find_map(|q| {
-                    crossing(p[0].1, p[1].1, q[0].1, q[1].1).map(|(t, u)| {
-                        (
-                            p[0].0 + (p[1].0 - p[0].0) * t,
-                            q[0].0 + (q[1].0 - q[0].0) * u,
-                        )
-                    })
-                })
-            });
+            let found = last_crossing(a, b).map(|(t, u, _)| (t, u));
             let (t, u) = found.ok_or_else(|| refuse("error.traceTight"))?;
             range[i].1 = t;
             range[j].0 = u;
@@ -383,7 +364,7 @@ fn offset(chain: &[Arc], distance: f64, side: f64) -> Result<Chain, CommandError
             if turn.abs() > 2.6 || d.abs() < 1e-9 {
                 return Err(refuse("error.traceTight"));
             }
-            let miter = add(p, times(into, cross(sub(q, p), out) / d));
+            let miter = add(p, scale(into, cross(sub(q, p), out) / d));
             corner[i] = vec![p, miter, q];
         }
     }
@@ -399,16 +380,14 @@ fn offset(chain: &[Arc], distance: f64, side: f64) -> Result<Chain, CommandError
         }
         result.extend(corner[i].windows(2).map(|w| Arc::line(w[0], w[1])));
     }
-    for i in 0..result.len() {
-        let next = (i + 1) % result.len();
-        if next > 0 || closed {
-            let end = result[i].to();
-            result[next].from = end;
-        }
+    join_up(&mut result);
+    if let (true, Some(end)) = (closed, result.last().map(Arc::to)) {
+        result[0].from = end;
     }
     // A point of the parallel that is nearer to the line than the distance is on a loop.
-    let base = samples(chain);
-    let near = (samples(&result).iter()).any(|s| nearest(&base, s.1).1 < distance.abs() - 0.5);
+    let base: Vec<Point> = samples(chain).into_iter().map(|s| s.1).collect();
+    let near =
+        (samples(&result).iter()).any(|s| distance_to_polyline(s.1, &base) < distance.abs() - 0.5);
     if near {
         return Err(refuse("error.traceTight"));
     }
@@ -441,8 +420,8 @@ fn fit_range(
         let u = s / total;
         let v = 1.0 - u;
         let (b1, b2) = (3.0 * v * v * u, 3.0 * v * u * u);
-        let fixed = add(times(start, v * v * v + b1), times(end, u * u * u + b2));
-        let (h1, h2) = (times(first, b1), times(last, -b2));
+        let fixed = add(scale(start, v * v * v + b1), scale(end, u * u * u + b2));
+        let (h1, h2) = (scale(first, b1), scale(last, -b2));
         let rest = sub(*p, fixed);
         aa += dot(h1, h1);
         ab += dot(h1, h2);
@@ -460,8 +439,8 @@ fn fit_range(
         }
     }
     let seg = Segment::Cubic {
-        ctrl1: add(start, times(first, one)),
-        ctrl2: sub(end, times(last, two)),
+        ctrl1: add(start, scale(first, one)),
+        ctrl2: sub(end, scale(last, two)),
         to: end,
     };
     let off = (points.iter())
@@ -611,7 +590,7 @@ impl Sheet {
             Some(apex) => {
                 let axis = unit(sub(apex, middle));
                 let depth = apex.distance(middle).max(reach(self, middle, axis));
-                let pivot = add(middle, times(axis, depth));
+                let pivot = add(middle, scale(axis, depth));
                 let (from, to) = (sub(b, pivot), sub(a, pivot));
                 let degrees = cross(from, to).atan2(dot(from, to)).to_degrees();
                 (axis, pivot, Motion::turn(degrees, pivot, pivot))
@@ -763,7 +742,7 @@ impl Project {
                     .filter_map(|p| p.line)
                     .collect();
                 let reach = |sheet: &Sheet, from: Point, axis: Point| {
-                    let ray = [(0.0, from), (2000.0, add(from, times(axis, 2000.0)))];
+                    let ray = [(0.0, from), (2000.0, add(from, scale(axis, 2000.0)))];
                     (sheet.lines.iter())
                         .filter(|l| chosen.contains(&l.0))
                         .flat_map(|l| crossings(&ray, &samples(&l.1)))
@@ -846,19 +825,14 @@ impl Project {
         if a.len() < 2 || b.len() < 2 {
             return Err(refuse("error.traceNotSewn"));
         }
-        let places = |line: &[(f64, Point)], back: bool| -> Vec<Point> {
-            let total = line[line.len() - 1].0;
-            (0..=64)
-                .map(|i| {
-                    let f = f64::from(i) / 64.0;
-                    let s = total * if back { 1.0 - f } else { f };
-                    let k = line.partition_point(|p| p.0 < s).clamp(1, line.len() - 1);
-                    let (p, q) = (line[k - 1], line[k]);
-                    p.1.lerp(q.1, ((s - p.0) / (q.0 - p.0).max(1e-9)).clamp(0.0, 1.0))
-                })
-                .collect()
+        let along = |line: &[(f64, Point)], back: bool| {
+            places(64, line[line.len() - 1].0, back, |s| {
+                let k = line.partition_point(|p| p.0 < s).clamp(1, line.len() - 1);
+                let (p, q) = (line[k - 1], line[k]);
+                p.1.lerp(q.1, ((s - p.0) / (q.0 - p.0).max(1e-9)).clamp(0.0, 1.0))
+            })
         };
-        let (on_a, on_b) = (places(&a, false), places(&b, !reversed));
+        let (on_a, on_b) = (along(&a, false), along(&b, !reversed));
         let (motion, gap) = fit(&on_a, &on_b);
         let differ = gap.max((a[a.len() - 1].0 - b[b.len() - 1].0).abs());
         if differ > LAY_TOLERANCE {
@@ -1135,6 +1109,17 @@ impl Project {
         ids: &mut IdSource,
     ) -> Result<(), CommandError> {
         let shape = self.trace_shape(parts, width)?;
+        self.add_traced(&shape, sew, name, ids)
+    }
+
+    /// Adds the piece of a traced shape to the project.
+    pub(crate) fn add_traced(
+        &mut self,
+        shape: &Shape,
+        sew: bool,
+        name: &str,
+        ids: &mut IdSource,
+    ) -> Result<(), CommandError> {
         let name = crate::piece::clean_name(name)?;
         let name = if self.pieces.iter().any(|p| p.name() == name) {
             self.next_copy_name(&name)
@@ -1159,7 +1144,7 @@ impl Project {
             names.push(self.pieces[self.index_of(p)?].name().to_owned());
         }
         piece.set_traced_from(names);
-        self.trace_notches(&shape, &mut piece, ids)?;
+        self.trace_notches(shape, &mut piece, ids)?;
         let right = source.full_path().bounds().max.x + APART;
         let shift = sub(
             Point::new(right, source.full_path().bounds().min.y),
@@ -1182,8 +1167,8 @@ impl Project {
             });
         }
         if sew {
-            self.sew_to_sources(&shape, id, &starts, ids)?;
-            self.place_behind(&shape, id, &source)?;
+            self.sew_to_sources(shape, id, &starts, ids)?;
+            self.place_behind(shape, id, &source)?;
         }
         Ok(())
     }
@@ -1626,8 +1611,8 @@ fn inward(sheet: &Sheet, chain: &[Arc]) -> f64 {
         let d = unit(sub(line[i].1, line[i - 1].1));
         let normal = Point::new(-d.y, d.x);
         let p = line[i].1;
-        let one = outline.contains(add(p, times(normal, 2.0)), 0.1);
-        let two = outline.contains(sub(p, times(normal, 2.0)), 0.1);
+        let one = outline.contains(add(p, scale(normal, 2.0)), 0.1);
+        let two = outline.contains(sub(p, scale(normal, 2.0)), 0.1);
         if one != two {
             votes += if one { 1 } else { -1 };
         } else {
@@ -1674,10 +1659,7 @@ fn band(
             chain.append(&mut next);
         }
     }
-    for i in 1..chain.len() {
-        let end = chain[i - 1].to();
-        chain[i].from = end;
-    }
+    join_up(&mut chain);
     let (start, end) = (chain[0].from, chain[chain.len() - 1].to());
     if start.distance(end) <= LAY_TOLERANCE {
         return Err(refuse("error.traceRing"));
