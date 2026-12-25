@@ -1365,6 +1365,18 @@ Inner lines that cross are split at their crossing by the mesher, so a piece wit
 
 Engine: `crates/engine/src/trace.rs`, `piece/round.rs`; commands `tracePiece` and `roundCorner`. The project file is version 21 (`tracedFrom`). Browser checks: `app/scripts/browser-test-trace.mjs`.
 
+## Sizes for your own pattern (v2, ticket 33)
+
+A design on its template drafts every size itself. A pattern that you drew, or changed by hand, has a **size list** (Advanced editor, panel **Sizes**): the size names from small to large, a **base size** (the one the pattern is drawn in) and the size on the avatar.
+
+- **Start.** A drawn pattern: **Add sizes** (S, M, L). A template design: **Grade by hand**, or edit its pattern; either way the list and every step come from the template's own drafts of S, M, L and XL, in the same undo step.
+- **Steps.** Select points and type the step (x, y) from each size to the next one. **A different step for each size** gives one row for each pair of sizes. **Copy steps** and **Paste steps** take them to other points, or from a piece to a piece, mirrored if you want.
+- **Nest.** **Show all sizes** draws every size over each other, the size on the avatar strong. With a size other than the base on the avatar, drag a selected point to set its step (or only that size, with **A drag changes one size only**).
+- **Later edits** of the pattern are edits of every size. A new point takes its steps from its place on the outline, so the other sizes keep their shapes. Curves turn and stretch with their end points and stay smooth. A point on the fold stays on the fold. Darts, pleats and inner lines that have no step of their own follow the outline around them. A moved dart turns in each size by that size's own dart angle.
+- **Seams.** The seam list shows each size in which a sewn edge does not fit, with the difference.
+- **Use.** The 3D view drapes the size on the avatar, from its placement. "All sizes" of the PDF and the DXF takes the sizes of the list. The mannequin follows a size whose name is in the size chart.
+- The tech pack is still only for a design on its template.
+
 ## Input rules (Apple Pencil, touch, mouse)
 
 `app/src/input/pointer-policy.svelte.ts` decides for every canvas pointer before a tool or navigation sees it. One `InputSession` (made in `App.svelte`) is shared by all canvases.

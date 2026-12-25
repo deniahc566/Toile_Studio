@@ -182,6 +182,7 @@ impl Piece {
         let start = self.outline[index].start;
         self.split_notches(start, id, first.length(from), segment.length(from));
         self.copy_allowance(start, id);
+        self.split_steps(start, id, t);
         self.outline[index].curve = curve_of(from, first);
         self.points.insert(id, middle);
         self.outline.insert(
@@ -213,6 +214,7 @@ impl Piece {
             return Err(CommandError::TooFewPointsLeft);
         }
         let notches = self.notches_to_rehome(ids);
+        let mut merged = Vec::new();
         let deleted = |i: usize| ids.contains(&self.outline[i % n].start);
         let mut outline = Vec::with_capacity(kept);
         for i in (0..n).filter(|&i| !deleted(i)) {
@@ -223,6 +225,7 @@ impl Piece {
             let curve = if next == i + 1 {
                 self.outline[i].curve
             } else {
+                merged.push(self.outline[i].start);
                 let from = self.points[&self.outline[i].start];
                 let to = self.points[&self.outline[next % n].start];
                 merged_curve(
@@ -238,6 +241,10 @@ impl Piece {
         }
         self.points.retain(|id, _| !ids.contains(id));
         self.outline = outline;
+        for start in merged {
+            self.clear_bend(start);
+        }
+        self.prune_steps();
         self.rehome_notches(notches);
         self.prune_allowance();
         Ok(true)

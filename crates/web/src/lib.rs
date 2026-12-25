@@ -37,6 +37,7 @@ mod pattern_edit;
 mod pattern_export;
 mod pattern_fold;
 mod pattern_marks;
+mod pattern_nest;
 mod pattern_preview;
 mod pattern_sew;
 mod pattern_tools;
@@ -322,6 +323,18 @@ export type Command =
   | { type: "deleteTrims"; trims: TrimId[] }
   /** Turn a trim that the design's template or details declare (`key`) on or off. */
   | { type: "setDesignTrim"; design: DesignId; key: string; on: boolean }
+  /** The sizes of the pattern on screen, smallest first, and the one the pieces are drawn in (v2 ticket 33). `from`: the place of the size in the table before, for its steps. */
+  | { type: "setSizes"; sizes: { name: string; from?: number | null }[]; base: number }
+  /** The step of points, mm. Without `row`: `step` for each size, counted from the base. With `row` r: from size r to size r + 1. */
+  | { type: "setSteps"; points: PointId[]; x?: number | null; y?: number | null; row?: number | null }
+  /** Drag points in the size `size`. `all`: each size moves with it, by equal steps. */
+  | { type: "moveSizePoints"; points: PointId[]; size: number; delta: Point; all: boolean }
+  | { type: "copySteps"; from: PointId; to: PointId[]; flipX: boolean; flipY: boolean }
+  | { type: "copyPieceSteps"; from: PieceId; to: PieceId; flipX: boolean; flipY: boolean }
+  /** The size on the avatar. */
+  | { type: "showSize"; size: number }
+  /** The design leaves its template and takes the template's sizes. */
+  | { type: "gradeByHand" }
   /** A drag: the next edits are live, and commitGesture makes them one undo step. cancelGesture puts the project back. */
   | { type: "beginGesture" }
   | { type: "commitGesture" }
@@ -368,6 +381,16 @@ export interface ProjectSnapshot {
   colorways: ColorwaySnapshot[];
   /** The trims (v2 ticket 17), in the order they were made. */
   trims: TrimSnapshot[];
+  /** The size table of the pattern on screen (v2 ticket 33), or absent for a design that follows its template. */
+  grading?: {
+    /** Empty: no table yet. */
+    sizes: string[];
+    /** The size the pieces are drawn in, and the size on the avatar. */
+    base: number;
+    shown: number;
+    /** The sewn edges that do not fit in a size: side A minus side B, mm. */
+    gaps: { seam: SeamId; size: number; mm: number }[];
+  };
 }
 
 /** The values of a trim (v2 ticket 17), mm. */
@@ -734,6 +757,13 @@ impl Engine {
     #[wasm_bindgen(js_name = lostSeams)]
     pub fn lost_seams(&self) -> usize {
         self.core.borrow().lost_seams()
+    }
+
+    /// The step of a point in each size of its garment (v2 ticket 33), mm from its place in the
+    /// base size, or `undefined` without a size table.
+    #[wasm_bindgen(js_name = stepsOf, unchecked_return_type = "Point[] | null")]
+    pub fn steps_of(&self, point: f64) -> Result<JsValue, JsError> {
+        to_js(&(self.core.borrow()).steps_of(toile_engine::PointId(point as u64)))
     }
 
     /// The file of an image of the project (v2 ticket 11), as it is (PNG or JPEG), or `undefined`.

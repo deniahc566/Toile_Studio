@@ -118,6 +118,17 @@ pub(crate) enum Drag {
         offset: Point,
         mirror: Option<Mirror>,
     },
+    /// A point's handle in the size `size` follows the pointer (v2 ticket 33): the selected
+    /// points move in that size.
+    Size {
+        points: Vec<PointId>,
+        grab: PointId,
+        size: usize,
+        /// Only this size; else each size moves with it by equal steps.
+        one: bool,
+        /// The handle's place minus the pointer at the start, mm.
+        offset: Point,
+    },
     /// A notch follows the pointer along its outline.
     Notch { notch: NotchId },
     /// A dart or a pleat follows the pointer along its edge (ticket 47): its middle at the
@@ -131,6 +142,11 @@ pub(crate) enum Drag {
 }
 
 impl EditState {
+    /// The selected points (v2 ticket 33: the nest has their handles).
+    pub(crate) fn points(&self) -> &[PointId] {
+        &self.points
+    }
+
     fn has_point(&self, id: PointId) -> bool {
         self.points.binary_search(&id).is_ok()
     }
@@ -404,6 +420,25 @@ impl PatternCanvas {
         Ok(true)
     }
 
+    /// Starts a drag of the handle of `point` in the size `size` (`nestHit`) with the pointer at
+    /// (x, y) CSS px. `one`: only that size changes.
+    #[wasm_bindgen(js_name = dragSizeStart)]
+    pub fn drag_size_start(&mut self, point: f64, size: usize, one: bool, x: f64, y: f64) -> bool {
+        let grab = PointId(point as u64);
+        let engine = self.engine.borrow();
+        let at = self.view.to_mm([x, y]);
+        let place = size_place(&engine, grab, size);
+        drop(engine);
+        self.edit.drag = place.map(|place| Drag::Size {
+            points: self.edit.points.clone(),
+            grab,
+            size,
+            one,
+            offset: Point::new(place.x - at.x, place.y - at.y),
+        });
+        self.edit.drag.is_some()
+    }
+
     /// The command that moves the dragged points, handle or notch to the pointer at (x, y) CSS px,
     /// or null if nothing moves. Send it to the engine in a gesture.
     #[wasm_bindgen(js_name = dragTo, unchecked_return_type = "Command | null")]
@@ -450,6 +485,26 @@ impl PatternCanvas {
                         segment: *segment,
                         handle: *handle,
                         position: target,
+                    })
+            }
+            Some(Drag::Size {
+                points,
+                grab,
+                size,
+                one,
+                offset,
+            }) => {
+                let mut target = Point::new(at.x + offset.x, at.y + offset.y);
+                if self.snap {
+                    target = target.snap_to_grid(snap_step(self.view.scale()));
+                }
+                size_place(&engine, *grab, *size)
+                    .filter(|current| *current != target)
+                    .map(|current| Command::MoveSizePoints {
+                        points: points.clone(),
+                        size: *size,
+                        delta: Point::new(target.x - current.x, target.y - current.y),
+                        all: !one,
                     })
             }
             Some(Drag::Notch { notch }) => {
@@ -513,6 +568,13 @@ impl PatternCanvas {
         }
         to_js(&labels)
     }
+}
+
+/// Where the point is in the size `size` (v2 ticket 33), mm.
+fn size_place(engine: &toile_engine::Engine, point: PointId, size: usize) -> Option<Point> {
+    let base = engine.pieces().find_map(|p| p.point(point))?;
+    let step = *engine.steps_of(point)?.get(size)?;
+    Some(Point::new(base.x + step.x, base.y + step.y))
 }
 
 /// The position of a curve handle, mm, or `None` if the segment is not a curve in the project.

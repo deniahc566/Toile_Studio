@@ -226,16 +226,38 @@ impl Engine {
             }
             pieces.extend(groups);
         }
-        // The pieces that are not in a live design: as they are.
+        // The pieces that are not in a live design: in the sizes of their garment's table (v2
+        // ticket 33), else as they are.
         for piece in project
             .pieces
             .iter()
             .filter(|p| !in_design.contains(&p.id()) && project.is_shown(p.id()))
         {
-            let variant = variant_of(piece, None).map_err(|error| PatternError::Cutting {
-                piece: piece.name().to_owned(),
-                error,
-            })?;
+            let of = |piece: &Piece, size| {
+                variant_of(piece, size).map_err(|error| PatternError::Cutting {
+                    piece: piece.name().to_owned(),
+                    error,
+                })
+            };
+            let variants = match project.grading_of(piece.id()) {
+                None => vec![of(piece, None)?],
+                Some(table) => {
+                    let at = |name: &String| table.sizes.iter().position(|s| s == name);
+                    let asked: Vec<usize> = match sizes {
+                        Some(sizes) => sizes.iter().filter_map(at).collect(),
+                        None => Vec::new(),
+                    };
+                    let asked = match asked.is_empty() {
+                        true => vec![table.shown],
+                        false => asked,
+                    };
+                    let mut variants = Vec::with_capacity(asked.len());
+                    for size in asked {
+                        variants.push(of(&piece.sized(size), Some(table.sizes[size].clone()))?);
+                    }
+                    variants
+                }
+            };
             pieces.push(PatternPiece {
                 key: None,
                 name: piece.name().to_owned(),
@@ -243,7 +265,7 @@ impl Engine {
                 cut: 1,
                 mirrored: false,
                 on_fold: piece.fold().is_some(),
-                variants: vec![variant],
+                variants,
             });
         }
         Ok(Pattern {

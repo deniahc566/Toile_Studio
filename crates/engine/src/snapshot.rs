@@ -49,6 +49,9 @@ pub struct ProjectSnapshot {
     pub colorways: Vec<crate::colorway::ColorwaySnapshot>,
     /// The trims, in the order they were made (v2 ticket 17).
     pub trims: Vec<crate::trim::TrimSnapshot>,
+    /// The size table of the garment on screen (v2 ticket 33).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub grading: Option<crate::grade::GradingSnapshot>,
 }
 
 /// One piece as the pieces list and the inspector show it. Lengths in mm, area in mm².

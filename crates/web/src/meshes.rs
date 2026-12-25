@@ -83,7 +83,8 @@ impl Meshes {
         // seam keeps its count within limits (ticket 19).
         let scale = if self.coarse { COARSE_SCALE } else { 1.0 };
         self.cache.update(toile_mesher::mesh_inputs_scaled(
-            engine,
+            // The pieces in the size on the avatar (v2 ticket 33).
+            engine.sized(),
             &mut self.seam_counts,
             scale,
         ));

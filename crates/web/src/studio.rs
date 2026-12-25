@@ -63,17 +63,18 @@ impl ViewportCanvas {
             // the picture is done (the view does not draw meanwhile).
             self.update_scene();
             let core = engine.core.borrow();
+            let core = core.sized();
             let drape = self.studio.borrow();
             let (setup, state) = drape
                 .as_ref()
                 .ok_or_else(|| JsError::new("No drape is kept."))?;
-            let pieces = draped_pieces(&core, setup, state);
-            let mut drawn = drawn_pieces(&core, &pieces, &worn);
+            let pieces = draped_pieces(core, setup, state);
+            let mut drawn = drawn_pieces(core, &pieces, &worn);
             for (piece, drawn) in pieces.iter().zip(&mut drawn) {
                 thicken(piece, drawn);
             }
             drop(drape);
-            self.show_drape(&core, &pieces, &drawn);
+            self.show_drape(core, &pieces, &drawn);
             self.renderer
                 .studio_begin(&self.gpu.device, size, samples, light, gradient);
         }

@@ -82,6 +82,14 @@ impl Piece {
             self.insert_point(SegmentAt::Outline(index), t, id)?;
         }
         self.points.insert(point, middle);
+        // The corner goes on in each size between the two ends of its arc.
+        if let (Some(a), Some(b)) = (self.own_step(one), self.own_step(two)) {
+            let between = a.iter().zip(b).map(|(a, b)| a.lerp(*b, 0.5)).collect();
+            self.set_step(point, between);
+        }
+        for segment in [one, point] {
+            self.clear_bend(segment);
+        }
         let arcs = [
             (
                 one,

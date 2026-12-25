@@ -272,9 +272,10 @@ impl ViewportCanvas {
             let drape = drapes
                 .get(&DesignId(design as u64))
                 .ok_or_else(|| JsError::new("The design has no drape."))?;
-            let pieces = draped_pieces(&core, &drape.setup, &drape.state);
-            let drawn = drawn_pieces(&core, &pieces, &worn);
-            self.show_drape(&core, &pieces, &drawn);
+            let core = core.sized();
+            let pieces = draped_pieces(core, &drape.setup, &drape.state);
+            let drawn = drawn_pieces(core, &pieces, &worn);
+            self.show_drape(core, &pieces, &drawn);
         }
         let read = self.record_still(
             &camera,

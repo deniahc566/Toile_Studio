@@ -33,6 +33,8 @@ pub(crate) struct Drape {
     pub(crate) state: ClothState,
     pub(crate) outlines: Outlines,
     pub(crate) made: Vec<Made>,
+    /// The size of the graded pattern that it is in (v2 ticket 33).
+    pub(crate) size: Option<String>,
     /// The mannequin it is draped on.
     pub(crate) body: Measurements,
     /// The cloth was at rest. A design left before that is draped again for the line sheet.

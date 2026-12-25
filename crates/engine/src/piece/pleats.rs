@@ -366,6 +366,7 @@ impl Piece {
                 point,
             )?;
             self.points.insert(point, edge.at(s, 0.0));
+            self.clear_step(point);
             points.push(point);
             done = s;
         }

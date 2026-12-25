@@ -29,6 +29,28 @@ export function canGrade(designs: readonly { live: boolean; shown: boolean }[] |
   return (designs ?? []).some((design) => design.live && design.shown);
 }
 
+/**
+ * The sizes that "All sizes" makes (PDF and DXF): the pattern's own size table (v2 ticket 33), else
+ * the chart for a design that follows its template; empty: only the size on screen.
+ */
+export function exportSizes(
+  project: { grading?: { sizes: string[] }; designs: readonly { live: boolean; shown: boolean }[] } | null,
+  charts: readonly { id: string; sizes: string[] }[],
+): string[] {
+  const own = project?.grading?.sizes ?? [];
+  if (own.length > 1) return own;
+  return canGrade(project?.designs) ? gradingSizes(charts) : [];
+}
+
+/** The "All sizes" choice of the export dialogs: whether it can be made, and the sizes it names. */
+export function sizeChoice(
+  project: Parameters<typeof exportSizes>[0],
+  charts: Parameters<typeof exportSizes>[1],
+): { grading: boolean; names: string[] } {
+  const own = exportSizes(project, charts);
+  return own.length > 1 ? { grading: true, names: own } : { grading: false, names: gradingSizes(charts) };
+}
+
 /** The pattern of the open project as a PDF: the bytes. Throws the engine's `Error` (with a `key`) or `EmptyPattern`. */
 export async function makePatternPdfBytes(source: PatternSource, choice: PatternChoice, sizes: string[], name: string): Promise<Uint8Array> {
   const pattern = source.patternData(choice.allSizes ? sizes : null);
