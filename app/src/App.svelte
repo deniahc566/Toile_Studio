@@ -54,6 +54,7 @@ which asks first before a change takes a design off its template (ticket 15, Det
   import SettingsMenu from './SettingsMenu.svelte';
   import HistoryButtons from './HistoryButtons.svelte';
   import PatternPane from './PatternPane.svelte';
+  import PatternChange from './reshape/PatternChange.svelte';
   import PenModeStatus from './PenModeStatus.svelte';
   import PiecesPanel from './PiecesPanel.svelte';
   import FabricPanel from './FabricPanel.svelte';
@@ -561,6 +562,7 @@ which asks first before a change takes a design off its template (ticket 15, Det
         <PointPanel {editor} />
         <MarksPanel {editor} />
         <DartsPanel {editor} />
+        <PatternChange {editor} view={patternView} />
         <SeamsPanel {seams} onjoin={(seam) => editor.joinSeam(seam)} onselect={() => editor.clearSelection()} />
         <FabricPanel {editor} {engine} {myFabrics} />
         <PrintPanel {editor} {engine} />

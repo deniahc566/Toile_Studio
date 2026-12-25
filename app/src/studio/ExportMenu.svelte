@@ -2,7 +2,8 @@
 Export, at the top right of the design editor (v2, ticket 03): one button for all the outputs of a
 design. It lists the formats that exist now, each with its file type: the project file (.toile) and
 the 3D model (.glb, with or without the avatar; it needs a piece on the avatar), the pattern PDF
-(ticket 09: its dialog asks for the paper and the sizes), and the mockup images and the 360° video
+(ticket 09: its dialog asks for the paper and the sizes), the pattern DXF for other pattern software
+(v2 ticket 31: its dialog and writer load when the item asks for it), and the mockup images and the 360° video
 (ticket 10; they need a piece on the avatar; their code loads when the item asks for it), and the
 line sheet of the collection (v2 ticket 12; a project with designs: Studio.svelte loads its dialog), and
 the tech pack of the design on screen (v2 ticket 13; a project with designs: its dialog and the PDF code
@@ -11,6 +12,7 @@ load when the item asks for it). On iPad a file goes to the share sheet, else to
 <script lang="ts">
   import Box from '@lucide/svelte/icons/box';
   import ClipboardList from '@lucide/svelte/icons/clipboard-list';
+  import DraftingCompass from '@lucide/svelte/icons/drafting-compass';
   import FileDown from '@lucide/svelte/icons/file-down';
   import FileText from '@lucide/svelte/icons/file-text';
   import Images from '@lucide/svelte/icons/images';
@@ -25,6 +27,7 @@ load when the item asks for it). On iPad a file goes to the share sheet, else to
   import type { ProjectSession } from '../projects.svelte.js';
   import type { Simulation } from '../viewport/simulation.svelte.js';
   import type { ViewportView } from '../viewport/viewport-view.svelte.js';
+  import type DxfExportDialog from './DxfExportDialog.svelte';
   import PatternExportDialog from './PatternExportDialog.svelte';
   import type TechPackDialog from './TechPackDialog.svelte';
 
@@ -45,6 +48,21 @@ load when the item asks for it). On iPad a file goes to the share sheet, else to
   let { engine, projects, name, viewport, simulation, canExportModel, onlinesheet = null, disabled = false }: Props = $props();
 
   let patternOpen = $state(false);
+
+  /** The DXF's dialog (and its writer), once the item asked for it. */
+  let DxfSheet = $state.raw<typeof DxfExportDialog | null>(null);
+  let dxfOpen = $state(false);
+
+  async function openDxf() {
+    try {
+      DxfSheet ??= (await import('./DxfExportDialog.svelte')).default;
+    } catch (error) {
+      console.error(error);
+      toast(errorText(error, 'dxfExport.failed'), { tone: 'danger' });
+      return;
+    }
+    dxfOpen = true;
+  }
 
   /** The mockup's dialog, once an item asked for it. */
   let Mockup = $state.raw<typeof MockupDialog | null>(null);
@@ -98,6 +116,7 @@ load when the item asks for it). On iPad a file goes to the share sheet, else to
     <MenuItem label={t('export.lineSheet')} icon={LayoutGrid} onSelect={onlinesheet} />
   {/if}
   <MenuItem label={t('export.pattern')} icon={FileText} onSelect={() => (patternOpen = true)} />
+  <MenuItem label={t('export.dxf')} icon={DraftingCompass} onSelect={openDxf} />
   {#if hasDesigns}
     <MenuItem label={t('export.techPack')} icon={ClipboardList} onSelect={openTechPack} />
   {/if}
@@ -107,6 +126,9 @@ load when the item asks for it). On iPad a file goes to the share sheet, else to
 </Menu>
 
 <PatternExportDialog bind:open={patternOpen} {engine} />
+{#if DxfSheet}
+  <DxfSheet bind:open={dxfOpen} {engine} />
+{/if}
 {#if TechPackSheet}
   <TechPackSheet bind:open={techPackOpen} {engine} />
 {/if}

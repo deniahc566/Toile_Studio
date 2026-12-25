@@ -178,7 +178,7 @@ export async function pwaChecks({ check, browser, dist, types, openApp, waitForS
       for (const pattern of [/index\.html$/, /\.wasm$/, /mannequin-.*\.bin$/, /\.woff2$/, /fraunces-latin-opsz-normal-.*\.woff2$/, /index-.*\.js$/, /index-.*\.css$/, /storage-worker-.*\.js$/, /manifest\.webmanifest$/]) {
         assert.ok(caches[name].some((url) => pattern.test(url)), `the cache has ${pattern}`);
       }
-      assert.ok(!caches[name].some((url) => url.endsWith('.woff') || url.endsWith('sw.js')), 'no .woff, no sw.js');
+      assert.ok(!caches[name].some((url) => url.endsWith('.woff') || url.endsWith('/sw.js')), 'no .woff, no sw.js');
 
       await newProjectWith(page, 1);
       const fromWorker = [];

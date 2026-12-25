@@ -592,6 +592,44 @@ engine.patternData(sizes | null) ──▶ Pattern { sizes, pieces[ { key, name,
 - **Tests.** Native: `pattern/tests.rs` (the T-shirt's pieces, cut counts and fold flags; the cutting line stops at the fold; S–XL grow outward and nest on the fold line; the size of the design gives the same pieces in both calls; nothing in the project changes; a piece outside a design; a detached design; an unknown size). App: `pattern-pdf.test.ts`. Browser: `ONLY="v2 ticket 09"`, and the offline export in `browser-test-pwa.mjs`.
 - **Not done.** Pieces are not turned to put the grain along the sheet; the layout is rows (no nesting of shapes); a design for a person's measurements gets the S–XL of the first size chart, with its options; the sizes use the chart `vn-women`; a darts' and pleats' marks are the outline legs and the pleats' fold lines only (no "dart apex" circle); the PDF has no bookmarks.
 
+## Pattern DXF (v2 ticket 31)
+
+Export › Pattern (DXF) (the design editor's Export menu; File › Export pattern (DXF) in Advanced) asks for the standard (**AAMA**, the default, or **ASTM D6673**) and the sizes (this size, or S–XL), and makes an R12 ASCII DXF in mm, y up. The writer is TypeScript (`app/src/pattern-dxf/`), fed by the same `engine.patternData` as the PDF. It and its dialog load when the menu item is chosen.
+
+**It has not been opened in Clo3D, Gerber, Lectra, Optitex or any other pattern software.** To try it: export the T-shirt, then import the file as DXF-AAMA or DXF-ASTM (Clo3D: File › Import › DXF (AAMA/ASTM)) with the unit mm. Look at: the number of pieces and their names; that a piece cut on the fold becomes a whole piece; the cut and sew lines; the grain line; a notch (the A-line skirt's back with a zip has one); the sizes of a graded file.
+
+**Layers** (the number is the layer's name):
+
+| Layer | What the standard puts there | What Toile writes |
+|---|---|---|
+| 1 | piece boundary; the system texts | the cutting line (with no seam allowance: the outline), a closed polyline; the texts |
+| 2 | turn points | a point on each corner of the lines of layers 1, 8 and 14, and the ends of open lines |
+| 3 | curve points | a point on each other point of a curve |
+| 4 | slit and V notches | a slit notch: a point of the boundary, `30` its depth (5 mm, at most half of the seam allowance), `39` its width (0), `50` its direction into the piece (degrees counter-clockwise from +x) |
+| 5 | grade reference line | not written |
+| 6 | mirror line | a piece on a fold: the edge that goes on the fold, one line |
+| 7 | grain line | one line |
+| 8 | internal lines | internal lines, lines that fold the cloth, pleat lines |
+| 9, 10 | stripe and plaid reference lines | not written |
+| 11 | internal cutouts | not written (Toile has none) |
+| 13 | drill holes | a point at each button or buttonhole |
+| 14 | sew line | the outline without the allowance (not written where there is no allowance); of a piece on a fold it is open: the fold is not sewn |
+| 15 | annotation text | "FOLD 90 DEG TO THE WRONG SIDE" beside a line that folds |
+| 80–83 | T, castle, check and U notches | not written (Toile has one kind of notch) |
+| 84, 85, 87 | quality validation curves of layers 1, 8 and 14 | ASTM only: copies of those lines |
+
+**The file.** One block for each piece and size, named like `FRONT_M` (at most 31 capitals, digits, `-`, `_`), inserted once at (0, 0); the pieces stand side by side, the sizes of one piece at the same place. In a block: `Piece Name:`, `Size:`, `Quantity:` (AAMA: the count; ASTM: `drawn,turned over`, as `1,1`), `Material:` (the fabric's name) and `Annotation:` (cut on the fold, turned over, buttons). Outside the blocks: `Style Name:`, `Creation Date:`, `Creation Time:`, `Author: Toile`, `Sample Size:`, `Units: METRIC`, and for ASTM `ASTM/D13Proposal 1 Version: D 6673-04`. Every text is ASCII: Vietnamese letters lose their marks ("Thân trước" → "Than truoc"); the words are English in every language of the app, because software reads them.
+
+**Choices.**
+- **A piece on a fold is the half with its mirror line**, not unfolded: the standard has layer 6 for this, and asks that the first or last two points of the boundary be the mirror line's (they are the first two). A reader that ignores layer 6 shows half a piece; the annotation says "on the fold".
+- **AAMA is the default** because what Toile writes for it is the common part of both: the ASTM file only adds the version line, the two-part quantity and the validation curves. ASTM D6673 is the successor of AAMA-292 (and was itself withdrawn in 2019); no good evidence says which one more programs read.
+- **Curves are points.** The engine flattens them: the sew line of every template piece at S–XL is at most 0.0099 mm from the true curves (the limit asked was 0.05). 4 to 240 points on a boundary of a template piece.
+- **A dart is cut out of the piece** in Toile's patterns, so it is part of the cutting and sew lines, as in the PDF; there is no drill hole at its apex.
+
+**Sources, and what was not checked.** The text of ANSI/AAMA-292 and ASTM D6673 was not read (it is sold, and the copies found were not reachable). The layer numbers agree between search excerpts of D6673-10, the AAMA exporter of [Seamly2D](https://github.com/FashionFreedom/Seamly2D) (layers 1, 4, 6, 7, 8, 11, 13, 14), [PatternFoundry](https://github.com/SiteSentrix/patternfoundry)'s `pf-aama` and the sample files of [open-patterns](https://github.com/ksons/astm-parser), some of them written by other pattern software (R12-like, block per piece and size, these text keys, notch points). The code is our own. Less sure: the notch point's `30`, `39` and `50` (two sources), which of 84–87 is which, the order in ASTM's quantity, `$INSUNITS` in an R12 header (not an R12 variable; readers pass over it), and that drill holes are the right mark for buttons.
+
+**Checks.** `app/src/tests/pattern-dxf.test.ts` (the four templates at S, M, L and XL, both standards, against the engine's areas and outline lengths). `app/scripts/check-dxf.py` reads the files with [ezdxf](https://pypi.org/project/ezdxf/): 0 audit errors, areas within 0.0033 %, lengths within 0.016 mm (2026-12-25, ezdxf 1.4.5). It is not in CI (it needs PyPI); its head says how to run it. Browser: `ONLY="pattern DXF"`.
+
 ## Simulation (tickets 13, 15, 16 and 19)
 
 ```
@@ -1286,6 +1324,22 @@ In the advanced editor. Each change is one undo step, and a design asks before i
 For later pattern changes, `crates/engine/src/reshape.rs` has `split_piece` and `join_pieces`: they give the seams, marks and trims to the parts and return what moved, was renamed or was lost. The seam, notches, place and name of a cut are added by `cut_piece` on top.
 
 ![A yoke cut into the back of the T-shirt](.scratch/toile-v2/pictures/28/window.jpg)
+
+## Move a dart, slash and spread, princess seam (v2, ticket 29)
+
+In the advanced editor, under **Change the pattern** in the inspector. While one is open, a press or a drag on the pattern gives its places, each place also has a number field, and the pattern shows what the engine would make: the new outlines in the selection color with a light fill, the old ones pale. A finger drag that starts on the outline moves the place; one that starts elsewhere pans. **Apply** is one undo step. The part of a piece with the grainline stays where it is, so the grain does not turn. New parts go where no other piece lies.
+
+- **Move this dart** (select a dart): the part of the piece between the dart and the new place turns about the apex, so the old dart closes and the new one opens with the same angle. The sewn lengths stay. A place inside a sewn edge splits its seam around the dart. **Part to move** below 100 % leaves the rest in the old dart (two darts; their points stop 15 mm short of the pivot).
+- **Slash and spread** (select a piece): 1 to 16 cut lines, even ones (along or across the grain, either end closed) or your own, each from an edge to an edge. Spread by **Angle** (hinged at the closed end) or by **Distance** (both ends open the same), one amount or one for each line. **Smooth the edges** is on; the panel says how far it moves an edge. A seam that gets sides of unlike length shows its difference, as ease does.
+- **Princess seam** (select a front with a bust dart and a waist dart, or a waist dart alone): tap the shoulder or the armhole. The bust dart moves there, a smooth seam joins the two darts over the bust point, and the piece is cut into two pieces. A front on the fold gives a centre panel and a pair of side panels, named for the piece ("front, side").
+
+It is refused, with the reason, if the pattern would overlap itself, a cut would cross a dart, a pleat or an internal line, a slash across would cross the fold, two darts do not point to the same bust point, a front has a bust dart only, or a part of a dart would leave a dart under 1 mm.
+
+On the shift dress (size M, cotton interlock, CPU drape) the drape with the bust dart at the shoulder differs from the first one by 1.7 mm on average (95 % under 6.0 mm, at most 18.7 mm); with the princess seam by 1.9 mm (6.6 mm, 15.3 mm). Three 8° slashes in each skirt piece take the hem from 415 × 240 mm to 493 × 362 mm.
+
+![The shift dress with a princess seam: front, side, near](.scratch/toile-v2/pictures/29/princess.jpg)
+
+![The same dress after slash and spread of the skirt](.scratch/toile-v2/pictures/29/flare.jpg)
 
 ## Input rules (Apple Pencil, touch, mouse)
 

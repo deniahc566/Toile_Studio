@@ -132,6 +132,28 @@ pub enum CommandError {
     JoinOverlap,
     /// A join along an edge with a dart or a pleat.
     JoinDart,
+    // Move a dart, slash and spread, princess seam (v2 ticket 29).
+    /// A change that would make the piece lie on itself.
+    PatternOverlaps,
+    /// An inner line that the change would break.
+    LineInTheWay,
+    /// A new place for a dart that is on a dart, a pleat or the fold.
+    DartPlace,
+    /// The part of a dart to move leaves a dart of less than 1 mm.
+    DartShare,
+    /// Cut lines that cross, too many of them, or none.
+    SlashLines,
+    /// A cut line that ends on the fold of a folded piece.
+    SlashFold,
+    /// An amount of a slash and spread, or a part of a dart, out of its range.
+    SlashNumbers,
+    /// A princess seam on a piece without a dart.
+    PrincessNoDart,
+    /// Darts that do not make a princess seam: more than a bust and a waist dart, or they do
+    /// not point to one place.
+    PrincessDarts,
+    /// A start of a princess seam that is not on the shoulder or the armhole.
+    PrincessPlace,
     // Designs (v2 ticket 01, design.rs).
     DesignNotFound(crate::id::DesignId),
     /// The project keeps no body of this name (v2 ticket 02, `body.rs`).
@@ -233,6 +255,16 @@ pub const KEYS: &[&str] = &[
     "error.joinDoesNotFit",
     "error.joinOverlap",
     "error.joinDart",
+    "error.patternOverlaps",
+    "error.lineInTheWay",
+    "error.dartPlace",
+    "error.dartShare",
+    "error.slashLines",
+    "error.slashNumbers",
+    "error.slashFold",
+    "error.princessNoDart",
+    "error.princessDarts",
+    "error.princessPlace",
     "error.designNotFound",
     "error.bodyNotFound",
     "error.templateNotFound",
@@ -373,6 +405,16 @@ impl CommandError {
                 .number("limit", crate::piece::JOIN_TOLERANCE),
             Self::JoinOverlap => Message::new("error.joinOverlap"),
             Self::JoinDart => Message::new("error.joinDart"),
+            Self::PatternOverlaps => Message::new("error.patternOverlaps"),
+            Self::LineInTheWay => Message::new("error.lineInTheWay"),
+            Self::DartPlace => Message::new("error.dartPlace"),
+            Self::DartShare => Message::new("error.dartShare"),
+            Self::SlashLines => Message::new("error.slashLines"),
+            Self::SlashNumbers => Message::new("error.slashNumbers"),
+            Self::SlashFold => Message::new("error.slashFold"),
+            Self::PrincessNoDart => Message::new("error.princessNoDart"),
+            Self::PrincessDarts => Message::new("error.princessDarts"),
+            Self::PrincessPlace => Message::new("error.princessPlace"),
             Self::DesignNotFound(design) => id("error.designNotFound", "design", design.0),
             Self::BodyNotFound(name) => {
                 Message::new("error.bodyNotFound").text("name", name.clone())
