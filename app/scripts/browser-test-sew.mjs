@@ -98,7 +98,7 @@ export async function sewChecks(h) {
     const { context, page, problems, info, at } = await openPieces();
     assert.equal(await page.evaluate(() => document.querySelector('canvas').dataset.tool), 'sew');
     assert.match(await page.getByRole('contentinfo').innerText(), /Tool\s+Sew/);
-    assert.equal(await hint(page), 'Click or tap an edge for side A, or click two points of an outline.');
+    assert.equal(await hint(page), 'Click or tap an edge or an inner line for side A, or click two points of one.');
     assert.equal(await page.getByText('No seams. Use Sew (S) to sew two edges.').count(), 1);
 
     // Side A, then Esc cancels it.
@@ -106,7 +106,7 @@ export async function sewChecks(h) {
     assert.equal(await hint(page), 'Side A: 1 edge, 60.0 mm. Click or tap an edge for side B, or the next edge to add it to side A. Select Cancel (Esc) to stop.');
     await shot(page, 'sew-side-a');
     await page.keyboard.press('Escape');
-    assert.equal(await hint(page), 'Click or tap an edge for side A, or click two points of an outline.');
+    assert.equal(await hint(page), 'Click or tap an edge or an inner line for side A, or click two points of one.');
     assert.equal(await page.getByTestId('seam-row').count(), 0);
 
     await sewS1(page, at);

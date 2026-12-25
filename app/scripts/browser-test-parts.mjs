@@ -34,6 +34,8 @@ const SLOW = [
   ['v2 ticket 17: the frame time', 130],
   ['self-collision (ticket 46)', 125],
   ['v2 ticket 30: a neck facing', 122],
+  ['v2 ticket 26: the chest pocket of the shirt', 700], // on this machine, alone: about 500 to 700
+  ['v2 ticket 26: a chest pocket on the T-shirt', 140],
 ];
 /** The mean of the others. */
 const USUAL = 17;

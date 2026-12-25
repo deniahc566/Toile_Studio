@@ -126,7 +126,6 @@ export async function pocketChecks(h) {
     await rest(page, 'T-shirt M with a chest pocket');
     assert.equal((await info(page)).pieces, 7);
     await looks(page, 'v2t26-tshirt-m', 0.3, 0.55);
-    await gpuAgainstCpu(page, 'T-shirt M');
     for (const chosen of ['S', 'XL']) {
       await size(page, chosen);
       await rest(page, `T-shirt ${chosen}`);
@@ -137,6 +136,8 @@ export async function pocketChecks(h) {
     await looks(page, 'v2t26-tshirt-denim', 0.3, 0.55);
     await shot(page, 'v2t26-tshirt-pattern');
     await axe(page, 'T-shirt pattern with a sewn pocket');
+    // Last: the comparison puts the cloth back at its start.
+    await gpuAgainstCpu(page, 'T-shirt XL');
     assert.deepEqual(problems.filter((p) => !p.startsWith('console warning')), []);
     await context.close();
   });
