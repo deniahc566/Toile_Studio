@@ -586,3 +586,16 @@ fn a_closed_dart_turns_the_half_without_the_fold_or_the_grain() {
     let (from, fold) = new.segment(new.fold().expect("on the fold")).unwrap();
     assert!((fold.end().x - from.x).abs() < 0.01, "{:?}", new.path());
 }
+
+#[test]
+fn no_point_is_made_in_a_dart_leg_of_a_source() {
+    let (mut engine, at) = darted_rectangle();
+    let id = engine.pieces().next().unwrap().id();
+    let (mut ids, project) = (engine.ids.clone(), engine.project.as_mut().unwrap());
+    // Half way down the first leg: a file with a point there does not open again.
+    let result = project.points_at(id, (at[0], 0.5), (at[1], 0.0), &mut ids);
+    assert!(result.is_ok(), "the top edge beside the dart takes a point: {result:?}");
+    let leg = project.piece(id).unwrap().darts()[0].start();
+    let result = project.points_at(id, (leg, 0.5), (at[1], 0.0), &mut ids);
+    assert!(result.is_err(), "{result:?}");
+}

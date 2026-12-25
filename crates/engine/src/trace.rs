@@ -1333,6 +1333,10 @@ impl Project {
                 new
             };
         }
+        // A point in a dart leg or a pleat fold makes a file that does not open again.
+        shape
+            .check_loaded_runs()
+            .map_err(|_| CommandError::SeamOnDart)?;
         self.pieces[index] = std::sync::Arc::new(shape);
         Ok((out[0] != out[1]).then_some((out[0], out[1])))
     }
