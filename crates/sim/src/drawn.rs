@@ -26,24 +26,29 @@ pub(crate) struct Drawn {
     workgroups: u32,
 }
 
+/// The kernel's pipeline, made once for a device ([`crate::gpu::ClothPipelines`]).
+pub(crate) fn pipeline(device: &wgpu::Device) -> wgpu::ComputePipeline {
+    let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        label: Some("cloth lifts"),
+        source: wgpu::ShaderSource::Wgsl(SHADER.into()),
+    });
+    device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+        label: Some("cloth lifts"),
+        layout: None,
+        module: &module,
+        entry_point: Some("lift"),
+        compilation_options: Default::default(),
+        cache: None,
+    })
+}
+
 impl Drawn {
     pub(crate) fn new(
         device: &wgpu::Device,
+        pipeline: wgpu::ComputePipeline,
         positions: &wgpu::Buffer,
         lifts: &[glam::Vec3],
     ) -> Drawn {
-        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("cloth lifts"),
-            source: wgpu::ShaderSource::Wgsl(SHADER.into()),
-        });
-        let pipeline = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
-            label: Some("cloth lifts"),
-            layout: None,
-            module: &module,
-            entry_point: Some("lift"),
-            compilation_options: Default::default(),
-            cache: None,
-        });
         let drawn = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("drawn cloth positions"),
             size: positions.size(),

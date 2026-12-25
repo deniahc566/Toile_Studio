@@ -409,6 +409,9 @@ pub struct ClothPipelines {
     /// first such cloth.
     module: wgpu::ShaderModule,
     folds: Arc<Mutex<Option<FoldKernels>>>,
+    /// The kernel that draws the layers of pressed pleats apart (v2 ticket 24), made for the
+    /// first such cloth.
+    lift: Arc<Mutex<Option<wgpu::ComputePipeline>>>,
     /// The stride of the colour ranges in the uniform buffer (the device's uniform offset
     /// alignment).
     range_stride: u64,
@@ -647,6 +650,7 @@ impl ClothPipelines {
             find: kernel("find_contacts", &FIND_CONTACTS),
             snapshot: kernel("snapshot", &SNAPSHOT),
             folds: Arc::default(),
+            lift: Arc::default(),
             module: module.clone(),
             range_stride: (limits.min_uniform_buffer_offset_alignment as u64)
                 .max(std::mem::size_of::<RangeUniform>() as u64),
@@ -667,6 +671,13 @@ impl ClothPipelines {
                 elements: make(&self.elements, "element_energy", &[("FOLDS", 1.0)]),
                 normals: make(&self.normals, "vertex_normals", &[("FOLDS", 1.0)]),
             })
+            .clone()
+    }
+
+    /// The kernel of a cloth that is drawn apart from where the solver has it.
+    fn lift_pipeline(&self, device: &wgpu::Device) -> wgpu::ComputePipeline {
+        lock(&self.lift)
+            .get_or_insert_with(|| crate::drawn::pipeline(device))
             .clone()
     }
 
@@ -1218,7 +1229,10 @@ impl GpuCloth {
         let find_group = group(&pipelines.find);
         let snapshot_group = group(&pipelines.snapshot);
 
-        let drawn = (!setup.lifts.is_empty()).then(|| Drawn::new(device, &positions, &setup.lifts));
+        let drawn = (!setup.lifts.is_empty()).then(|| {
+            let lift = pipelines.lift_pipeline(device);
+            Drawn::new(device, lift, &positions, &setup.lifts)
+        });
 
         let mut made = made.into_inner();
         made.extend([changes.clone(), collisions.clone(), motion_read.clone()]);
