@@ -18,6 +18,9 @@ Show mesh are in the advanced editor).
 -->
 <script lang="ts">
   import { num, t } from './i18n/i18n.svelte.js';
+  import Combine from '@lucide/svelte/icons/combine';
+  import Scissors from '@lucide/svelte/icons/scissors';
+  import PieceMenuItems from './reshape/PieceMenuItems.svelte';
   import FilePlus from '@lucide/svelte/icons/file-plus';
   import FolderOpen from '@lucide/svelte/icons/folder-open';
   import Magnet from '@lucide/svelte/icons/magnet';
@@ -195,6 +198,16 @@ Show mesh are in the advanced editor).
             disabled={editor.selected.length === 0}
             onSelect={() => editor.deleteSelected()}
           />
+          {#if editor.selected.length > 0}
+            <MenuSeparator />
+            <PieceMenuItems {editor} pieces={editor.selected} />
+          {/if}
+          {#if editor.selectedLines.length === 1}
+            <MenuItem label={t('reshape.cutAlongLine')} icon={Scissors} onSelect={() => editor.cutAlongLine(editor.selectedLines[0])} />
+          {/if}
+          {#if view.seams?.selected.length === 1}
+            <MenuItem label={t('reshape.join')} icon={Combine} onSelect={() => editor.joinSeam(view.seams!.selected[0])} />
+          {/if}
           <FoldMenuItems {editor} />
           <MenuSeparator />
           {#if tools.tool === 'select'}
@@ -309,6 +322,7 @@ Show mesh are in the advanced editor).
   canvas[data-tool='draw'],
   canvas[data-tool='sew'],
   canvas[data-tool='line'],
+  canvas[data-tool='cut'],
   canvas[data-tool='notch'],
   canvas[data-tool='grain'] {
     cursor: crosshair;

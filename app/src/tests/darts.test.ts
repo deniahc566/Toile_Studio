@@ -161,7 +161,7 @@ describe('the Dart and Pleat tools', () => {
   });
 
   it('each tool has its hint', () => {
-    const line = { pointCount: 0, canFinish: false, finishing: false, piece: null, canPutBack: false };
+    const line = { pointCount: 0, canFinish: false, finishing: false, piece: null, canPutBack: false, foldNote: null };
     expect(markHint('dart', line)).toBe('Click or tap a straight edge to add a dart. To put its apex, drag from the edge.');
     expect(markHint('pleat', line)).toBe('Click or tap a straight edge to add a knife pleat.');
   });

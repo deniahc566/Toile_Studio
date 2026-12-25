@@ -21,6 +21,8 @@ piece. The name is a command (renamePiece); the sizes come from the engine snaps
   } from '@toile/ui';
   import type { Editor } from './editor.svelte.js';
   import AllowanceField from './allowance/AllowanceField.svelte';
+  import PieceActions from './reshape/PieceActions.svelte';
+  import PieceMenuItems from './reshape/PieceMenuItems.svelte';
   import FoldPiece from './fold/FoldPiece.svelte';
   import { commonFabric, fabricTypeHeading, pieceFabricLook, presetFamilies, presetName } from './fabric/fabric.js';
   import { t } from './i18n/i18n.svelte.js';
@@ -88,6 +90,8 @@ piece. The name is a command (renamePiece); the sizes come from the engine snaps
         {#snippet menu(ids)}
           {@const pieces = ids.map(Number)}
           {@const current = menuFabric(ids)}
+          <PieceMenuItems {editor} {pieces} />
+          <MenuSeparator />
           <MenuSub label={t('fabric.title')} icon={Shirt}>
             {#if editor.fabrics.length > 0}
               <MenuGroup label={t('fabric.inProject')}>
@@ -159,6 +163,7 @@ piece. The name is a command (renamePiece); the sizes come from the engine snaps
       </Prop>
       <AllowanceField {editor} pieces={[piece]} />
       <FoldPiece {editor} {piece} />
+      <PieceActions {editor} />
       <div class="tl-section__actions">
         <Button variant="quiet-danger" icon={Trash2} onclick={() => editor.deleteSelected()}>{t('undo.deletePiece')}</Button>
       </div>
@@ -167,6 +172,7 @@ piece. The name is a command (renamePiece); the sizes come from the engine snaps
     <InspectorSection title={t('piece.title')}>
       <p class="empty">{t('pieces.selected', { count: editor.selected.length })}</p>
       <AllowanceField {editor} pieces={editor.selectedPieces} />
+      <PieceActions {editor} />
       <div class="tl-section__actions">
         <Button variant="quiet-danger" icon={Trash2} onclick={() => editor.deleteSelected()}>{t('undo.deletePieces')}</Button>
       </div>

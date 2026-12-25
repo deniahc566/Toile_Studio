@@ -91,7 +91,7 @@ export const TAP_TIME = 500;
 export const NO_DRAFT: DraftSnapshot = { pointCount: 0, canClose: false, closing: false, canPutBack: false };
 
 /** A tool with a draft (ticket 43): also the Dart tool while its press is down (ticket 47: Cancel). */
-export type DraftTool = 'draw' | 'line' | 'sew' | 'dart';
+export type DraftTool = 'draw' | 'line' | 'cut' | 'sew' | 'dart';
 
 /** One button of the draft overlay, and the keys that do the same (ticket 43). */
 export interface DraftAction {
@@ -251,7 +251,7 @@ export class Tools {
    */
   refresh(): void {
     if (this.tool === 'sew') this.sew?.refresh();
-    else if (this.tool === 'line' && this.line.canPutBack) this.#marks?.refresh();
+    else if ((this.tool === 'line' || this.tool === 'cut') && this.line.canPutBack) this.#marks?.refresh();
     else if (this.tool === 'draw' && this.draft.canPutBack) this.#update();
   }
 
@@ -327,7 +327,7 @@ export class Tools {
   /** The mouse or the pen left the canvas: no rubber band. */
   pointerLeave(p: Pick<ToolPointer, 'pointerType'>): void {
     if (p.pointerType !== 'touch' && this.tool === 'sew') return this.sew?.leave();
-    if (p.pointerType !== 'touch' && this.tool === 'line') this.#marks?.leave();
+    if (p.pointerType !== 'touch' && (this.tool === 'line' || this.tool === 'cut')) this.#marks?.leave();
     if (p.pointerType === 'touch' || this.tool !== 'draw' || !this.#canvas) return;
     this.#canvas.draftLeave();
     this.onchange();
@@ -373,14 +373,19 @@ export class Tools {
           redo: () => this.#putBackOutlinePoint(),
         };
       }
-      case 'line': {
+      case 'line':
+      case 'cut': {
         const marks = this.#marks;
         if (!marks) return null;
         const line = marks.line;
         return {
           tool,
           open: line.pointCount > 0,
-          actions: [removeLastAction(() => marks.removeLast()), cancel, finishAction('undo.addInternalLine', line.canFinish, () => marks.finish())],
+          actions: [
+            removeLastAction(() => marks.removeLast()),
+            cancel,
+            finishAction(tool === 'cut' ? 'tool.cut' : 'undo.addInternalLine', line.canFinish, () => marks.finish(tool === 'cut')),
+          ],
           undoLabel: line.pointCount > 0 ? 'draft.point' : null,
           redoLabel: line.canPutBack ? 'draft.point' : null,
           undo: () => marks.removeLast(),

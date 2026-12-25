@@ -12,9 +12,10 @@ import { brotliCompressSync, constants, gzipSync } from 'node:zlib';
  * (2 877 935 bytes); then for the collars worn round the neck and the folds of v2 tickets 21 and 23
  * together (2 946 182 bytes; most of it the engine's .wasm); then for the person of v2 ticket 22
  * (2 962 397 bytes: its renderer and shader in the engine, its view and tab; its files and its fit
- * are not in the first load).
+ * are not in the first load); then for cut, join, duplicate, rotate and mirror of v2 ticket 28
+ * (3 008 577 bytes; nearly all of it the engine's .wasm).
  */
-const LIMIT = 2_975_000;
+const LIMIT = 3_030_000;
 
 const dist = fileURLToPath(new URL('../dist/', import.meta.url));
 const worker = readFileSync(`${dist}sw.js`, 'utf8');

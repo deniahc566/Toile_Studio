@@ -33,6 +33,7 @@ import type {
   PointId,
   PointSnapshot,
   Run,
+  SeamId,
   SegmentKind,
   SegmentSnapshot,
 } from './generated/toile_web.js';
@@ -371,6 +372,50 @@ export class Editor implements EditHost, MarkHost, DartHost {
     return pieces.length > 0 && this.#engine.dispatch({ type: 'deletePieces', pieces });
   }
 
+  // ---- Cut, join, duplicate, rotate and mirror (v2 ticket 28: reshape/) ----
+
+  /** Sends `command` and selects the pieces that it makes, with `also`. */
+  #reshape(command: Command, also: PieceId[] = [], later?: () => void): boolean {
+    const before = new Set(this.pieces.map((piece) => piece.id));
+    const made = () => this.pieces.filter((piece) => !before.has(piece.id)).map((piece) => piece.id);
+    return this.#send(command, () => this.selectEdit([], [], [...also, ...made()]), later);
+  }
+
+  /** Cuts a piece along one of its internal lines. */
+  cutAlongLine(line: InternalLineId): boolean {
+    const piece = this.pieces.find((p) => p.internalLines?.some((l) => l.id === line));
+    return piece !== undefined && this.#reshape({ type: 'cutAlongLine', line }, [piece.id]);
+  }
+
+  /** Joins the two pieces of a seam, and says what the one piece keeps if the two differed. */
+  joinSeam(seam: SeamId): boolean {
+    const found = this.#engine.snapshot?.project?.seams.find((s) => s.id === seam);
+    if (!found) return false;
+    const two = this.pieces.filter((piece) => piece.id === found.a.piece || piece.id === found.b.piece);
+    const look = (p: PieceSnapshot) => JSON.stringify([p.fabric, p.print, p.grainline.angle, p.layer]);
+    const differ = two.length === 2 && look(two[0]) !== look(two[1]);
+    const after = () => {
+      const kept = this.pieces.find((piece) => two.some((p) => p.id === piece.id));
+      if (!kept) return;
+      this.select([kept.id]);
+      if (differ) toast(t('reshape.joinKept', { name: kept.name }), { tone: 'warning' });
+    };
+    return this.#send({ type: 'joinSeam', seam }, after);
+  }
+
+  duplicate(pieces: PieceId[] = this.selected): boolean {
+    return pieces.length > 0 && this.#reshape({ type: 'duplicatePieces', pieces });
+  }
+
+  mirror(axis: 'horizontal' | 'vertical', pieces: PieceId[] = this.selected): boolean {
+    return pieces.length > 0 && this.#engine.dispatch({ type: 'mirrorPieces', pieces, axis });
+  }
+
+  /** Turns the pieces, degrees clockwise on the screen. */
+  rotate(angle: number, pieces: PieceId[] = this.selected): boolean {
+    return pieces.length > 0 && angle % 360 !== 0 && this.#engine.dispatch({ type: 'rotatePieces', pieces, angle });
+  }
+
   // ---- Points and curves (ticket 05) ----
 
   /** Sends one command of a drag: the engine changes now, and a refused command shows no message. */
@@ -420,6 +465,11 @@ export class Editor implements EditHost, MarkHost, DartHost {
   }
 
   // ---- Internal lines, notches and grainline (ticket 08) ----
+
+  /** The Cut tool's cutPiece (v2 ticket 28): selects both parts. False if the engine refused it. */
+  cut(command: Command, later?: () => void): boolean {
+    return command.type === 'cutPiece' && this.#reshape(command, [command.piece], later);
+  }
 
   /** Sends addInternalLine or addNotch (one undo step) and selects the piece. False if the engine refused it. */
   addMark(command: Command, later?: () => void): boolean {
@@ -586,6 +636,21 @@ export class Editor implements EditHost, MarkHost, DartHost {
     return this.deleteSelected();
   }
 
+  /** Mod+D duplicates the selected pieces; Shift+H and Shift+T mirror them, Shift+R turns them 90°. */
+  #reshapeKey(event: KeyboardEvent): boolean {
+    if (isModShortcut(event, 'd')) {
+      this.duplicate();
+      return true;
+    }
+    if (!event.shiftKey || event.ctrlKey || event.metaKey || event.altKey) return false;
+    const key = event.key.toLowerCase();
+    if (key === 'h') this.mirror('horizontal');
+    else if (key === 't') this.mirror('vertical');
+    else if (key === 'r') this.rotate(90);
+    else return false;
+    return true;
+  }
+
   /**
    * The edit shortcuts: Mod+Z undo, Shift+Mod+Z (and Ctrl+Y off Apple devices) redo, Delete or
    * Backspace deletes the selected pieces, Esc clears the selection. Returns true if it used the
@@ -602,6 +667,7 @@ export class Editor implements EditHost, MarkHost, DartHost {
       return true;
     }
     const plain = !event.ctrlKey && !event.metaKey && !event.altKey;
+    if (this.selected.length > 0 && this.#reshapeKey(event)) return true;
     if (plain && (event.key === 'Delete' || event.key === 'Backspace') && this.selected.length > 0) {
       this.deleteSelection();
       return true;

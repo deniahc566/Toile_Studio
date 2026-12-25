@@ -11,6 +11,7 @@ bias "/" (a positive angle turns clockwise on the screen). The engine keeps it i
 -->
 <script lang="ts">
   import Crosshair from '@lucide/svelte/icons/crosshair';
+  import Scissors from '@lucide/svelte/icons/scissors';
   import Trash2 from '@lucide/svelte/icons/trash-2';
   import { Button, InspectorSection, NumberField, Prop } from '@toile/ui';
   import type { Editor } from './editor.svelte.js';
@@ -118,6 +119,9 @@ bias "/" (a positive angle turns clockwise on the screen). The engine keeps it i
     <Prop label={t('marks.notches')}><span class="value tl-mono" data-testid="notch-count">{piece.notches.length}</span></Prop>
     {#if lines.length > 0}
       <div class="tl-section__actions">
+        {#if lines.length === 1}
+          <Button icon={Scissors} onclick={() => editor.cutAlongLine(lines[0])}>{t('reshape.cutAlongLine')}</Button>
+        {/if}
         <Button variant="quiet-danger" icon={Trash2} onclick={() => editor.deleteLines()}>
           {t(lines.length > 1 ? 'undo.deleteInternalLines' : 'undo.deleteInternalLine')}
         </Button>
