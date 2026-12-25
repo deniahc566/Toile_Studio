@@ -506,3 +506,13 @@ No Vietnamese source was checked: the user should review them.
 | apex, bust point | đầu pen, đỉnh ngực | plain words of pattern making |
 | cut line (of a slash), closed end, open end | đường cắt, đầu kín, đầu mở | plain words |
 | smooth the edges | làm trơn cạnh | plain words |
+
+### Terms added for v2 ticket 31: the pattern DXF (2026-12-25)
+
+No Vietnamese source was checked: the user should review them. DXF, AAMA and ASTM D6673 are format names and stay.
+
+| English | Tiếng Việt | Source |
+|---|---|---|
+| Export pattern (DXF); Make DXF | Xuất rập (DXF); Tạo DXF | as the pattern PDF |
+| standard (AAMA or ASTM) | tiêu chuẩn | common word |
+| pattern software | phần mềm rập | plain words |
