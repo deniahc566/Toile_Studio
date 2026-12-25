@@ -747,7 +747,10 @@ fn stitch_fs(in: ClothOut, @builtin(front_facing) front: bool) -> @location(0) v
     }
     // A gap below 0: not thread but a soft shade, gone half a width from the line.
     if stitch.params.w < 0.0 {
-        let shade = stitch.color.a * (1.0 - smoothstep(0.0, half, nearest));
+        // Darker on dark cloth, where the same share of black shows less.
+        let light = dot(cloth.albedo.rgb, vec3<f32>(0.2126, 0.7152, 0.0722));
+        let strength = stitch.color.a * mix(1.8, 1.0, smoothstep(0.05, 0.5, light));
+        let shade = strength * (1.0 - smoothstep(0.0, half, nearest));
         if shade <= 0.0 {
             discard;
         }
