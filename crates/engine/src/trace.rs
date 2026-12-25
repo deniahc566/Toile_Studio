@@ -1233,6 +1233,13 @@ impl Project {
         for (mine, theirs) in pairs {
             let before = self.seams.len();
             self.add_seam(mine, theirs, ids)?;
+            // `add_seam` sets the direction for two pieces that face each other, as cloth is
+            // sewn. A traced piece lies on its source the same way up: the other direction.
+            if mine.piece != theirs.piece {
+                for seam in &mut self.seams[before..] {
+                    seam.reversed = !seam.reversed;
+                }
+            }
             let new: Vec<_> = self.seams[before..].iter().map(|s| s.id).collect();
             for design in self.designs_of(id) {
                 design.seams.extend(&new);

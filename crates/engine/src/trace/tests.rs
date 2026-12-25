@@ -7,6 +7,68 @@ use crate::reshape::tests::{
 };
 use crate::{Command, CommandError, Engine, TracePart};
 
+/// Each seam to a source sews every point of the new piece to the point that it was traced
+/// from: between two darts, side B lies on side A by a turn and a shift only. The turn is small
+/// unless `turned` (a second piece laid beside the first, a closed dart).
+fn assert_sewn_point_to_point(engine: &Engine, id: PieceId, turned: bool) {
+    let mut checked = 0;
+    for seam in engine.seams() {
+        if (seam.a.piece == id) == (seam.b.piece == id) {
+            continue;
+        }
+        let edge = |span: &crate::seam::EdgeSpan| {
+            let piece = engine.piece(span.piece).unwrap();
+            piece.sewn_edge(span).unwrap()
+        };
+        let (a, b) = (edge(&seam.a), edge(&seam.b));
+        // As `Seam::reversed`: false sews the start of A to the end of B.
+        let across = |f: f64| if seam.reversed { f } else { 1.0 - f };
+        let mut breaks = vec![0.0, 1.0];
+        for (side, is_b) in [(&a, false), (&b, true)] {
+            let mut at = 0.0;
+            for run in &side.runs[..side.runs.len() - 1] {
+                at += run.length;
+                let f = at / side.length;
+                breaks.push(if is_b { across(f) } else { f });
+            }
+        }
+        breaks.sort_by(f64::total_cmp);
+        for part in breaks.windows(2).filter(|w| w[1] - w[0] > 0.02) {
+            let shares =
+                (0..=8).map(|i| part[0] + 0.001 + (part[1] - part[0] - 0.002) * f64::from(i) / 8.0);
+            let (u, v): (Vec<_>, Vec<_>) = shares
+                .map(|f| {
+                    (
+                        a.at_length(f * a.length).0,
+                        b.at_length(across(f) * b.length).0,
+                    )
+                })
+                .unzip();
+            let chord = |q: &[crate::geometry::Point]| (q[8].y - q[0].y).atan2(q[8].x - q[0].x);
+            let angle = chord(&u) - chord(&v);
+            let (sin, cos) = angle.sin_cos();
+            let start = u[0];
+            let residual = (u.iter().zip(&v))
+                .map(|(u, q)| {
+                    let (x, y) = (q.x - v[0].x, q.y - v[0].y);
+                    let (x, y) = (x * cos - y * sin, x * sin + y * cos);
+                    u.distance(p(start.x + x, start.y + y))
+                })
+                .fold(0.0, f64::max);
+            // The truing at a closed dart moves the line by up to 2 mm.
+            assert!(residual < 2.0, "{}: {residual} mm apart", seam.tag());
+            assert!(
+                turned || cos > 0.7,
+                "{}: twisted by {} degrees",
+                seam.tag(),
+                angle.to_degrees()
+            );
+            checked += 1;
+        }
+    }
+    assert!(checked > 0);
+}
+
 /// The edge of the piece that starts at its `n`th outline point.
 fn nth(engine: &Engine, name: &str, n: usize) -> TracePart {
     let piece = piece(engine, name);
@@ -81,6 +143,7 @@ fn a_front_neck_facing_of_the_t_shirt_is_a_band_on_the_fold_sewn_to_the_neck() {
     assert!((seams[0].0 - seams[0].1).abs() < 0.5, "{seams:?}");
     assert!((seams[0].0 - source_neck).abs() < 0.5, "{seams:?}");
     assert_reopens(&engine);
+    assert_sewn_point_to_point(&engine, id, false);
     // Where it came from is in the file (version 21); a file of version 20 has no such field.
     let file = String::from_utf8(engine.save().unwrap()).unwrap();
     assert!(file.contains("\"tracedFrom\""));
@@ -107,6 +170,7 @@ fn a_facing_across_the_shoulder_seam_lays_the_two_pieces_together() {
     let new = engine.piece(id).unwrap();
     assert!(new.fold().is_some());
     assert_eq!(new.traced_from(), ["front", "back"]);
+    assert_sewn_point_to_point(&engine, id, true);
     assert!(new.placement().is_none());
     let seams = new_seams(&engine, id);
     // The front neck, the back neck, and the two halves at the center back.
@@ -129,6 +193,7 @@ fn a_waist_facing_of_the_skirt_closes_its_dart() {
     assert_eq!(seams.len(), 1, "{seams:?}");
     assert!((seams[0].0 - seams[0].1).abs() < 0.5, "{seams:?}");
     assert_reopens(&engine);
+    assert_sewn_point_to_point(&engine, id, true);
 }
 
 #[test]
@@ -158,6 +223,7 @@ fn a_yoke_from_a_drawn_line_of_the_skirt() {
     let seams = new_seams(&engine, id);
     assert_eq!(seams.len(), 2, "{seams:?}");
     assert_reopens(&engine);
+    assert_sewn_point_to_point(&engine, id, true);
 }
 
 #[test]
@@ -201,6 +267,7 @@ fn a_pocket_bag_from_a_line_and_the_side_of_a_piece() {
     let bag = trace(&mut engine2, &[top, right, line], 0.0, true).unwrap();
     let seams = new_seams(&engine2, bag);
     assert_eq!(seams.len(), 2, "{seams:?}");
+    assert_sewn_point_to_point(&engine2, bag, false);
     assert!((seams[0].0 - seams[0].1).abs() < 0.5, "{seams:?}");
     assert!((seams[1].0 - seams[1].1).abs() < 0.5, "{seams:?}");
     assert_reopens(&engine2);
@@ -435,4 +502,5 @@ fn a_pocket_bag_at_the_side_of_a_piece_on_the_fold_does_not_reach_the_fold() {
     let b = new.path().bounds();
     assert!(new.fold().is_none() && b.width() < 110.0, "{b:?}");
     assert_reopens(&engine);
+    assert_sewn_point_to_point(&engine, bag, false);
 }
