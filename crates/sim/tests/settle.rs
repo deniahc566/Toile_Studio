@@ -1,8 +1,8 @@
 //! V2 ticket 19: how long the live cloth takes to settle after a change, and where it rests. The
 //! measuring tool: `cargo test --release -p toile-sim --test settle -- --ignored --nocapture`
-//! (about some minutes). `SETTLE_CASE` picks cases by name, `SETTLE_PERTURB=<mm>` starts the
-//! cloth a little apart, `SETTLE_SAVE=<dir>` writes the rest positions, `SETTLE_AGAINST=<dir>`
-//! compares with them, `SETTLE_TRACE=1` prints the motion every 12 frames,
+//! (about some minutes). `SETTLE_CASE` picks cases by name, `SETTLE_PERTURB=<mm,..>` starts the
+//! cloth a little apart (one run each), `SETTLE_THREADS` sets the runs at a time (3), `SETTLE_SAVE=<dir>` writes the rest positions and the triangles, `SETTLE_AGAINST=<dir>`
+//! compares with them (mean and largest distance in mm, and the vertices over 2 mm in %), `SETTLE_TRACE=1` prints the motion every 12 frames,
 //! `SETTLE_DAMPING=<1/s>` sets the air drag, `SETTLE_LENGTH=<cm>` the T-shirt's new length. The directories are from `crates/sim`.
 
 use std::collections::BTreeMap;
@@ -14,7 +14,7 @@ use toile_engine::sample::{SampleNames, sample};
 use toile_engine::template::OptionValue;
 use toile_engine::{Command, DesignId, DesignNames, DesignSize, Engine, PieceId};
 use toile_mesher::{Mesh, MeshInput, SeamCounts, mesh, mesh_inputs_keeping};
-use toile_sim::gpu::{MOTION_EVERY, Motion, RestWatch};
+use toile_sim::gpu::{MOTION_EVERY, RestWatch};
 use toile_sim::sew::seam_gaps;
 use toile_sim::{
     Body, ClothPiece, ClothSetup, ClothState, CpuSolver, Fabric, Moved, SimParams, carry_state,
@@ -152,22 +152,27 @@ fn placed(engine: &Engine) -> Start {
     }
 }
 
+/// The drape before a change, at most 1200 frames.
+fn before_change(setup: &ClothSetup) -> ClothState {
+    let mut solver = CpuSolver::new(setup.clone(), params());
+    let mut watch = RestWatch::default();
+    for frame in 1..=1200 {
+        solver.frame();
+        if frame % MOTION_EVERY == 0 && watch.observe(&solver.motion(), solver.params().frame_time)
+        {
+            break;
+        }
+    }
+    solver.state()
+}
+
 /// The design at rest, then `change`: the cloth goes on from its drape.
 fn changed(mut engine: Engine, change: Command) -> Start {
     let body = body_of(&engine);
     let mut kept = SeamCounts::new();
     let first = meshes(&engine, &mut kept, &[]);
     let setup = build(&engine, &first, &body);
-    let mut solver = CpuSolver::new(setup.clone(), params());
-    // The drape before the change, at most 1200 frames.
-    let mut watch = RestWatch::default();
-    for frame in 1..=1200 {
-        solver.frame();
-        if frame % MOTION_EVERY == 0 && observe(&mut watch, &solver, frame) {
-            break;
-        }
-    }
-    let rested = solver.state();
+    let rested = before_change(&setup);
     let was: Vec<(PieceId, Vec<DVec2>)> = first
         .iter()
         .map(|m| (m.piece, outline(&engine, m.piece)))
@@ -183,12 +188,8 @@ fn changed(mut engine: Engine, change: Command) -> Start {
     let new = build(&engine, &after, &body);
     let moved: Vec<(PieceId, Moved)> = was
         .iter()
-        .map(|(piece, old)| {
-            (
-                *piece,
-                Moved::remade(old, &outline(&engine, *piece)).unwrap(),
-            )
-        })
+        .filter(|(piece, _)| engine.piece(*piece).is_some())
+        .filter_map(|(piece, old)| Some((*piece, Moved::remade(old, &outline(&engine, *piece))?)))
         .collect();
     let (mut state, _) = carry_state(&setup, &rested, &new, &moved);
     new.put_back(&mut state);
@@ -197,15 +198,6 @@ fn changed(mut engine: Engine, change: Command) -> Start {
         state,
         shape: Shape::new(engine.mannequin()),
     }
-}
-
-fn observe(watch: &mut RestWatch, solver: &CpuSolver, frame: u64) -> bool {
-    let motion = Motion {
-        frame,
-        rms_speed: solver.rms_speed(),
-        max_speed: solver.max_speed(),
-    };
-    watch.observe(&motion, solver.params().frame_time)
 }
 
 fn long_sleeves(design: DesignId) -> Command {
@@ -360,7 +352,8 @@ fn run(start: &Start, perturb: f32, trace: bool) -> Run {
         if trace {
             readings.push(reading(&solver));
         }
-        if frame % MOTION_EVERY == 0 && observe(&mut watch, &solver, frame) {
+        if frame % MOTION_EVERY == 0 && watch.observe(&solver.motion(), solver.params().frame_time)
+        {
             rest = frame;
             break;
         }
@@ -482,10 +475,14 @@ fn apart(a: &[Vec3], b: &[Vec3]) -> (f32, f32, f32) {
 #[ignore]
 fn numbers() {
     let var = |name: &str| std::env::var(name).ok();
-    let perturb = var("SETTLE_PERTURB").map_or(0.0, |v| v.parse::<f32>().unwrap() * 1e-3);
+    // The starts, mm apart, e.g. `SETTLE_PERTURB=0,0.05,0.1`.
+    let perturbs: Vec<f32> = var("SETTLE_PERTURB").map_or(vec![0.0], |v| {
+        v.split(',').map(|v| v.parse().unwrap()).collect()
+    });
+    let threads = var("SETTLE_THREADS").map_or(3, |v| v.parse().unwrap());
     let trace = var("SETTLE_TRACE").is_some();
     let wanted = var("SETTLE_CASE");
-    let cases: Vec<&str> = CASES
+    let runs: Vec<(&str, f32)> = CASES
         .iter()
         .copied()
         .filter(|c| {
@@ -493,44 +490,67 @@ fn numbers() {
                 .as_ref()
                 .is_none_or(|w| w.split(',').any(|w| *c == w))
         })
+        .flat_map(|name| perturbs.iter().map(move |&p| (name, p)))
         .collect();
-    let lines: Vec<String> = std::thread::scope(|scope| {
-        let handles: Vec<_> = cases
-            .iter()
-            .map(|&name| {
-                scope.spawn(move || {
-                    let var = |name: &str| std::env::var(name).ok();
-                    let start = case(name);
-                    let r = run(&start, perturb, trace);
-                    let mut line = format!(
-                        "{name:20} {:5} vertices: rest {:4}, looks settled {:4}, seam {:.2} mm, body {:.2} mm, 3 s more {:.1} mm",
-                        r.x.len(),
-                        r.rest,
-                        r.looks,
-                        r.gap * 1e3,
-                        r.nearest * 1e3,
-                        r.drift * 1e3
-                    );
-                    let file = format!("{name}.bin");
-                    if let Some(dir) = var("SETTLE_SAVE") {
-                        std::fs::create_dir_all(&dir).unwrap();
-                        save(&std::path::Path::new(&dir).join(&file), &r.x);
-                    }
-                    if let Some(dir) = var("SETTLE_AGAINST")
-                        && let Some(x) = load(&std::path::Path::new(&dir).join(&file))
-                    {
-                        let (mean, most, over) = apart(&r.x, &x);
-                        line.push_str(&format!(
-                            "; apart: mean {mean:.2} mm, largest {most:.1} mm, {over:.1} % over 2 mm"
-                        ));
-                    }
-                    line
-                })
-            })
-            .collect();
-        handles.into_iter().map(|h| h.join().unwrap()).collect()
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    std::thread::scope(|scope| {
+        for _ in 0..threads {
+            scope.spawn(|| {
+                while let Some(&(name, perturb)) =
+                    runs.get(next.fetch_add(1, std::sync::atomic::Ordering::Relaxed))
+                {
+                    measure(name, perturb, trace);
+                }
+            });
+        }
     });
-    for line in lines {
-        println!("{line}");
+}
+
+/// One run of a case, printed on one line.
+fn measure(name: &str, perturb: f32, trace: bool) {
+    let var = |name: &str| std::env::var(name).ok();
+    let clock = std::time::Instant::now();
+    let start = case(name);
+    let made = clock.elapsed().as_secs_f32();
+    let r = run(&start, perturb * 1e-3, trace);
+    let mut line = format!(
+        "{name:20} {perturb:4} {:5} vertices: rest {:4}, looks settled {:4}, seam {:.2} mm, body {:.2} mm, 3 s more {:.1} mm, made in {made:.1} s",
+        r.x.len(),
+        r.rest,
+        r.looks,
+        r.gap * 1e3,
+        r.nearest * 1e3,
+        r.drift * 1e3
+    );
+    let file = format!("{name}-{perturb}.bin");
+    if let Some(dir) = var("SETTLE_SAVE") {
+        std::fs::create_dir_all(&dir).unwrap();
+        save(&std::path::Path::new(&dir).join(&file), &r.x);
+        // The triangles of the case, for a picture.
+        let triangles: Vec<u8> = start
+            .setup
+            .draw_indices()
+            .iter()
+            .flat_map(|i| i.to_le_bytes())
+            .collect();
+        std::fs::write(
+            std::path::Path::new(&dir).join(format!("{name}.tri")),
+            triangles,
+        )
+        .unwrap();
     }
+    // Against each saved start of the case.
+    if let Some(dir) = var("SETTLE_AGAINST") {
+        for other in var("SETTLE_WITH")
+            .unwrap_or_else(|| "0,0.05,0.1".into())
+            .split(',')
+        {
+            let file = format!("{name}-{other}.bin");
+            if let Some(x) = load(&std::path::Path::new(&dir).join(&file)) {
+                let (mean, most, over) = apart(&r.x, &x);
+                line.push_str(&format!("; to {other}: {mean:.2} {most:.1} {over:.1}"));
+            }
+        }
+    }
+    println!("{line}");
 }

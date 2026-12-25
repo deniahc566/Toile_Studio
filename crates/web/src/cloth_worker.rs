@@ -96,6 +96,7 @@ impl ClothRunner {
                     frames: 0,
                     rms_speed: 0.0,
                     max_speed: 0.0,
+                    moved: [0.0; 2],
                     ms: 0.0,
                 };
                 // Every step gets its frame (the page counts the steps that are out).
@@ -113,8 +114,10 @@ impl ClothRunner {
                     head.ms = ((now() - start) / f64::from(frames)) as f32;
                 }
                 head.frames = solver.frames();
-                head.rms_speed = solver.rms_speed();
-                head.max_speed = solver.max_speed();
+                let motion = solver.motion();
+                head.rms_speed = motion.rms_speed;
+                head.max_speed = motion.max_speed;
+                head.moved = motion.moved;
                 let positions = bytemuck::cast_slice(&solver.x);
                 smooth_normals_into(positions, indices, &mut self.normals);
                 encode_frame(&head, positions, &self.normals, &mut self.reply);
@@ -217,6 +220,7 @@ mod tests {
         rms_speed: f32,
         max_speed: f32,
         ms: f32,
+        moved: [f32; 2],
         positions: Vec<Vec3>,
         normals: Vec<[f32; 3]>,
     }
@@ -232,6 +236,7 @@ mod tests {
             rms_speed: head.rms_speed,
             max_speed: head.max_speed,
             ms: head.ms,
+            moved: head.moved,
             positions: bytemuck::pod_collect_to_vec(&bytes[positions]),
             normals: bytemuck::pod_collect_to_vec(&bytes[normals]),
         }
@@ -270,7 +275,7 @@ mod tests {
         assert!(drag.is_some());
         let indices = setup.draw_indices();
         let vertices = setup.vertex_count();
-        let check = |frame: &Frame, reference: &CpuSolver| {
+        let check = |frame: &Frame, reference: &mut CpuSolver| {
             assert_eq!(frame.epoch, 1);
             assert_eq!(frame.frames, reference.frames());
             assert_eq!(frame.positions, reference.x, "frame {}", frame.frames);
@@ -280,6 +285,7 @@ mod tests {
             );
             assert_eq!(frame.rms_speed, reference.rms_speed());
             assert_eq!(frame.max_speed, reference.max_speed());
+            assert_eq!(frame.moved, reference.motion().moved);
             assert_eq!(frame.ms, 0.0, "no clock natively");
         };
         for n in 0..60 {
@@ -292,12 +298,12 @@ mod tests {
                 assert_eq!(send(&mut runner, Request::Drag(None)), None);
             }
             reference.frame();
-            check(&step(&mut runner, 1, vertices), &reference);
+            check(&step(&mut runner, 1, vertices), &mut reference);
         }
         for _ in 0..3 {
             reference.frame();
         }
-        check(&step(&mut runner, 3, vertices), &reference);
+        check(&step(&mut runner, 3, vertices), &mut reference);
 
         // The ball holds the strip up: without it, the cloth is elsewhere.
         let mut falls = CpuSolver::new(without_body, params);
@@ -326,12 +332,12 @@ mod tests {
         );
         reference.reset();
         reference.frame();
-        check(&step(&mut runner, 1, vertices), &reference);
+        check(&step(&mut runner, 1, vertices), &mut reference);
         assert_eq!(send(&mut runner, Request::State(state.clone())), None);
         reference.set_state(&state);
         for _ in 0..5 {
             reference.frame();
-            check(&step(&mut runner, 1, vertices), &reference);
+            check(&step(&mut runner, 1, vertices), &mut reference);
         }
     }
 
