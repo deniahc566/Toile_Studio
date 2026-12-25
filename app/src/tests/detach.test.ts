@@ -248,7 +248,8 @@ describe('leave the template? (v2 ticket 15)', () => {
     expect(ids()).toContain('option:fit');
     editor.setAllowance([front(engine).id], 25);
     engine.detach.confirm();
-    expect(ids()).toEqual(['fabric']);
+    // The size stays: it is now of the pattern's own size table (v2 ticket 33).
+    expect(ids()).toEqual(['size', 'fabric']);
     expect(shownDesign(project(engine).designs)).toMatchObject({ name: 'T-shirt', live: false, options: [] });
     editor.undo();
     expect(ids()).toContain('size');

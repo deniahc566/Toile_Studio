@@ -12,17 +12,22 @@ one, arrows move, Delete or Backspace deletes the selected seams, Esc clears the
   import Trash2 from '@lucide/svelte/icons/trash-2';
   import { Badge, Button, InspectorSection, Prop } from '@toile/ui';
   import { formatLength } from './format.js';
-  import type { SeamId, SeamSideSnapshot, SeamSnapshot } from './generated/toile_web.js';
+  import type { ProjectSnapshot, SeamId, SeamSideSnapshot, SeamSnapshot } from './generated/toile_web.js';
   import type { Seams } from './seams.svelte.js';
 
   interface Props {
     seams: Seams;
+    /** The sizes of the pattern and the seams that do not fit in one (v2 ticket 33). */
+    sizes?: ProjectSnapshot['grading'];
     /** Joins the two pieces of a seam (v2 ticket 28). */
     onjoin?: (seam: SeamId) => void;
     /** Called when the person selects seams in the list (the app clears the piece selection). */
     onselect?: () => void;
   }
-  let { seams, onjoin, onselect }: Props = $props();
+  let { seams, sizes, onjoin, onselect }: Props = $props();
+
+  const gapsOf = (id: SeamId) => (sizes?.gaps ?? []).filter((gap) => gap.seam === id);
+  const sizeName = (index: number) => sizes?.sizes[index] ?? '';
 
   const seam = $derived(seams.selectedSeams.length === 1 ? seams.selectedSeams[0] : null);
 
@@ -136,6 +141,12 @@ one, arrows move, Delete or Backspace deletes the selected seams, Esc clears the
               {:else if row.ease}
                 <Badge>{easeLabel(row)}</Badge>
               {/if}
+              {#if gapsOf(row.id).length > 0}
+                {@const gap = gapsOf(row.id)[0]}
+                <Badge tone="danger">
+                  {t('seam.sizeGap', { size: sizeName(gap.size), difference: formatLength(Math.abs(gap.mm)) })}{gapsOf(row.id).length > 1 ? ` +${gapsOf(row.id).length - 1}` : ''}
+                </Badge>
+              {/if}
             </span>
             <span class="lengths tl-mono" data-testid="seam-lengths">
               {formatLength(row.a.length)} · {formatLength(row.b.length)}
@@ -171,6 +182,11 @@ one, arrows move, Delete or Backspace deletes the selected seams, Esc clears the
           </span>
         </Prop>
       {/if}
+      {#each gapsOf(seam.id) as gap (gap.size)}
+        <p class="problem" data-testid="seam-size-gap">
+          {t(gap.mm > 0 ? 'seam.sizeLonger' : 'seam.sizeShorter', { size: sizeName(gap.size), difference: formatLength(Math.abs(gap.mm)) })}
+        </p>
+      {/each}
       {#if seam.mirrorSewn}
         <p class="note" data-testid="seam-mirror">{t('seam.mirrorSewn')}</p>
       {/if}

@@ -258,7 +258,7 @@ fn a_piece_that_is_not_in_a_design_comes_once_as_it_is() {
 }
 
 #[test]
-fn an_edited_design_is_taken_as_it_is_and_not_graded() {
+fn an_edited_design_is_graded_by_the_steps_of_its_template() {
     let mut engine = t_shirt("M");
     let snapshot = engine.snapshot();
     let design = &snapshot.project.as_ref().unwrap().designs[0];
@@ -278,11 +278,12 @@ fn an_edited_design_is_taken_as_it_is_and_not_graded() {
         6,
         "all the project's pieces, as they are"
     );
+    // Each piece as it is now, in every size (v2 ticket 33): the detach kept the template's.
     assert!(
         pattern
             .pieces
             .iter()
-            .all(|p| p.variants.len() == 1 && p.key.is_none())
+            .all(|p| p.variants.len() == 4 && p.key.is_none())
     );
 }
 

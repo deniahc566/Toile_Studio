@@ -9,7 +9,7 @@ the pieces; the PDF code loads here, not before (`pattern-export.ts`).
   import type { EngineStore } from '../engine.svelte.js';
   import { sizeCharts } from '../generated/toile_web.js';
   import { errorText, t } from '../i18n/i18n.svelte.js';
-  import { EmptyPattern, canGrade, exportPattern, gradingSizes, type PaperId } from '../pattern-export.js';
+  import { EmptyPattern, exportPattern, sizeChoice, type PaperId } from '../pattern-export.js';
 
   interface Props {
     open?: boolean;
@@ -22,8 +22,9 @@ the pieces; the PDF code loads here, not before (`pattern-export.ts`).
   let working = $state(false);
 
   const project = $derived(engine.snapshot?.project ?? null);
-  const names = $derived(open && engine.status === 'ready' ? gradingSizes(sizeCharts()) : []);
-  const grading = $derived(names.length > 1 && canGrade(project?.designs));
+  const choice = $derived(sizeChoice(project, open && engine.status === 'ready' ? sizeCharts() : []));
+  const grading = $derived(open && choice.grading);
+  const names = $derived(choice.names);
   // A project that cannot grade makes this size, even if "all" was chosen before.
   const chosen: 'now' | 'all' = $derived(grading ? sizes : 'now');
 

@@ -145,6 +145,8 @@ pub(crate) struct Simulation {
     last: Option<Motion>,
     /// The pieces of the cloth, with what it was built from.
     built_from: Vec<Built>,
+    /// The size that the cloth was built in ([`cloth_size`], v2 ticket 33).
+    size: Option<String>,
     /// The sewn seams between those pieces when it was built (`seams_between`: a seam, a dart or a
     /// pleat added, deleted or flipped builds the cloth again).
     sewn: Vec<SewnSeam>,
@@ -426,12 +428,21 @@ struct ClothMotion {
     cpu_frame_ms: Option<f64>,
 }
 
+/// The size of the garment where it is not the drawn pattern: a graded pattern in a size other
+/// than its base. A template, a pattern without sizes and one that just got them are the drawn
+/// pattern, so the cloth goes on.
+fn cloth_size(table: Option<(&[String], usize, usize)>) -> Option<String> {
+    let (names, base, shown) = table?;
+    (shown != base).then(|| names[shown].clone())
+}
+
 /// The placed pieces with a current mesh, and the counts of the other placed pieces (meshing,
 /// failed). Pieces without a placement are not simulated.
 fn current_pieces(engine: &Engine) -> (Vec<Built>, usize, usize) {
     let core = engine.core.borrow();
     let mut meshes = engine.meshes.borrow_mut();
     meshes.sync(&core);
+    let core = core.sized();
     let cache = &meshes.cache;
     let (mut list, mut meshing, mut failed) = (Vec::new(), 0, 0);
     for piece in core.pieces() {
@@ -611,6 +622,8 @@ impl ViewportCanvas {
             _ => None,
         };
         let shown = engine.core.borrow().shown_design();
+        // The size of the cloth that may be carried on.
+        let mut carried_size = self.sim.size.clone();
         let mut old_outlines = std::mem::take(&mut self.sim.outlines);
         // Without a cloth, in a project of several designs: the cloth goes on from the design's
         // last drape (v2 ticket 12), if it is the same garment on a body of the same kind.
@@ -623,14 +636,22 @@ impl ViewportCanvas {
         {
             carry = Some((drape.setup.clone(), drape.state.clone()));
             old_outlines.clone_from(&drape.outlines);
+            carried_size.clone_from(&drape.size);
         }
-        let new_outlines = outlines(&engine.core.borrow(), &built_from);
+        // Another size of a graded pattern (v2 ticket 33): from its placement. Carried over,
+        // the seams of a much larger or smaller size stay open.
+        let size = cloth_size(engine.core.borrow().size_table());
+        if carried_size != size {
+            carry = None;
+        }
+        let new_outlines = outlines(engine.core.borrow().sized(), &built_from);
         let moved = moved_pieces(&old_outlines, &new_outlines);
         let remade = new_outlines.iter().any(|(piece, points)| {
             let before = old_outlines.iter().find(|(p, _)| p == piece);
             before.is_some_and(|(_, old)| was_remade(old, points))
         });
         let core = engine.core.borrow();
+        let core = core.sized();
         let meshes = engine.meshes.borrow();
         let cache = &meshes.cache;
         let mut pieces: Vec<ClothPiece<'_>> = built_from
@@ -639,15 +660,15 @@ impl ViewportCanvas {
                 let piece = core.piece(built.piece)?;
                 let mesh = cache.current_mesh(built.piece)?;
                 let mut cloth =
-                    ClothPiece::placed_in(&core, piece.id(), mesh, built.generation, &self.avatar)?;
+                    ClothPiece::placed_in(core, piece.id(), mesh, built.generation, &self.avatar)?;
                 cloth.fabric = Fabric::from(&built.fabric);
                 Some(cloth)
             })
             .collect();
         debug_assert_eq!(pieces.len(), built_from.len());
-        let seams = cloth_seams(&core, &pieces);
+        let seams = cloth_seams(core, &pieces);
         unpin_sewn(&mut pieces, &seams);
-        let folds = add_folds(&core, &self.avatar, &mut pieces);
+        let folds = add_folds(core, &self.avatar, &mut pieces);
         // The project's cloth collision off (ticket 46): the cloth collides with the body only,
         // and its layers do not move it.
         let collision = core.cloth_collision();
@@ -660,10 +681,10 @@ impl ViewportCanvas {
         }
         drop(pieces);
         drop(meshes);
-        drop(core);
 
         self.clear_cloth();
         self.sim.built_from = built_from;
+        self.sim.size = size;
         self.sim.built_avatar = Some(self.avatar.measurements());
         self.sim.built_collision = collision;
         self.sim.sewn = sewn;
@@ -674,7 +695,7 @@ impl ViewportCanvas {
         // A collar's hanging part is laid on the garment (v2 ticket 21).
         let mut collar = {
             let core = engine.core.borrow();
-            Collar::new(&setup, |piece| core.worn(piece))
+            Collar::new(&setup, |piece| core.sized().worn(piece))
         };
         let carried =
             carry.and_then(|(old, state)| carried_over(&old, &state, &setup, &moved, remade));
@@ -693,13 +714,14 @@ impl ViewportCanvas {
             if let (Some(collar), Some((state, _))) = (&mut collar, &mut carried) {
                 collar.lay_on(&mut state.positions);
             }
-            let uvs = crate::look::cloth_uvs(&engine.core.borrow(), &setup);
+            let uvs = crate::look::cloth_uvs(engine.core.borrow().sized(), &setup);
             let spots = {
                 let core = engine.core.borrow();
+                let core = core.sized();
                 let positions = carried
                     .as_ref()
                     .map_or(&setup.positions, |(state, _)| &state.positions);
-                Spots::new(&core, &setup, positions, |piece| {
+                Spots::new(core, &setup, positions, |piece| {
                     Some(core.arrangement_of(piece, &self.avatar)?.normal)
                 })
             };
@@ -731,7 +753,7 @@ impl ViewportCanvas {
         let same_collision = self.sim.cloth.is_none()
             || self.sim.built_collision == engine.core.borrow().cloth_collision();
         let core = engine.core.borrow();
-        let now = outlines(&core, &list);
+        let now = outlines(core.sized(), &list);
         let same_made = core.designs_made_of() == self.sim.made;
         drop(core);
         let remade = |piece: PieceId| {
@@ -807,6 +829,7 @@ impl ViewportCanvas {
         let read = cloth.read_state(&self.gpu);
         let outlines = self.sim.outlines.clone();
         let made = self.sim.made.clone();
+        let size = self.sim.size.clone();
         let settled = self.sim.settled();
         let drapes = engine.drapes.clone();
         // A project opened meanwhile has other designs.
@@ -828,6 +851,7 @@ impl ViewportCanvas {
                 state,
                 outlines,
                 made,
+                size,
                 body,
                 settled,
             };
@@ -1486,5 +1510,13 @@ mod tests {
             &[seam(5, span(1, 11, 12), span(3, 13, 14))]
         ));
         assert!(!same_seams_redrafted(&old, &[remade[0], remade[0]]));
+    }
+
+    #[test]
+    fn only_a_size_other_than_the_drawn_one_names_the_cloth() {
+        let names = ["S".to_owned(), "M".to_owned()];
+        assert_eq!(cloth_size(None), None);
+        assert_eq!(cloth_size(Some((&names, 1, 1))), None);
+        assert_eq!(cloth_size(Some((&names, 1, 0))), Some("S".into()));
     }
 }

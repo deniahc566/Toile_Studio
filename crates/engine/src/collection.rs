@@ -119,6 +119,10 @@ impl Project {
                 self.designs.len() - 1
             }
         };
+        // With the size table of a project that had no design (v2 ticket 33).
+        if let Some(grading) = self.grading.take() {
+            self.designs[into].grading = Some(grading);
+        }
         // With the colorways of a project that had no design.
         if !self.looks.list.is_empty() {
             self.designs[into].looks = std::mem::take(&mut self.looks);

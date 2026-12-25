@@ -554,7 +554,7 @@ impl Project {
         })
     }
 
-    fn sewn_length(&self, span: &EdgeSpan) -> f64 {
+    pub(crate) fn sewn_length(&self, span: &EdgeSpan) -> f64 {
         self.sewn_segments(span).iter().map(|s| s.1).sum()
     }
 

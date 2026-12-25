@@ -259,13 +259,15 @@ impl ViewportCanvas {
             return;
         };
         let engine = self.engine.borrow();
+        // Prints, logos and stitches where the pieces of the size on the avatar are (v2 ticket 33).
+        let core = engine.sized();
         let parts: Vec<ClothPart> = setup
             .pieces
             .iter()
             .map(|piece| ClothPart {
                 indices: piece.triangles.start * 3..piece.triangles.end * 3,
                 surface: crate::look::worn_surface(
-                    &engine,
+                    core,
                     piece.piece,
                     worn.iter().find(|w| w.piece == piece.piece),
                 ),

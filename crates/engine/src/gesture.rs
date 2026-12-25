@@ -28,6 +28,9 @@ use crate::project::Project;
 pub(crate) struct Gesture {
     /// The project at `BeginGesture`.
     base: Project,
+    /// The size gaps of the pattern at `BeginGesture`: the snapshots of the gesture show them
+    /// (v2 ticket 33).
+    pub(crate) gaps: Vec<crate::SizeGap>,
     /// The label of the first edit in the gesture that changed the project.
     label: Option<&'static str>,
 }
@@ -37,7 +40,12 @@ impl Engine {
     pub(crate) fn begin_gesture(&mut self) -> Result<bool, CommandError> {
         let base = self.project.clone().ok_or(CommandError::NoProject)?;
         let committed = self.commit_gesture();
-        self.gesture = Some(Gesture { base, label: None });
+        let gaps = (base.grading_snapshot(None)).map_or_else(Vec::new, |g| g.gaps);
+        self.gesture = Some(Gesture {
+            base,
+            gaps,
+            label: None,
+        });
         Ok(committed)
     }
 
@@ -53,7 +61,13 @@ impl Engine {
                 if let Some(old) = gesture.base.designs.iter().find(|d| d.id == design.id) {
                     back |= design.detached != old.detached;
                     design.detached = old.detached;
+                    design.grading.clone_from(&old.grading);
                 }
+            }
+            // The sizes that it took with it go too (v2 ticket 33).
+            if back {
+                project.pieces.clone_from(&gesture.base.pieces);
+                self.resize();
             }
             return back;
         }
@@ -69,10 +83,11 @@ impl Engine {
         let (Some(gesture), Some(project)) = (self.gesture.take(), &mut self.project) else {
             return false;
         };
-        if same(project, &gesture.base) {
+        if same(project, &gesture.base) && project.designs == gesture.base.designs {
             return false;
         }
         *project = gesture.base;
+        self.resize();
         true
     }
 
@@ -93,14 +108,20 @@ impl Engine {
 
 /// True if two projects have the same content. Unchanged pieces are the same `Arc`.
 fn same(a: &Project, b: &Project) -> bool {
+    // True if the edits took the design of the piece off its template.
+    let detached = |piece| {
+        (a.designs.iter())
+            .filter(|d| d.pieces.iter().any(|p| p.piece == piece))
+            .any(|d| (b.designs.iter()).any(|old| old.id == d.id && old.detached != d.detached))
+    };
     a.name == b.name
         && a.seams == b.seams
         && a.fabrics == b.fabrics
         && a.pieces.len() == b.pieces.len()
-        && a.pieces
-            .iter()
-            .zip(&b.pieces)
-            .all(|(x, y)| Arc::ptr_eq(x, y) || x == y)
+        && a.pieces.iter().zip(&b.pieces).all(|(x, y)| {
+            // The sizes that a drag took from a template do not count.
+            Arc::ptr_eq(x, y) || x == y || detached(x.id()) && x.same_but_new_sizes(y)
+        })
         && a.same_decorations(b)
 }
 
