@@ -24,6 +24,7 @@ const SLOW = [
   ['New from template > T-shirt', 240],
   ['fold angle (v2 tickets 21 and 23)', 220],
   ['The folded bodice (ticket 36)', 200],
+  ['v2 ticket 30: a yoke', 190],
   ['Male body (v2 ticket 16)', 175],
   ['File > Open sample, Simulate', 175],
   ['The darted bodice (ticket 47)', 175],
@@ -32,6 +33,7 @@ const SLOW = [
   ['Handles on the garment (v2 ticket 08)', 140],
   ['v2 ticket 17: the frame time', 130],
   ['self-collision (ticket 46)', 125],
+  ['v2 ticket 30: a neck facing', 122],
 ];
 /** The mean of the others. */
 const USUAL = 17;

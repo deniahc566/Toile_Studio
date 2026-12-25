@@ -10,7 +10,7 @@
 use std::collections::{HashMap, HashSet};
 use std::hash::{BuildHasherDefault, Hasher};
 
-use crate::geometry::Point;
+use crate::geometry::{Point, add, cross, dot, scale, sub};
 
 /// Edges closer than this touch, mm.
 const EPS: f64 = 1e-7;
@@ -393,26 +393,6 @@ pub(super) fn area(points: &[Point]) -> f64 {
             a.x * b.y - b.x * a.y
         })
         .sum::<f64>()
-}
-
-fn add(a: Point, b: Point) -> Point {
-    Point::new(a.x + b.x, a.y + b.y)
-}
-
-fn sub(a: Point, b: Point) -> Point {
-    Point::new(a.x - b.x, a.y - b.y)
-}
-
-fn scale(v: Point, factor: f64) -> Point {
-    Point::new(v.x * factor, v.y * factor)
-}
-
-fn dot(a: Point, b: Point) -> f64 {
-    a.x * b.x + a.y * b.y
-}
-
-fn cross(a: Point, b: Point) -> f64 {
-    a.x * b.y - a.y * b.x
 }
 
 #[cfg(test)]

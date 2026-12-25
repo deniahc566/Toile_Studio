@@ -170,7 +170,7 @@ use crate::{Engine, Snapshot};
 /// The `format` field of every project file.
 pub const FILE_FORMAT: &str = "toile";
 /// The version of the project file that this engine writes. It opens this version and older ones.
-pub const FILE_VERSION: u32 = 20;
+pub const FILE_VERSION: u32 = 21;
 /// The largest project file that the engine opens, in bytes.
 pub const MAX_FILE_BYTES: usize = 64 * 1024 * 1024;
 /// The largest ID in a file: IDs are numbers in JavaScript too (`Number.MAX_SAFE_INTEGER`).
@@ -213,6 +213,7 @@ pub type Migration = fn(&mut Map<String, Value>) -> Result<(), String>;
 ///   ([`colorways_of_the_designs`]); a design's `body` and the document's `shown` (default:
 ///   none).
 /// - 19 → 20 (v2 ticket 23): an internal line's `foldAngle` (default: 0, flat).
+/// - 20 → 21 (v2 ticket 30): a piece's `tracedFrom` (default: not traced).
 const MIGRATIONS: &[Migration] = &[
     no_change,
     no_change,
@@ -232,6 +233,7 @@ const MIGRATIONS: &[Migration] = &[
     t_shirt_details,
     no_change,
     colorways_of_the_designs,
+    no_change,
     no_change,
 ];
 const _: () = assert!(
@@ -1350,7 +1352,7 @@ mod tests {
             file,
             json!({
                 "format": "toile",
-                "version": 20,
+                "version": 21,
                 "nextId": 5,
                 "project": {
                     "name": "Untitled",
@@ -1382,7 +1384,7 @@ mod tests {
         );
         let text = String::from_utf8(engine.save().unwrap()).unwrap();
         assert!(
-            text.starts_with("{\n  \"format\": \"toile\",\n  \"version\": 20,"),
+            text.starts_with("{\n  \"format\": \"toile\",\n  \"version\": 21,"),
             "readable: {text}"
         );
     }
@@ -1552,7 +1554,7 @@ mod tests {
             .unwrap();
         let bytes = source.save().unwrap();
         let file: Value = serde_json::from_slice(&bytes).unwrap();
-        assert_eq!(file["version"], json!(20));
+        assert_eq!(file["version"], json!(21));
         assert_eq!(
             file["project"]["pieces"][0]["internalLines"][0]["foldAngle"],
             json!(-135.5)

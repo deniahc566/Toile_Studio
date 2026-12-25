@@ -188,6 +188,22 @@ pub(crate) fn crossing(a: Point, b: Point, c: Point, d: Point) -> Option<(f64, f
     (inside(t) && inside(u)).then_some((t.clamp(0.0, 1.0), u.clamp(0.0, 1.0)))
 }
 
+/// The crossing of two sampled curves that is last along `a`: the place on each (by the
+/// first values of the samples) and the point.
+pub(crate) fn last_crossing(a: &[(f64, Point)], b: &[(f64, Point)]) -> Option<(f64, f64, Point)> {
+    a.windows(2).rev().find_map(|p| {
+        b.windows(2).find_map(|q| {
+            crossing(p[0].1, p[1].1, q[0].1, q[1].1).map(|(t, u)| {
+                (
+                    p[0].0 + (p[1].0 - p[0].0) * t,
+                    q[0].0 + (q[1].0 - q[0].0) * u,
+                    p[0].1.lerp(p[1].1, t),
+                )
+            })
+        })
+    })
+}
+
 /// The corners of the box around points: the smallest and the largest.
 fn bounds(points: &[Point]) -> [Point; 2] {
     let low = Point::new(f64::INFINITY, f64::INFINITY);

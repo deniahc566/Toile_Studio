@@ -154,6 +154,16 @@ pub enum CommandError {
     PrincessDarts,
     /// A start of a princess seam that is not on the shoulder or the armhole.
     PrincessPlace,
+    /// A trace that gives no good piece (v2 ticket 30): the key of the reason.
+    Trace(&'static str),
+    /// The sewn edges of two traced pieces differ by this much, mm.
+    TraceDoesNotLie(f64),
+    /// A trace that fails, with an inner line (its number on its piece) that ends this far from
+    /// the edge, mm.
+    TraceLineShort {
+        line: usize,
+        gap: f64,
+    },
     // Designs (v2 ticket 01, design.rs).
     DesignNotFound(crate::id::DesignId),
     /// The project keeps no body of this name (v2 ticket 02, `body.rs`).
@@ -265,6 +275,23 @@ pub const KEYS: &[&str] = &[
     "error.princessNoDart",
     "error.princessDarts",
     "error.princessPlace",
+    "error.traceChoose",
+    "error.traceNumbers",
+    "error.traceTight",
+    "error.traceNotSewn",
+    "error.traceDoesNotLie",
+    "error.traceLineShort",
+    "error.traceOverlaps",
+    "error.traceEmpty",
+    "error.traceCrosses",
+    "error.traceAcrossFold",
+    "error.traceTwoShapes",
+    "error.traceNothingToSew",
+    "error.traceNotFollowing",
+    "error.traceRing",
+    "error.traceTooWide",
+    "error.roundCorner",
+    "error.roundTooLarge",
     "error.designNotFound",
     "error.bodyNotFound",
     "error.templateNotFound",
@@ -415,6 +442,12 @@ impl CommandError {
             Self::PrincessNoDart => Message::new("error.princessNoDart"),
             Self::PrincessDarts => Message::new("error.princessDarts"),
             Self::PrincessPlace => Message::new("error.princessPlace"),
+            Self::Trace(key) => Message::new(key),
+            Self::TraceDoesNotLie(mm) => Message::new("error.traceDoesNotLie")
+                .number("difference", (mm * 10.0).ceil() / 10.0),
+            Self::TraceLineShort { line, gap } => Message::new("error.traceLineShort")
+                .number("line", *line as f64)
+                .number("gap", gap.ceil()),
             Self::DesignNotFound(design) => id("error.designNotFound", "design", design.0),
             Self::BodyNotFound(name) => {
                 Message::new("error.bodyNotFound").text("name", name.clone())

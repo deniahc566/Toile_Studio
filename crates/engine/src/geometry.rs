@@ -405,6 +405,27 @@ fn derivative_roots(p0: f64, p1: f64, p2: f64, p3: f64) -> [Option<f64>; 2] {
     [Some((-b + root) / (2.0 * a)), Some((-b - root) / (2.0 * a))]
 }
 
+/// Plane arithmetic of points used as vectors.
+pub(crate) fn add(a: Point, b: Point) -> Point {
+    Point::new(a.x + b.x, a.y + b.y)
+}
+
+pub(crate) fn sub(a: Point, b: Point) -> Point {
+    Point::new(a.x - b.x, a.y - b.y)
+}
+
+pub(crate) fn scale(a: Point, k: f64) -> Point {
+    Point::new(a.x * k, a.y * k)
+}
+
+pub(crate) fn dot(a: Point, b: Point) -> f64 {
+    a.x * b.x + a.y * b.y
+}
+
+pub(crate) fn cross(a: Point, b: Point) -> f64 {
+    a.x * b.y - a.y * b.x
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

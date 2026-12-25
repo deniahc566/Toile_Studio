@@ -97,6 +97,9 @@ pub struct PieceSnapshot {
     pub pleats: Vec<crate::darts::PleatSnapshot>,
     /// The print of the piece (v2 ticket 11), or `None`.
     pub print: Option<crate::id::PrintId>,
+    /// The pieces that this one was traced from (v2 ticket 30).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub traced_from: Vec<String>,
 }
 
 /// One point of a piece. Wire format: `{ "id": 7, "x": 10.0, "y": 20.0 }` (mm).
