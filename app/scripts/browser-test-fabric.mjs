@@ -10,7 +10,7 @@ const RECT = [[-150, -200], [150, -200], [150, 200], [-150, 200]];
 const CANVAS = 'canvas[aria-label="3D view canvas"]';
 
 export async function fabricChecks(h) {
-  const { check, openDrawing, drawPiece, waitForStatus, afterFrames, decodePng, shot, axe, waitForSaved, warm, blue } = h;
+  const { check, openPlain, openDrawing, drawPiece, waitForStatus, afterFrames, decodePng, shot, axe, waitForSaved, warm, blue } = h;
 
   /** A new project with the 3D view ready (device pixel ratio 1: SwiftShader is faster). */
   async function open3d() {
@@ -375,7 +375,7 @@ export async function fabricChecks(h) {
     await search.waitFor();
     await page.waitForFunction(() => document.activeElement?.matches('input[type="search"]'), null, { timeout: 5_000 });
     const text = (await list.innerText()).replace(/\s+/g, ' ');
-    const headings = ['Light wovens', 'Medium wovens', 'Knits', 'Suiting and wool', 'Heavy wovens', 'Leather and padding'];
+    const headings = ['Light wovens', 'Medium wovens', 'Knits', 'Suiting and wool', 'Heavy wovens', 'Leather and quilted cloth'];
     const at = headings.map((f) => text.indexOf(f));
     assert.ok(at.every((i, n) => i >= 0 && (n === 0 || i > at[n - 1])), `the headings in order: ${text}`);
     const presets = await list.getByRole('option').count();
@@ -412,10 +412,15 @@ export async function fabricChecks(h) {
   });
 
   await check('Fabric (v2 ticket 36): a quilted fabric has a pattern and a cell size that the 3D view shows; undo; leather; axe', async () => {
-    const { context, page, problems } = await openSampleIn3d();
+    // In WebGL2: a screenshot does not hold the WebGPU canvas on every machine without a GPU.
+    const { context, page, problems } = await openPlain(undefined, { viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1 });
+    await page.getByRole('button', { name: 'New project' }).first().click();
+    await page.waitForFunction((sel) => document.querySelector(sel)?.dataset.avatar === 'ready', CANVAS, { timeout: 60_000 });
+    await openSample(page);
+    await waitForPlaced(page, 2);
     await page.getByRole('treeitem', { name: /Front/ }).first().click();
     await page.getByRole('treeitem', { name: /Back/ }).first().click({ modifiers: ['Shift'] });
-    const pattern = page.getByRole('combobox', { name: 'Quilting' });
+    const pattern = page.getByRole('combobox', { name: 'Quilt pattern' });
     await addFabric(page, 'Leather');
     assert.equal(await pattern.count(), 0, 'no quilting for a leather');
     await addFabric(page, 'Quilted');
@@ -437,7 +442,7 @@ export async function fabricChecks(h) {
     await page.getByRole('option', { name: 'Channels' }).click();
     const channels = await look();
     assert.ok(changed(diamonds, channels) > 500, `the view shows the channels: ${changed(diamonds, channels)} px`);
-    assert.equal(await undoLabel(page), 'Undo change quilting');
+    assert.equal(await undoLabel(page), 'Undo change quilt');
     await size.fill('120');
     await size.press('Enter');
     assert.ok(changed(channels, await look()) > 500, 'the view shows the larger cells');

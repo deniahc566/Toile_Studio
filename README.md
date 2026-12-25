@@ -1377,6 +1377,27 @@ A design on its template drafts every size itself. A pattern that you drew, or c
 - **Use.** The 3D view drapes the size on the avatar, from its placement. "All sizes" of the PDF and the DXF takes the sizes of the list. The mannequin follows a size whose name is in the size chart.
 - The tech pack is still only for a design on its template.
 
+## Leather and thick fabrics (v2, ticket 36)
+
+The fabric library has Leather, Faux leather and Quilted under "Leather and quilted cloth", and Wool coating looks as a coating. The solver is as it was: these fabrics are presets with their own weight, bending and thickness, so the cloth stands off the body by half its thickness plus the skin offset, and a seam of two layers by the sum.
+
+| Preset | g/m² | mm | Bending length, mm | Drape at 5 / 20 mm | What a source gives |
+|---|---|---|---|---|---|
+| Leather | 450 | 0.9 | 34 | 92.5 / 87.6 % | sheep garment leather 0.64 to 0.96 mm, drape 47 to 70 % |
+| Faux leather | 420 | 1.0 | 34 / 32 | 91.0 / 85.5 % | PU coated 0.68 to 1.28 mm, 288 to 547 g/m² |
+| Wool coating (unchanged) | 450 | 2.5 | 30 / 27 | 83.0 % | weight 350 to 450 g/m² |
+| Quilted | 260 | 8 | 42 | 96.6 / 94.9 % | wadding 60 to 150 g/m² |
+
+Only search excerpts of the sources could be read. Everything a source does not give is assumed (the preset's "Source of the values" says which). The leather drapes much stiffer than the study's soft sheep leathers, on purpose: few, round folds as in a jacket.
+
+The look is procedural (`crates/render/src/material.wgsl`), with no image files, in fragment stages and pipelines of its own: a frame of any other fabric runs the same shader code as before.
+- Leather: pebbled grain of 2 mm, wrinkles, uneven color, a broad highlight from a mirrored room of soft panels, darker in creases and fold hollows.
+- Faux leather: a finer even grain and a sharper highlight.
+- Wool coating: two-tone fibres and a light edge where the cloth turns away.
+- Quilted: puffed cells with stitched seams and gathers. The Fabric panel has "Quilt pattern" (Diamonds, Squares, Channels) and "Cell size" (20 to 200 mm); one undo step (`setFabricQuilt`, project file version 23).
+
+Final pictures also turn a cut edge as thick as the fabric (`hem.rs`), and a quilt's triangles are cut into 16 and lifted between the seams, so the outline and the shadows are quilted. The live view has the puff in its light only, and no thickness at the cut edge: both need geometry that the solver's buffers do not have.
+
 ## Input rules (Apple Pencil, touch, mouse)
 
 `app/src/input/pointer-policy.svelte.ts` decides for every canvas pointer before a tool or navigation sees it. One `InputSession` (made in `App.svelte`) is shared by all canvases.

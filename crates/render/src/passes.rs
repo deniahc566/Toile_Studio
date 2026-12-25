@@ -241,33 +241,34 @@ impl Passes {
             multiview_mask: None,
             cache: None,
         });
-        let material_logo_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("viewport material logo"),
-            layout: Some(&cloth_pipeline_layout),
-            vertex: wgpu::VertexState {
-                module: shader,
-                entry_point: Some("cloth_vs"),
-                compilation_options: Default::default(),
-                buffers: &cloth_buffers,
-            },
-            primitive,
-            depth_stencil: Some(wgpu::DepthStencilState {
-                format: DEPTH_FORMAT,
-                depth_write_enabled: Some(false),
-                depth_compare: Some(wgpu::CompareFunction::GreaterEqual),
-                stencil: Default::default(),
-                bias: Default::default(),
-            }),
-            multisample,
-            fragment: config.shade.then_some(wgpu::FragmentState {
-                module: shader,
-                entry_point: Some("material_logo_fs"),
-                compilation_options: Default::default(),
-                targets: &logo_targets,
-            }),
-            multiview_mask: None,
-            cache: None,
-        });
+        let material_logo_pipeline =
+            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some("viewport material logo"),
+                layout: Some(&cloth_pipeline_layout),
+                vertex: wgpu::VertexState {
+                    module: shader,
+                    entry_point: Some("cloth_vs"),
+                    compilation_options: Default::default(),
+                    buffers: &cloth_buffers,
+                },
+                primitive,
+                depth_stencil: Some(wgpu::DepthStencilState {
+                    format: DEPTH_FORMAT,
+                    depth_write_enabled: Some(false),
+                    depth_compare: Some(wgpu::CompareFunction::GreaterEqual),
+                    stencil: Default::default(),
+                    bias: Default::default(),
+                }),
+                multisample,
+                fragment: config.shade.then_some(wgpu::FragmentState {
+                    module: shader,
+                    entry_point: Some("material_logo_fs"),
+                    compilation_options: Default::default(),
+                    targets: &logo_targets,
+                }),
+                multiview_mask: None,
+                cache: None,
+            });
         let stitch_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("viewport stitch"),
             layout: Some(&stitch_pipeline_layout),

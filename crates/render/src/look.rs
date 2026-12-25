@@ -132,11 +132,12 @@ impl FabricLook {
         self.puff() * ((first * across(b) - 0.2) / 0.8).max(0.0)
     }
 
-    /// How high the middle of a quilt's cell stands, m (the same as `material.wgsl`); 0 for
-    /// another fabric.
+    /// How high final pictures lift the middle of a quilt's cell, m; 0 for
+    /// another fabric. Under the preset's 8 mm thickness, so layers do not cross (the light of
+    /// `material.wgsl` is shaped for up to 9 mm).
     pub fn puff(&self) -> f32 {
         if self.weave == Weave::Quilted {
-            (0.13 * self.slub_length).min(0.009)
+            (0.13 * self.slub_length).min(0.006)
         } else {
             0.0
         }

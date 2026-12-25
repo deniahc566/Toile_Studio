@@ -12,7 +12,8 @@
 use toile_avatar::scene::grain_uv;
 use toile_engine::geometry::Point;
 use toile_engine::{
-    QuiltPattern,    DEFAULT_PRESET, Engine, FabricId, Mirror, Piece, PieceId, PrintId, STITCH_ROW_GAP, TrimSpec,
+    DEFAULT_PRESET, Engine, FabricId, Mirror, Piece, PieceId, PrintId, QuiltPattern,
+    STITCH_ROW_GAP, TrimSpec,
 };
 use toile_render::look::{
     FabricLook, Stitching, Surface, TextureMap, fabric_type_look, logo_map, preset_look, print_map,

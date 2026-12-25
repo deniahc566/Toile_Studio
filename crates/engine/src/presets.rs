@@ -21,9 +21,7 @@
 //! and [`Shear::rigidity`].
 
 use crate::fabric::{FabricProperties, STANDARD_GRAVITY, gf_per_cm, stretch_stiffness};
-use crate::measure::{
-    FabricType, HEAVY_WOVEN, KNIT, LEATHER, LIGHT_WOVEN, MEDIUM_WOVEN, SUITING,
-};
+use crate::measure::{FabricType, HEAVY_WOVEN, KNIT, LEATHER, LIGHT_WOVEN, MEDIUM_WOVEN, SUITING};
 
 /// The fabric of a piece that has none.
 pub const DEFAULT_PRESET: &str = "cotton-poplin";

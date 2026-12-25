@@ -156,7 +156,11 @@ puts it on the pieces (one undo step).
     if (color !== current.color) edit(current, { color });
   }
 
-  const QUILT_PATTERNS = ['diamonds', 'squares', 'channels'] as const;
+  const QUILT_PATTERNS = [
+    ['diamonds', 'quilt.diamonds'],
+    ['squares', 'quilt.squares'],
+    ['channels', 'quilt.channels'],
+  ] as const;
 
   function setQuilt(current: FabricSnapshot, quilt: Quilt) {
     engine.dispatch({ type: 'setFabricQuilt', fabric: current.id, quilt });
@@ -299,7 +303,7 @@ puts it on the pieces (one undo step).
           {#each [current.quilt] as quilt (quilt)}
             <Prop label={t('fabric.quiltPattern')}>
               <Select
-                items={QUILT_PATTERNS.map((pattern) => ({ value: pattern, label: t(`quilt.${pattern}`) }))}
+                items={QUILT_PATTERNS.map(([value, label]) => ({ value, label: t(label) }))}
                 value={quilt.pattern}
                 onchange={(pattern) => setQuilt(current, { ...quilt, pattern: pattern as Quilt['pattern'] })}
               />

@@ -40,9 +40,8 @@ pub(crate) fn puff(piece: &Draped, drawn: &mut Drawn) {
     for (t, corners) in old.chunks_exact(3).enumerate() {
         let corners = [0, 1, 2].map(|k| corners[k] as usize);
         // Which side of the triangle (opposite corner k) is on the piece's edge.
-        let open = [0, 1, 2].map(|k| {
-            !edges.contains(&(at(t * 3 + (k + 2) % 3), at(t * 3 + (k + 1) % 3)))
-        });
+        let open =
+            [0, 1, 2].map(|k| !edges.contains(&(at(t * 3 + (k + 2) % 3), at(t * 3 + (k + 1) % 3))));
         let first = drawn.positions.len() as u32;
         // Row i has PARTS - i + 1 vertices.
         let row = |i: u32| first + i * (PARTS + 1) - i * i.saturating_sub(1) / 2;
@@ -58,7 +57,11 @@ pub(crate) fn puff(piece: &Draped, drawn: &mut Drawn) {
                 let uv = [0, 1, 2, 3]
                     .map(|c| (0..3).map(|k| drawn.uvs[corners[k]][c] * w[k]).sum::<f32>());
                 let edge = (0..3).any(|k| open[k] && w[k] == 0.0);
-                let height = if edge { 0.0 } else { look.puff_at(uv[0], uv[1]) };
+                let height = if edge {
+                    0.0
+                } else {
+                    look.puff_at(uv[0], uv[1])
+                };
                 let place = mix(&drawn.positions) + normal * height;
                 drawn.positions.push(place.to_array());
                 drawn.normals.push(normal.to_array());
@@ -89,8 +92,9 @@ pub(crate) fn thicken(piece: &Draped, drawn: &mut Drawn) {
         })
         .collect();
     // A thick material's edge is as thick as its fabric (v2 ticket 36).
+    // A quilt's edge is bound flat: no more than 4 mm.
     let thick = if drawn.surface.thickness > 0.0 {
-        drawn.surface.thickness
+        drawn.surface.thickness.min(0.004)
     } else {
         THICK
     };
@@ -248,13 +252,19 @@ mod tests {
         drawn.surface.look = toile_render::look::preset_look("quilted")
             .unwrap()
             .quilted(2, 1.0);
-        drawn.uvs = drawn.positions.iter().map(|p| [p[0], p[1], 0.0, 0.0]).collect();
+        drawn.uvs = drawn
+            .positions
+            .iter()
+            .map(|p| [p[0], p[1], 0.0, 0.0])
+            .collect();
         puff(&piece, &mut drawn);
         assert_eq!(drawn.indices.len(), 2 * 16 * 3);
         let high = drawn.positions.iter().map(|p| p[2]).fold(0.0, f32::max);
         assert!(high > 0.004, "{high}");
         for p in &drawn.positions {
-            let on_edge = [p[0], p[1]].iter().any(|&v| !(1.0e-6..=1.0 - 1.0e-6).contains(&v));
+            let on_edge = [p[0], p[1]]
+                .iter()
+                .any(|&v| !(1.0e-6..=1.0 - 1.0e-6).contains(&v));
             assert!(!on_edge || p[2] == 0.0, "{p:?}");
         }
         // Each small triangle turns as its big one did.

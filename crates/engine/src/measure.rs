@@ -98,7 +98,14 @@ pub const LEATHER: FabricType = FabricType {
 
 /// The fabric types, in UI order (lightest first). The library groups its presets by these too
 /// (ticket 45, [`FabricPreset::family`]).
-pub const FABRIC_TYPES: &[FabricType] = &[LIGHT_WOVEN, MEDIUM_WOVEN, KNIT, SUITING, HEAVY_WOVEN, LEATHER];
+pub const FABRIC_TYPES: &[FabricType] = &[
+    LIGHT_WOVEN,
+    MEDIUM_WOVEN,
+    KNIT,
+    SUITING,
+    HEAVY_WOVEN,
+    LEATHER,
+];
 
 /// The fabric type with this key.
 pub fn fabric_type(key: &str) -> Option<&'static FabricType> {
