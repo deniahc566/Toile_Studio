@@ -16,8 +16,12 @@ export function markHint(tool: string, line: LineDraftSnapshot): string | null {
   switch (tool) {
     case 'line':
       return t(line.canFinish ? 'mark.lineFinish' : line.pointCount > 0 ? 'mark.lineMore' : 'mark.lineStart');
-    case 'cut':
-      return t(line.canFinish ? 'mark.cutFinish' : line.pointCount > 0 ? 'mark.cutMore' : 'mark.cutStart');
+    case 'cut': {
+      const hint = t(line.canFinish ? 'mark.cutFinish' : line.pointCount > 0 ? 'mark.cutMore' : 'mark.cutStart');
+      // A piece on the fold: what is not as drawn, or what the fold will show.
+      if (line.foldNote === null) return hint;
+      return `${t(line.foldNote === 'uneven' ? 'mark.cutUneven' : 'mark.cutCorner')} ${hint}`;
+    }
     case 'notch':
       return t('mark.notch');
     case 'grain':

@@ -26,9 +26,9 @@ export function isMarkTool(tool: string): tool is MarkToolId {
 /** What the mark tools need from the Rust canvas (PatternCanvas). Positions are CSS px in the canvas. */
 export interface MarkCanvas {
   lineDraft(): LineDraftSnapshot;
-  lineMove(x: number, y: number, tolerance: number): LineDraftSnapshot;
+  lineMove(x: number, y: number, tolerance: number, cut: boolean): LineDraftSnapshot;
   lineLeave(): void;
-  lineClick(x: number, y: number, tolerance: number): LineClick;
+  lineClick(x: number, y: number, tolerance: number, cut: boolean): LineClick;
   lineBack(): boolean;
   /** Puts back the last point that lineBack removed (Redo, ticket 43). False if a point was added or the project changed since. */
   linePutBack(): boolean;
@@ -55,7 +55,7 @@ export interface MarkHost {
   warn(key: MessageKey): void;
 }
 
-export const NO_LINE: LineDraftSnapshot = { pointCount: 0, canFinish: false, finishing: false, piece: null, canPutBack: false };
+export const NO_LINE: LineDraftSnapshot = { pointCount: 0, canFinish: false, finishing: false, piece: null, canPutBack: false, foldNote: null };
 
 export const LINE_OUTSIDE: MessageKey = 'mark.lineOutside';
 export const LINE_NO_PIECE: MessageKey = 'mark.lineNoPiece';
@@ -175,7 +175,7 @@ export class MarkTools {
       return true;
     }
     if (tool !== 'line' && tool !== 'cut') return false;
-    this.#setLine(canvas.lineMove(p.x, p.y, this.#tolerance(p.pointerType)));
+    this.#setLine(canvas.lineMove(p.x, p.y, this.#tolerance(p.pointerType), tool === 'cut'));
     this.onchange();
     return true;
   }
@@ -217,7 +217,7 @@ export class MarkTools {
     if (finished && this.#now() - finished.time <= DOUBLE_CLICK_TIME && Math.hypot(p.x - finished.x, p.y - finished.y) <= tolerance) {
       return;
     }
-    const result = canvas.lineClick(p.x, p.y, tolerance);
+    const result = canvas.lineClick(p.x, p.y, tolerance, tool === 'cut');
     if (result === 'finish') {
       if (this.finish(tool === 'cut')) this.#finished = { time: this.#now(), x: p.x, y: p.y };
       return;

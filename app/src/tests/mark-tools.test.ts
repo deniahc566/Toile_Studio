@@ -55,6 +55,7 @@ class FakeCanvas implements ToolCanvas, MarkCanvas {
       finishing: false,
       piece: this.points.length ? 1 : null,
       canPutBack: this.removed.length > 0,
+      foldNote: null,
     };
   }
   lineMove(x: number) {
@@ -294,7 +295,7 @@ describe('Grainline tool', () => {
 
 describe('Hints', () => {
   it('each mark tool has a hint', () => {
-    const none: LineDraftSnapshot = { pointCount: 0, canFinish: false, finishing: false, piece: null, canPutBack: false };
+    const none: LineDraftSnapshot = { pointCount: 0, canFinish: false, finishing: false, piece: null, canPutBack: false, foldNote: null };
     expect(markHint('line', none)).toContain('start an internal line');
     expect(markHint('line', { ...none, pointCount: 1, piece: 1 })).toContain('2 or more points');
     expect(markHint('line', { ...none, pointCount: 2, canFinish: true, piece: 1 })).toContain('Enter');
@@ -304,7 +305,7 @@ describe('Hints', () => {
   });
 
   it('name the buttons of the draft overlay with their keys (ticket 43): never "press a key" alone', () => {
-    const none: LineDraftSnapshot = { pointCount: 0, canFinish: false, finishing: false, piece: null, canPutBack: false };
+    const none: LineDraftSnapshot = { pointCount: 0, canFinish: false, finishing: false, piece: null, canPutBack: false, foldNote: null };
     const one = { ...none, pointCount: 1, piece: 1 };
     const two = { ...none, pointCount: 2, canFinish: true, piece: 1 };
     expect(markHint('line', one)).toBe('Click or tap to add points inside the piece. A line needs 2 or more points. Select Cancel (Esc) to stop.');

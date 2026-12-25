@@ -174,6 +174,9 @@ one, arrows move, Delete or Backspace deletes the selected seams, Esc clears the
       {#if seam.mirrorSewn}
         <p class="note" data-testid="seam-mirror">{t('seam.mirrorSewn')}</p>
       {/if}
+      {#if onjoin && seam.a.piece !== seam.b.piece}
+        <p class="note">{t('reshape.joinNotches')}</p>
+      {/if}
       {#if seam.unequal}
         <p class="problem" data-testid="seam-problem">
           {#if seam.ease}
@@ -266,6 +269,7 @@ one, arrows move, Delete or Backspace deletes the selected seams, Esc clears the
     margin: 0;
   }
   .note {
+    margin: 0;
     color: var(--ink-muted);
   }
   .problem {
