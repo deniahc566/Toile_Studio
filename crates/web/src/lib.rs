@@ -115,6 +115,8 @@ export interface FabricProperties {
   thickness: number;
   /** Friction coefficient against the avatar. */
   friction: number;
+  /** The stretch (%) past which the fabric gets much stiffer; absent or 0: never. */
+  stretchLimit?: number;
 }
 
 /** The stitched pattern of a quilted fabric (v2 ticket 36): its cells and the distance between two seams, mm. */

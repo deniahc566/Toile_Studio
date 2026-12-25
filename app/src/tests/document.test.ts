@@ -18,7 +18,7 @@ describe('the project file through the wasm bridge (crates/web)', () => {
     const bytes = engine.save()!;
     expect(bytes).toBeInstanceOf(Uint8Array);
     const file = JSON.parse(new TextDecoder().decode(bytes));
-    expect(file).toMatchObject({ format: 'toile', version: 24, nextId: 5, project: { name: 'Shirt' } });
+    expect(file).toMatchObject({ format: 'toile', version: 25, nextId: 5, project: { name: 'Shirt' } });
 
     const copy = openNodeEngine();
     const snapshot = copy.load(bytes);

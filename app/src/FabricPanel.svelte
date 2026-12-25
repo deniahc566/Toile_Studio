@@ -266,6 +266,17 @@ puts it on the pieces (one undo step).
             bind:value={() => current.properties.shear, (shear) => edit(current, { properties: { shear } })}
           />
         </Prop>
+        <Prop label={t('fabric.stretchLimit')}>
+          <NumberField
+            aria-label={t('fabric.stretchLimit')}
+            unit="%"
+            min={RANGES.stretchLimit[0]}
+            max={RANGES.stretchLimit[1]}
+            step={5}
+            precision={0}
+            bind:value={() => current.properties.stretchLimit ?? 0, (stretchLimit) => edit(current, { properties: { stretchLimit } })}
+          />
+        </Prop>
         <Prop label={t('fabric.bending')} pair>
           <NumberField
             aria-label={t('fabric.bendingWarp')}

@@ -69,6 +69,15 @@ pub struct FabricProperties {
     pub thickness: f64,
     /// Coulomb friction coefficient against the avatar (ticket 15).
     pub friction: f64,
+    /// The elongation (%) past which the fabric gets much stiffer (v2 ticket 37: a knit is soft
+    /// while its loops open, then it holds); 0: it follows the same law at any stretch. Written
+    /// only if it is not 0.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub stretch_limit: f64,
+}
+
+fn is_zero(value: &f64) -> bool {
+    *value == 0.0
 }
 
 /// The range of each value of [`FabricProperties`]: wider than any apparel fabric, narrow
@@ -79,6 +88,8 @@ pub const BEND_RANGE: (f64, f64) = (0.01, 1.0e4);
 pub const DENSITY_RANGE: (f64, f64) = (10.0, 2000.0);
 pub const THICKNESS_RANGE: (f64, f64) = (0.01, 20.0);
 pub const FRICTION_RANGE: (f64, f64) = (0.0, 2.0);
+/// The range of a stretch limit that is not 0, %.
+pub const STRETCH_LIMIT_RANGE: (f64, f64) = (5.0, 300.0);
 
 /// A thread direction of a measured value (for an error message).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -96,6 +107,7 @@ pub enum FabricValue {
     Weight,
     Thickness,
     Friction,
+    StretchLimit,
 }
 
 /// The keys of the names of the values in a sentence ([`FabricValue::key`]; a measured value
@@ -107,6 +119,7 @@ pub const VALUE_KEYS: &[&str] = &[
     "fabricValue.weight",
     "fabricValue.thickness",
     "fabricValue.friction",
+    "fabricValue.stretchLimit",
     "fabricValue.stretch.warp",
     "fabricValue.stretch.weft",
     "fabricValue.bending.warp",
@@ -123,6 +136,7 @@ impl FabricValue {
             Self::Weight => "fabricValue.weight",
             Self::Thickness => "fabricValue.thickness",
             Self::Friction => "fabricValue.friction",
+            Self::StretchLimit => "fabricValue.stretchLimit",
         }
     }
 
@@ -145,6 +159,7 @@ impl FabricValue {
             Self::Weight => DENSITY_RANGE,
             Self::Thickness => THICKNESS_RANGE,
             Self::Friction => FRICTION_RANGE,
+            Self::StretchLimit => STRETCH_LIMIT_RANGE,
         }
     }
 
@@ -155,6 +170,7 @@ impl FabricValue {
             Self::Weight => "g/m²",
             Self::Thickness => "mm",
             Self::Friction => "",
+            Self::StretchLimit => "%",
         }
     }
 }
@@ -173,7 +189,9 @@ impl FabricProperties {
             (Thickness, self.thickness),
             (Friction, self.friction),
         ];
-        checks.into_iter().find_map(|(kind, value)| {
+        // A stretch limit of 0 is none.
+        let limit = (self.stretch_limit != 0.0).then_some((StretchLimit, self.stretch_limit));
+        checks.into_iter().chain(limit).find_map(|(kind, value)| {
             let (min, max) = kind.range();
             (!(value.is_finite() && min <= value && value <= max)).then_some(kind)
         })
@@ -1239,6 +1257,74 @@ mod tests {
                 pattern: QuiltPattern::Squares,
                 size: 90.0
             })
+        );
+    }
+
+    /// A version 25 file (v2 ticket 37): a knit that gets stiffer past 45 % of stretch.
+    const VERSION_25: &str = r##"{
+  "format": "toile",
+  "version": 25,
+  "nextId": 7,
+  "project": {
+    "name": "Quilt",
+    "pieces": [
+      {
+        "id": 1,
+        "name": "Front",
+        "points": {
+          "2": { "x": 0.0, "y": 0.0 },
+          "3": { "x": 200.0, "y": 0.0 },
+          "4": { "x": 200.0, "y": 300.0 }
+        },
+        "outline": [
+          { "start": 2, "curve": { "type": "line" } },
+          { "start": 3, "curve": { "type": "line" } },
+          { "start": 4, "curve": { "type": "line" } }
+        ],
+        "fabric": 6
+      }
+    ],
+    "fabrics": [
+      {
+        "id": 6,
+        "name": "Quilted",
+        "preset": "quilted",
+        "color": "#35495e",
+        "properties": {
+          "stretchWarp": 4760.0,
+          "stretchWeft": 3127.0,
+          "shear": 168.6,
+          "bendWarp": 188.9,
+          "bendWeft": 188.9,
+          "density": 260.0,
+          "thickness": 8.0,
+          "friction": 0.35,
+          "stretchLimit": 45.0
+        }
+      }
+    ]
+  }
+}"##;
+
+    #[test]
+    fn the_version_25_file_opens_with_its_stretch_limit() {
+        let mut engine = Engine::new();
+        let snapshot = engine.load(VERSION_25.as_bytes()).unwrap();
+        assert_eq!(fabrics(&snapshot)[0].properties.stretch_limit, 45.0);
+        // A fabric without one is written as before.
+        let none = crate::preset("cotton-poplin").unwrap().properties();
+        assert!(
+            !serde_json::to_string(&none)
+                .unwrap()
+                .contains("stretchLimit")
+        );
+        assert!(
+            FabricProperties {
+                stretch_limit: 3.0,
+                ..none
+            }
+            .check()
+            .is_err()
         );
     }
 }

@@ -33,6 +33,7 @@ use toile_mesher::Mesh;
 use crate::body::{Body, CONTACT_STIFFNESS, SKIN_OFFSET};
 use crate::collide::CLOTH_GAP;
 use crate::color::color_vertices;
+use crate::energy::green_lock;
 use crate::energy::spring_gap;
 use crate::fabric::Fabric;
 use crate::fold::{self, Folds, LayerContact};
@@ -86,7 +87,8 @@ pub struct Triangle {
     /// by row: `[a, b, c, d]`. The deformation gradient's warp column is `(x1 − x0) a + (x2 − x0) c`,
     /// its weft column `(x1 − x0) b + (x2 − x0) d`.
     pub dm_inv: [f32; 4],
-    /// Rest area × stiffness: warp, weft, shear (N·m); the fourth is 0.
+    /// Rest area × stiffness: warp, weft, shear (N·m); the fourth is the Green strain past which
+    /// the cloth gets stiffer (v2 ticket 37, `energy.rs` `green_lock`; 0: never).
     pub stiffness: [f32; 4],
 }
 
@@ -985,7 +987,7 @@ impl Builder {
                         (area * fabric.stretch_warp as f64) as f32,
                         (area * fabric.stretch_weft as f64) as f32,
                         (area * fabric.shear as f64) as f32,
-                        0.0,
+                        green_lock(fabric.stretch_limit),
                     ],
                 )
             } else {

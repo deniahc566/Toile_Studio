@@ -155,6 +155,7 @@
 //! piece), 22 (v2 ticket 33: the size tables, and a piece's `steps` and `bends`), 23 (v2 ticket
 //! 26: a seam side may be a span of an inner line, its two points; its fixture test is in
 //! `seam.rs`), 24 (v2 ticket 36: `quilt` of a quilted fabric; its fixture test is in
+//! `fabric.rs`), 25 (v2 ticket 37: `stretchLimit` of a fabric; its fixture test is in
 //! `fabric.rs`).
 //!
 //! Later, the bytes can also be compressed: `load` can look at the first bytes (`{` is JSON).
@@ -175,7 +176,7 @@ use crate::{Engine, Snapshot};
 /// The `format` field of every project file.
 pub const FILE_FORMAT: &str = "toile";
 /// The version of the project file that this engine writes. It opens this version and older ones.
-pub const FILE_VERSION: u32 = 24;
+pub const FILE_VERSION: u32 = 25;
 /// The largest project file that the engine opens, in bytes.
 pub const MAX_FILE_BYTES: usize = 64 * 1024 * 1024;
 /// The largest ID in a file: IDs are numbers in JavaScript too (`Number.MAX_SAFE_INTEGER`).
@@ -223,6 +224,7 @@ pub type Migration = fn(&mut Map<String, Value>) -> Result<(), String>;
 ///   `steps` (a place for each size) and `bends` (two for each size; default: none).
 /// - 22 → 23 (v2 ticket 26): a seam side on an inner line has the form of any side.
 /// - 23 → 24 (v2 ticket 36): a quilted fabric's `quilt` (default: none).
+/// - 24 → 25 (v2 ticket 37): a fabric's `stretchLimit` (default: 0, none).
 const MIGRATIONS: &[Migration] = &[
     no_change,
     no_change,
@@ -249,6 +251,8 @@ const MIGRATIONS: &[Migration] = &[
     // 22 → 23 (v2 ticket 26): a seam side on an inner line has the form of any side.
     no_change,
     // 23 → 24 (v2 ticket 36): a quilted fabric's `quilt`.
+    no_change,
+    // 24 → 25 (v2 ticket 37): a fabric's `stretchLimit`.
     no_change,
 ];
 const _: () = assert!(
@@ -1374,7 +1378,7 @@ mod tests {
             file,
             json!({
                 "format": "toile",
-                "version": 24,
+                "version": 25,
                 "nextId": 5,
                 "project": {
                     "name": "Untitled",
@@ -1406,7 +1410,7 @@ mod tests {
         );
         let text = String::from_utf8(engine.save().unwrap()).unwrap();
         assert!(
-            text.starts_with("{\n  \"format\": \"toile\",\n  \"version\": 24,"),
+            text.starts_with("{\n  \"format\": \"toile\",\n  \"version\": 25,"),
             "readable: {text}"
         );
     }
@@ -1576,7 +1580,7 @@ mod tests {
             .unwrap();
         let bytes = source.save().unwrap();
         let file: Value = serde_json::from_slice(&bytes).unwrap();
-        assert_eq!(file["version"], json!(24));
+        assert_eq!(file["version"], json!(25));
         assert_eq!(
             file["project"]["pieces"][0]["internalLines"][0]["foldAngle"],
             json!(-135.5)

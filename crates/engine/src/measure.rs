@@ -563,6 +563,7 @@ impl FabricMeasurements {
             density: value(values.density),
             thickness,
             friction,
+            stretch_limit: 0.0,
         })
     }
 

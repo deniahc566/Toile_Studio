@@ -1114,6 +1114,7 @@ mod tests {
                         density: 400.0,
                         thickness: 0.9,
                         friction: 0.3,
+                        stretch_limit: 0.0,
                     },
                 },
                 json!({ "type": "editFabric", "fabric": 9, "name": "Denim", "color": "#34425e", "properties": { "stretchWarp": 2900.0, "stretchWeft": 1700.0, "shear": 60.0, "bendWarp": 60.0, "bendWeft": 40.0, "density": 400.0, "thickness": 0.9, "friction": 0.3 } }),

@@ -28,6 +28,23 @@ use crate::setup::{Contact, Hinge, Spring, Triangle};
 /// The share of its rest area below which a triangle's area term starts (ticket 42).
 pub const AREA_FLOOR: f32 = 0.7;
 
+/// How much the stress rises past a knit's stretch limit (v2 ticket 37): a direction whose Green
+/// strain E is past the limit E_L carries `k (E + HARDENING (E − E_L)² / E_L)`, so its tangent
+/// stiffness is `k (1 + 2 HARDENING (E − E_L) / E_L)`: 9 × at twice E_L. Assumed (the shape of a
+/// knit's load–extension curve, soft while the loops open and then steep; no curve of a fabric of
+/// the library was read).
+pub const HARDENING: f32 = 4.0;
+
+/// The Green strain of a stretch limit in % of elongation (0: no limit, 0).
+pub fn green_lock(limit: f32) -> f32 {
+    if limit > 0.0 {
+        let stretch = 1.0 + limit / 100.0;
+        0.5 * (stretch * stretch - 1.0)
+    } else {
+        0.0
+    }
+}
+
 /// The membrane energy of a triangle, J: StVK, and below [`AREA_FLOOR`] (A) of its rest area
 /// the area term `k (A − J)² / J`, J the area ratio `|f_w × f_f|` (from the dot products,
 /// `J² = |f_w|² |f_f|² − (f_w · f_f)²`), k the smaller of the warp and weft stiffness (times the
@@ -47,8 +64,14 @@ pub fn membrane_energy(t: &Triangle, x: [Vec3; 3]) -> f32 {
     let e00 = 0.5 * (ww - 1.0);
     let e11 = 0.5 * (fff - 1.0);
     let e01 = 0.5 * wf;
-    let [kw, kf, ks, _] = t.stiffness;
-    let stvk = 0.5 * kw * e00 * e00 + 0.5 * kf * e11 * e11 + 2.0 * ks * e01 * e01;
+    let [kw, kf, ks, lock] = t.stiffness;
+    let mut stvk = 0.5 * kw * e00 * e00 + 0.5 * kf * e11 * e11 + 2.0 * ks * e01 * e01;
+    // Past the stretch limit (v2 ticket 37, [`HARDENING`]): the cubic term of each direction.
+    if lock > 0.0 {
+        let w = (e00 - lock).max(0.0);
+        let f = (e11 - lock).max(0.0);
+        stvk += HARDENING * (kw * w * w * w + kf * f * f * f) / (3.0 * lock);
+    }
     let jj = ww * fff - wf * wf;
     if jj < AREA_FLOOR * AREA_FLOOR && jj > 0.0 {
         let j = jj.sqrt();
@@ -77,12 +100,22 @@ pub fn membrane_force(t: &Triangle, corner: u32, x: [Vec3; 3]) -> (Vec3, Mat3) {
         1 => (a, b),
         _ => (c, d),
     };
-    let [kw, kf, ks, _] = t.stiffness;
+    let [kw, kf, ks, lock] = t.stiffness;
     let ww = fw.dot(fw);
     let wf = fw.dot(ff);
     let fff = ff.dot(ff);
-    let s00 = kw * (0.5 * (ww - 1.0));
-    let s11 = kf * (0.5 * (fff - 1.0));
+    let mut s00 = kw * (0.5 * (ww - 1.0));
+    let mut s11 = kf * (0.5 * (fff - 1.0));
+    // The tangent stiffness along each direction: past the stretch limit it rises (v2 ticket 37).
+    let (mut cw, mut cf) = (kw, kf);
+    if lock > 0.0 {
+        let w = (0.5 * (ww - 1.0) - lock).max(0.0);
+        let f = (0.5 * (fff - 1.0) - lock).max(0.0);
+        s00 += kw * HARDENING * w * w / lock;
+        s11 += kf * HARDENING * f * f / lock;
+        cw += 2.0 * kw * HARDENING * w / lock;
+        cf += 2.0 * kf * HARDENING * f / lock;
+    }
     let s01 = ks * wf;
     let stress = (s00 * g0 * g0 + 2.0 * s01 * g0 * g1 + s11 * g1 * g1).max(0.0);
     // The area term (ticket 42, see `membrane_energy`), with `φ(J) = (A − J)² / J`: the gradient
@@ -109,8 +142,8 @@ pub fn membrane_force(t: &Triangle, corner: u32, x: [Vec3; 3]) -> (Vec3, Mat3) {
     }
     let gradient = fw * (t00 * g0 + t01 * g1) + ff * (t01 * g0 + t11 * g1);
     let q = fw * g1 + ff * g0;
-    let hessian = outer(fw, fw * (kw * g0 * g0))
-        + outer(ff, ff * (kf * g1 * g1))
+    let hessian = outer(fw, fw * (cw * g0 * g0))
+        + outer(ff, ff * (cf * g1 * g1))
         + outer(q, q * ks)
         + Mat3::from_diagonal(Vec3::splat(stress))
         + block;
@@ -595,6 +628,78 @@ mod tests {
         );
         let stvk = 0.5 * kw * e00 * e00 + 0.5 * kf * e11 * e11 + 2.0 * ks * e01 * e01;
         assert_eq!(membrane_energy(&t, x), stvk);
+    }
+
+    /// The test triangle stretched in its plane by `warp` and `weft` (the new lengths as ratios).
+    fn pulled(warp: f32, weft: f32) -> [Vec3; 3] {
+        [
+            Vec3::ZERO,
+            Vec3::new(0.02 * warp, 0.0, 0.0),
+            Vec3::new(0.0, 0.03 * weft, 0.0),
+        ]
+    }
+
+    #[test]
+    fn a_knit_past_its_stretch_limit_gets_stiffer() {
+        // v2 ticket 37: up to the limit (a Green strain in `stiffness[3]`) the law is the linear
+        // one, bit for bit; past it the stress rises by `HARDENING k (E − E_L)² / E_L`.
+        let soft = triangle();
+        let lock = green_lock(30.0);
+        assert!((lock - 0.345).abs() < 1.0e-6, "{lock}");
+        let mut knit = soft;
+        knit.stiffness[3] = lock;
+        for x in [pulled(1.29, 1.1), pulled(1.0, 1.0), deformed()] {
+            assert_eq!(membrane_energy(&knit, x), membrane_energy(&soft, x));
+            for corner in 0..3 {
+                assert_eq!(
+                    membrane_force(&knit, corner, x),
+                    membrane_force(&soft, corner, x)
+                );
+            }
+        }
+        // Past it along the warp: the energy has the cubic term, and only along the warp.
+        let x = pulled(1.5, 1.1);
+        let e = 0.5 * (1.5 * 1.5 - 1.0) - lock;
+        let extra = membrane_energy(&knit, x) - membrane_energy(&soft, x);
+        let expected = soft.stiffness[0] * HARDENING * e * e * e / (3.0 * lock);
+        assert!(
+            (extra / expected - 1.0).abs() < 1.0e-4,
+            "{extra} {expected}"
+        );
+        // The force and the block are its derivatives.
+        let eps = 1.0e-5f32;
+        for x in [x, pulled(1.2, 1.6), pulled(1.45, 1.5)] {
+            for corner in 0..3u32 {
+                let (g, h) = membrane_force(&knit, corner, x);
+                for axis in 0..2 {
+                    let mut plus = x;
+                    let mut minus = x;
+                    plus[corner as usize][axis] += eps;
+                    minus[corner as usize][axis] -= eps;
+                    let numeric = (membrane_energy(&knit, plus) as f64
+                        - membrane_energy(&knit, minus) as f64)
+                        / (2.0 * eps as f64);
+                    assert!(
+                        (numeric - g[axis] as f64).abs() <= 1.0e-2 * g.length() as f64,
+                        "corner {corner} axis {axis}: {numeric} vs {}",
+                        g[axis]
+                    );
+                    let step = 1.0e-4f32;
+                    let mut plus = x;
+                    let mut minus = x;
+                    plus[corner as usize][axis] += step;
+                    minus[corner as usize][axis] -= step;
+                    let column = (membrane_force(&knit, corner, plus).0
+                        - membrane_force(&knit, corner, minus).0)
+                        / (2.0 * step);
+                    let exact = h.col(axis);
+                    assert!(
+                        (column - exact).length() <= 3.0e-2 * exact.length(),
+                        "corner {corner} axis {axis}: {column} vs {exact}"
+                    );
+                }
+            }
+        }
     }
 
     #[test]
