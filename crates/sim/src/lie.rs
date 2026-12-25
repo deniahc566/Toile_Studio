@@ -193,6 +193,16 @@ pub fn lay(engine: &Engine, pieces: &mut [ClothPiece<'_>], seams: &[ClothSeam], 
             None => lies.push(((upper, lower), pairs.collect())),
         }
     }
+    // Over a dart or a pleat the pattern does not say what lies where: no contacts for two
+    // pieces with such a seam between them.
+    let jumps = |of: (usize, usize)| {
+        seams.iter().any(|s| {
+            let between = (s.a.piece, s.b.piece);
+            (between == of || between == (of.1, of.0))
+                && !(s.a.jumps.is_empty() && s.b.jumps.is_empty())
+        })
+    };
+    lies.retain(|lie| !jumps(lie.0));
     for ((upper, lower), sewn) in lies {
         // Farther from the body than the lower piece, or as far: outside it.
         let offset = |i: usize| {

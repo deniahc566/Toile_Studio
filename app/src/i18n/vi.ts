@@ -126,7 +126,7 @@ export const vi: Record<MessageKey, string> = {
   'trace.add': 'Thêm đường từ danh sách',
   'trace.addHint': 'Chọn một cạnh hoặc đường',
   'trace.sew': 'May vào chi tiết gốc',
-  'trace.inside': 'Khung 3D hiện chi tiết này bên trong khi nó may vào một chi tiết gốc theo hai cạnh trở lên. Nẹp may một cạnh, hoặc can từ hai chi tiết, không hiện ở đó vì nằm không phẳng.',
+  'trace.inside': 'Khung 3D hiện chi tiết này bên trong chi tiết gốc khi nó can từ một chi tiết. Nẹp can từ hai chi tiết, hoặc may theo một cạnh có chiết, không hiện ở đó vì nằm không phẳng.',
   'placement.traced': 'Toile không tự đặt chi tiết can này lên ma-nơ-canh. Nếu đặt, nó có thể lộ ra ngoài trang phục.',
   'trace.noFollow': 'Chi tiết mới không đổi theo khi sửa chi tiết gốc sau này.',
   'trace.from': 'Can từ {names}. Chi tiết này không đổi theo khi sửa chúng sau này.',
