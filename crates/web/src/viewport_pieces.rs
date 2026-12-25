@@ -160,6 +160,7 @@ impl ViewportCanvas {
     /// piece in the cloth (ticket 13) is not drawn here: the cloth shows it.
     pub(crate) fn update_pieces(&mut self) {
         let engine = self.engine.borrow();
+        let engine = engine.sized();
         let mut meshes = self.meshes.borrow_mut();
         meshes.sync(&engine);
         let key = (
@@ -329,6 +330,7 @@ impl ViewportCanvas {
             return false;
         }
         let engine = self.engine.borrow();
+        let engine = engine.sized();
         let Some(placement) = engine.piece(hit).and_then(|p| p.placement()).cloned() else {
             return false;
         };

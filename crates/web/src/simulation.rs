@@ -432,6 +432,7 @@ fn current_pieces(engine: &Engine) -> (Vec<Built>, usize, usize) {
     let core = engine.core.borrow();
     let mut meshes = engine.meshes.borrow_mut();
     meshes.sync(&core);
+    let core = core.sized();
     let cache = &meshes.cache;
     let (mut list, mut meshing, mut failed) = (Vec::new(), 0, 0);
     for piece in core.pieces() {
@@ -624,13 +625,14 @@ impl ViewportCanvas {
             carry = Some((drape.setup.clone(), drape.state.clone()));
             old_outlines.clone_from(&drape.outlines);
         }
-        let new_outlines = outlines(&engine.core.borrow(), &built_from);
+        let new_outlines = outlines(engine.core.borrow().sized(), &built_from);
         let moved = moved_pieces(&old_outlines, &new_outlines);
         let remade = new_outlines.iter().any(|(piece, points)| {
             let before = old_outlines.iter().find(|(p, _)| p == piece);
             before.is_some_and(|(_, old)| was_remade(old, points))
         });
         let core = engine.core.borrow();
+        let core = core.sized();
         let meshes = engine.meshes.borrow();
         let cache = &meshes.cache;
         let mut pieces: Vec<ClothPiece<'_>> = built_from
@@ -660,7 +662,6 @@ impl ViewportCanvas {
         }
         drop(pieces);
         drop(meshes);
-        drop(core);
 
         self.clear_cloth();
         self.sim.built_from = built_from;
@@ -674,7 +675,7 @@ impl ViewportCanvas {
         // A collar's hanging part is laid on the garment (v2 ticket 21).
         let mut collar = {
             let core = engine.core.borrow();
-            Collar::new(&setup, |piece| core.worn(piece))
+            Collar::new(&setup, |piece| core.sized().worn(piece))
         };
         let carried =
             carry.and_then(|(old, state)| carried_over(&old, &state, &setup, &moved, remade));
@@ -693,13 +694,14 @@ impl ViewportCanvas {
             if let (Some(collar), Some((state, _))) = (&mut collar, &mut carried) {
                 collar.lay_on(&mut state.positions);
             }
-            let uvs = crate::look::cloth_uvs(&engine.core.borrow(), &setup);
+            let uvs = crate::look::cloth_uvs(engine.core.borrow().sized(), &setup);
             let spots = {
                 let core = engine.core.borrow();
+                let core = core.sized();
                 let positions = carried
                     .as_ref()
                     .map_or(&setup.positions, |(state, _)| &state.positions);
-                Spots::new(&core, &setup, positions, |piece| {
+                Spots::new(core, &setup, positions, |piece| {
                     Some(core.arrangement_of(piece, &self.avatar)?.normal)
                 })
             };
@@ -731,7 +733,7 @@ impl ViewportCanvas {
         let same_collision = self.sim.cloth.is_none()
             || self.sim.built_collision == engine.core.borrow().cloth_collision();
         let core = engine.core.borrow();
-        let now = outlines(&core, &list);
+        let now = outlines(core.sized(), &list);
         let same_made = core.designs_made_of() == self.sim.made;
         drop(core);
         let remade = |piece: PieceId| {

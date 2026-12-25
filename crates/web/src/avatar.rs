@@ -199,6 +199,7 @@ impl ViewportCanvas {
         let shape = self.avatar.shape();
         let cm = |y: f64| shape.girth(y) * 100.0;
         let engine = self.engine.borrow();
+        let engine = engine.sized();
         let meshes = self.meshes.borrow();
         let placed = engine
             .pieces()

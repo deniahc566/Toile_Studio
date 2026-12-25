@@ -158,7 +158,8 @@ impl ViewportCanvas {
         let drape = drapes
             .get(&DesignId(design as u64))
             .ok_or_else(|| JsError::new("The design has no drape."))?;
-        let pieces = draped_pieces(&core, drape);
+        let core = core.sized();
+        let pieces = draped_pieces(core, drape);
         let drawn: Vec<Drawn> = pieces
             .iter()
             .map(|draped| {

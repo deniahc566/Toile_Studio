@@ -159,6 +159,7 @@ impl ViewportCanvas {
     /// a mesh.
     fn export_parts(&self, default_fabric: &str) -> Vec<Part> {
         let engine = self.engine.borrow();
+        let engine = engine.sized();
         let meshes = self.meshes.borrow();
         let setup = self.sim.cloth_setup();
         let mut parts = Vec::new();
@@ -255,6 +256,7 @@ impl ViewportCanvas {
     /// The images that the parts' prints and logos show, by image ID.
     fn export_images(&self, parts: &[Part]) -> Vec<(u64, SceneImage)> {
         let engine = self.engine.borrow();
+        let engine = engine.sized();
         let mut images: Vec<(u64, SceneImage)> = Vec::new();
         let used = parts
             .iter()

@@ -169,6 +169,7 @@ impl ViewportCanvas {
     /// Before each draw, after the placed pieces and the cloth: the trims on them.
     pub(crate) fn update_trims(&mut self) {
         let engine = self.engine.borrow();
+        let engine = engine.sized();
         let setup = self.sim.cloth_setup();
         let key = (
             engine.revision(),
