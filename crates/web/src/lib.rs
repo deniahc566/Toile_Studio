@@ -159,9 +159,9 @@ export interface Point {
 /** A request to change the engine state. See toile_engine::Command. */
 /** What a pattern change would do (v2 ticket 29): smoothing's largest move and the largest difference a seam gets, mm. */
 export interface PreviewInfo { smoothed: number; difference: number }
-/** A tap on the pattern: the place, mm, and the distance along the piece's outline to the place nearest to it. */
 /** An edge (by its start point) or an inner line of a piece, traced `offset` mm into the piece (v2 ticket 30). */
 export interface TracePart { piece: PieceId; edge?: PointId; line?: InternalLineId; offset: number }
+/** A tap on the pattern: the place, mm, and the distance along the piece's outline to the place nearest to it. */
 export interface PickedPlace { x: number; y: number; at: number; distance: number }
 
 export type Command =
