@@ -19,7 +19,6 @@
     {"name": "frontPleatLine", "value": "hypot(Ws.x, frontDip)", "source": {"ref": "assumed", "note": "the length of the front waist line, pleats open"}},
     {"name": "backPleatLine", "value": "hypot(Ws.x, backDip)", "source": {"ref": "assumed", "note": "the length of the back waist line, pleats open"}},
     {"name": "pleatLine", "value": 10, "source": {"ref": "assumed", "note": "the placement lines go 10 cm down"}},
-    {"name": "pleatPressed", "value": 15, "source": {"ref": "assumed", "note": "the folds are pressed this far down from the waist line and fall open below it; hemLength presses them to the hem"}},
     {"name": "pleatFirst", "value": "max(pleatDepth + 0.3, (waistQuarter - dartWidth) / 6)", "source": {"ref": "assumed", "note": "on the sewn waist, from the centre to the first fold"}},
     {"name": "pleatPitch", "value": "((waistQuarter - dartWidth) - pleatFirst) / 2.5", "source": {"ref": "assumed", "note": "on the sewn waist, from one fold to the next"}},
     {"name": "pleat1", "value": "pleatFirst - pleatDepth", "source": {"ref": "assumed", "note": "on the open waist line, from the centre to the first point of pleat 1"}},
@@ -60,7 +59,7 @@
     {"name": "PbE", "x": "((pleatEnd + backPleatLine) / 2 + dartWidth / 2) * Ws.x / backPleatLine", "y": "backDip * (1 - ((pleatEnd + backPleatLine) / 2 + dartWidth / 2) / backPleatLine)", "source": {"ref": "assumed", "note": "the dart"}}
   ],
   "splice": [
-    {"piece": "skirtFront", "edge": "waist", "through": ["Xa", "Xb", "Xc", "Xd", "Xe", "Xf", "Xg", "Xh", "Xi", "Xj", "Xk", "Xl", "PfS", "PfA", "PfE"], "darts": [["PfS", "PfA", "PfE"]], "pleats": [{"kind": "knife", "points": ["Xa", "Xb", "Xc", "Xd"], "length": "pleatLine", "pressed": "pleatPressed"}, {"kind": "knife", "points": ["Xe", "Xf", "Xg", "Xh"], "length": "pleatLine", "pressed": "pleatPressed"}, {"kind": "knife", "points": ["Xi", "Xj", "Xk", "Xl"], "length": "pleatLine", "pressed": "pleatPressed"}]},
-    {"piece": "skirtBack", "edge": "waist", "through": ["Ya", "Yb", "Yc", "Yd", "Ye", "Yf", "Yg", "Yh", "Yi", "Yj", "Yk", "Yl", "PbS", "PbA", "PbE"], "darts": [["PbS", "PbA", "PbE"]], "pleats": [{"kind": "knife", "points": ["Ya", "Yb", "Yc", "Yd"], "length": "pleatLine", "pressed": "pleatPressed"}, {"kind": "knife", "points": ["Ye", "Yf", "Yg", "Yh"], "length": "pleatLine", "pressed": "pleatPressed"}, {"kind": "knife", "points": ["Yi", "Yj", "Yk", "Yl"], "length": "pleatLine", "pressed": "pleatPressed"}]}
+    {"piece": "skirtFront", "edge": "waist", "through": ["Xa", "Xb", "Xc", "Xd", "Xe", "Xf", "Xg", "Xh", "Xi", "Xj", "Xk", "Xl", "PfS", "PfA", "PfE"], "darts": [["PfS", "PfA", "PfE"]], "pleats": [{"kind": "knife", "points": ["Xa", "Xb", "Xc", "Xd"], "length": "pleatLine", "pressed": true}, {"kind": "knife", "points": ["Xe", "Xf", "Xg", "Xh"], "length": "pleatLine", "pressed": true}, {"kind": "knife", "points": ["Xi", "Xj", "Xk", "Xl"], "length": "pleatLine", "pressed": true}]},
+    {"piece": "skirtBack", "edge": "waist", "through": ["Ya", "Yb", "Yc", "Yd", "Ye", "Yf", "Yg", "Yh", "Yi", "Yj", "Yk", "Yl", "PbS", "PbA", "PbE"], "darts": [["PbS", "PbA", "PbE"]], "pleats": [{"kind": "knife", "points": ["Ya", "Yb", "Yc", "Yd"], "length": "pleatLine", "pressed": true}, {"kind": "knife", "points": ["Ye", "Yf", "Yg", "Yh"], "length": "pleatLine", "pressed": true}, {"kind": "knife", "points": ["Yi", "Yj", "Yk", "Yl"], "length": "pleatLine", "pressed": true}]}
   ]
 }

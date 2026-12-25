@@ -1751,7 +1751,6 @@ export const en = {
   'designValue.backPleatLine': 'Open back waist',
   'designValue.pleatLine': 'Fold line length',
   'designValue.pleatEase': 'Ease over the hips',
-  'designValue.pleatPressed': 'Pressed length',
   'designValue.pleatFirst': 'First pleat from the center',
   'designValue.pleatPitch': 'From one pleat to the next',
   'designValue.pleat1': 'Start of pleat 1',

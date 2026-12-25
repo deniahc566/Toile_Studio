@@ -43,10 +43,6 @@ use crate::geometry::{Path, Point, Segment};
 use crate::id::{IdSource, PleatId, PointId};
 use crate::seam::is_false;
 
-fn not_pressed(pressed: &f64) -> bool {
-    *pressed == 0.0
-}
-
 /// The range of a pleat's depth, mm.
 pub const PLEAT_DEPTH: [f64; 2] = [2.0, 200.0];
 /// The range of the length of a pleat's fold lines, mm.
@@ -83,11 +79,10 @@ pub struct Pleat {
     points: Vec<PointId>,
     /// How far the fold lines go into the piece, mm.
     length: f64,
-    /// How far down from the edge the pleat is pressed, mm; 0: not pressed (v2 ticket 24). A
-    /// pressed pleat's fold and inner fold lines go across the piece, so that the cloth can start
-    /// folded along them.
-    #[serde(default, skip_serializing_if = "not_pressed")]
-    pressed: f64,
+    /// Pressed from the edge to the far side of the piece, a skirt's hem (v2 ticket 24): the
+    /// fold and inner fold lines go across the piece, so that the cloth starts folded along them.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pressed: bool,
     /// A knife pleat: the fold faces the start of the edge (`P M F Q`). A box pleat: the inverted
     /// box pleat (its folds meet in front).
     #[serde(default, skip_serializing_if = "is_false")]
@@ -102,7 +97,7 @@ impl Pleat {
         points: Vec<PointId>,
         length: f64,
         reverse: bool,
-        pressed: f64,
+        pressed: bool,
     ) -> Self {
         Self {
             id,
@@ -157,8 +152,8 @@ impl Pleat {
         self.reverse
     }
 
-    /// How far down from the edge the pleat is pressed, mm; 0: not pressed.
-    pub fn pressed(&self) -> f64 {
+    /// True if the pleat is pressed to the far side of the piece.
+    pub fn pressed(&self) -> bool {
         self.pressed
     }
 
@@ -321,7 +316,7 @@ impl Piece {
                 }
                 let start = self.points[&point];
                 // A pressed fold goes across the piece, to the outline.
-                let (length, margin) = if pleat.pressed > 0.0 && kind != PleatLineKind::Placement {
+                let (length, margin) = if pleat.pressed && kind != PleatLineKind::Placement {
                     (f64::MAX, 0.0)
                 } else {
                     (pleat.length, LINE_MARGIN)
@@ -397,7 +392,7 @@ impl Piece {
             points,
             length: size.length,
             reverse: size.reverse,
-            pressed: 0.0,
+            pressed: false,
         });
         Ok(())
     }

@@ -216,17 +216,17 @@ struct Built {
     /// The internal lines with a fold angle (v2 ticket 23). Another angle drapes the cloth again
     /// from its start: a flat fold starts folded, which a drape in another shape cannot go on to.
     folds: Vec<(InternalLineId, f64)>,
-    /// The pressed pleats and how far each is pressed (v2 ticket 24), for the same reason.
-    pressed: Vec<(PleatId, f64)>,
+    /// The pressed pleats (v2 ticket 24), for the same reason.
+    pressed: Vec<PleatId>,
 }
 
-/// The pressed pleats of a piece and how far each is pressed.
-fn pressed_of(piece: &Piece) -> Vec<(PleatId, f64)> {
+/// The pressed pleats of a piece.
+fn pressed_of(piece: &Piece) -> Vec<PleatId> {
     piece
         .pleats()
         .iter()
-        .filter(|pleat| pleat.pressed() > 0.0)
-        .map(|pleat| (pleat.id(), pleat.pressed()))
+        .filter(|pleat| pleat.pressed())
+        .map(|pleat| pleat.id())
         .collect()
 }
 

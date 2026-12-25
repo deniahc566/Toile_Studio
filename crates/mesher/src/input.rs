@@ -63,7 +63,7 @@ impl MeshInput {
             .internal_lines
             .extend(pleat_lines.map(|line| line.path()));
         for full in &geometry.pleats {
-            if piece.pleat(full.pleat).is_some_and(|p| p.pressed() > 0.0) {
+            if piece.pleat(full.pleat).is_some_and(|p| p.pressed()) {
                 let folds = full
                     .lines
                     .iter()

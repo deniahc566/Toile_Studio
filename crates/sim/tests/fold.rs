@@ -79,6 +79,7 @@ fn shape_of(mesh: &Mesh, degrees: f64) -> FoldedShape {
         &[line],
         DVec2::new(0.0, 0.0),
         fold::TURNED_GAP,
+        0.0,
     )
 }
 

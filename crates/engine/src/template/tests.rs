@@ -1575,7 +1575,7 @@ fn pleats_add_their_cloth_to_the_skirt_and_the_sewn_waist_stays() {
                     (added - takeup - 8.0).abs() < 0.5,
                     "{name} {id} {key}: {added:.1} mm wider for pleats of {takeup:.1} mm"
                 );
-                assert!(piece.pleats.iter().all(|p| p.pressed > 0.0), "{name} {id}");
+                assert!(piece.pleats.iter().all(|p| p.pressed), "{name} {id}");
             }
         }
     }

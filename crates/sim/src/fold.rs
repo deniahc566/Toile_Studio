@@ -74,8 +74,8 @@ pub const STRENGTH: f32 = 0.05;
 /// The fold angle of a pressed pleat's folds, degrees: flat, short of the wrap at 180°.
 pub const PLEAT_ANGLE: f64 = 178.0;
 
-/// The strength of a pressed pleat's fold line over its pressed length, N: a pressed crease holds
-/// against the wider cloth that falls open below it.
+/// The strength of a pressed pleat's fold line, N: a pressed crease holds against the cloth that
+/// wants to fall open.
 pub const PLEAT_STRENGTH: f32 = 0.7;
 
 /// The layers of a pressed pleat are drawn this far apart, mm: the solver holds them only at
@@ -83,15 +83,10 @@ pub const PLEAT_STRENGTH: f32 = 0.7;
 /// drawn out by the number of layers under it; the drape itself is the solver's.
 pub const DRAWN_GAP: f64 = 3.0;
 
-/// How far below its pressed length a pleat's crease fades out, mm, and the strength it fades
-/// from, N: with a stronger one there the knife pleats do not come to rest.
-pub const PLEAT_FADE: f64 = 50.0;
-pub const FADE_STRENGTH: f32 = 0.4;
-
-/// Below a pleat's pressed length its fold lines want to be flat, softly, N: about the fabric's
-/// own bending. The cloth starts folded there too, and the bending hinge of a fold at 180° would
-/// throw it open.
-pub const UNPRESSED_STRENGTH: f32 = 0.004;
+/// A pressed pleat's layers end at the hem a little above or below each other: a vertex on the
+/// outline this near to a layer's edge counts as over or under it, mm. Without it the layer under
+/// came through at the hem.
+pub const EDGE_REACH: f64 = 5.0;
 
 const HALF_PI: f32 = std::f32::consts::FRAC_PI_2;
 const PI: f32 = std::f32::consts::PI;
@@ -438,6 +433,7 @@ pub fn folded_shape(
     lines: &[FoldLine],
     base: DVec2,
     gap: f64,
+    reach: f64,
 ) -> FoldedShape {
     let turns: Vec<Turn> = lines.iter().map(|l| Turn::new(l, up(base))).collect();
     // The rigid map of the part of the piece that holds `at` (not on a line), applied to `q`:
@@ -530,6 +526,42 @@ pub fn folded_shape(
         let wa = 1.0 - wb - wc;
         (wa >= -1.0e-6 && wb >= -1.0e-6 && wc >= -1.0e-6).then_some([wa, wb, wc])
     };
+    // The sides of the outline: those of one triangle only.
+    let mut sides = std::collections::BTreeMap::new();
+    for t in triangles {
+        for i in 0..3 {
+            let [a, b] = [t[i], t[(i + 1) % 3]];
+            *sides.entry((a.min(b), a.max(b))).or_insert(0) += 1;
+        }
+    }
+    let on_outline = |a: u32, b: u32| sides[&(a.min(b), a.max(b))] == 1;
+    let mut outline = vec![false; points.len()];
+    for (&(a, b), &count) in &sides {
+        if count == 1 {
+            (outline[a as usize], outline[b as usize]) = (true, true);
+        }
+    }
+    // The closest point to `p` on the outline sides of triangle `t`, and how far it is. Only
+    // those: a layer ends there, and at a fold line it goes on in the next one.
+    let past = |p: DVec2, t: usize| -> (f64, [f64; 3]) {
+        (0..3)
+            .filter(|&i| on_outline(triangles[t][i], triangles[t][(i + 1) % 3]))
+            .filter_map(|i| {
+                let j = (i + 1) % 3;
+                let [a, b] = [planes[t][i], planes[t][j]];
+                let u = (p - a).dot(b - a) / (b - a).length_squared();
+                // Beside the side, not past its end.
+                if !(-1.0e-6..=1.0 + 1.0e-6).contains(&u) {
+                    return None;
+                }
+                let mut weights = [0.0; 3];
+                (weights[i], weights[j]) = (1.0 - u, u);
+                Some((p.distance(a.lerp(b, u)), weights))
+            })
+            .fold((f64::MAX, [0.0; 3]), |best, side| {
+                if side.0 < best.0 { side } else { best }
+            })
+    };
     let mut contacts = Vec::new();
     let mut stack = vec![[0.0; 2]; points.len()];
     let mut on_line = vec![false; points.len()];
@@ -544,28 +576,38 @@ pub fn folded_shape(
         // The nearest layer over the vertex and the nearest under it: with the one alone, a
         // vertex of the other layer between its points went through.
         let at = positions[v].truncate();
+        let reach = if outline[v] { reach } else { 0.0 };
         for side in [1.0, -1.0] {
-            let mut nearest: Option<(f64, usize, [f64; 3])> = None;
-            // The levels of this side that have cloth here.
-            let mut layers: Vec<f64> = Vec::new();
+            // The levels of this side that have cloth here, each with its nearest triangle:
+            // how far past its edge the vertex is (0: over it), the triangle and the weights.
+            let mut layers: Vec<(f64, f64, usize, [f64; 3])> = Vec::new();
             for t in 0..triangles.len() {
                 let over = (levels[t] - level[v]) * side;
                 if over <= 0.0 || triangles[t].contains(&(v as u32)) {
                     continue;
                 }
-                let nearer = !nearest.is_some_and(|n| over >= n.0);
-                if !nearer && layers.contains(&levels[t]) {
+                let known = layers.iter().position(|l| l.0 == over);
+                if known.is_some_and(|k| layers[k].1 == 0.0) {
                     continue;
                 }
-                if let Some(weights) = covers(at, t) {
-                    if !layers.contains(&levels[t]) {
-                        layers.push(levels[t]);
-                    }
-                    if nearer {
-                        nearest = Some((over, t, weights));
-                    }
+                let found = match covers(at, t) {
+                    Some(weights) => (0.0, weights),
+                    None if reach > 0.0 => past(at, t),
+                    None => continue,
+                };
+                if found.0 > reach {
+                    continue;
+                }
+                match known {
+                    None => layers.push((over, found.0, t, found.1)),
+                    Some(k) if found.0 < layers[k].1 => layers[k] = (over, found.0, t, found.1),
+                    Some(_) => {}
                 }
             }
+            let nearest = layers
+                .iter()
+                .min_by(|a, b| a.0.total_cmp(&b.0))
+                .map(|&(over, _, t, weights)| (over, t, weights));
             stack[v][usize::from(side > 0.0)] = layers.len() as f64;
             let Some((_, t, [_, wb, wc])) = nearest else {
                 continue;
@@ -676,6 +718,49 @@ mod tests {
         }
     }
 
+    /// Folds that lean (the pleats of a waist line that dips) lay the hem of one layer a little
+    /// above or below the next one's. A vertex on the outline still counts the layers that end
+    /// just short of it, so that it is drawn as far out as the cloth beside it (v2 ticket 24).
+    #[test]
+    fn a_vertex_on_the_outline_counts_a_layer_that_ends_just_short_of_it() {
+        // Rows 5 mm inside each hem.
+        let (wide, rows) = (32usize, [0.0, 5.0, 20.0, 35.0, 40.0]);
+        let (high, step) = (rows.len() - 1, 5.0);
+        let points: Vec<DVec2> = rows
+            .iter()
+            .flat_map(|&y| (0..=wide).map(move |i| DVec2::new(i as f64 * step, y)))
+            .collect();
+        let at = |i: usize, j: usize| (j * (wide + 1) + i) as u32;
+        let triangles: Vec<[u32; 3]> = (0..high)
+            .flat_map(|j| {
+                (0..wide).flat_map(move |i| {
+                    [
+                        [at(i, j), at(i + 1, j + 1), at(i + 1, j)],
+                        [at(i, j), at(i, j + 1), at(i + 1, j + 1)],
+                    ]
+                })
+            })
+            .collect();
+        // Two folds of a knife pleat, both leaning 1 mm over the height of the piece.
+        let lines = [(63.0, -180.0f64), (93.0, 180.0)].map(|(x, degrees)| FoldLine {
+            a: DVec2::new(x, 0.0),
+            b: DVec2::new(x + 1.0, 40.0),
+            angle: degrees.to_radians(),
+        });
+        // Where the stack of an outline vertex differs from the vertex a row inside it, away
+        // from the corners where a layer turns at a fold (x from 40 to 125 mm).
+        let differs = |reach: f64| {
+            let shape = folded_shape(&points, &triangles, &lines, DVec2::ZERO, 2.0, reach);
+            [(0, 1), (high, high - 1)]
+                .into_iter()
+                .flat_map(|(hem, inside)| (8..=25).map(move |i| (at(i, hem), at(i, inside))))
+                .filter(|&(a, b)| shape.stack[a as usize] != shape.stack[b as usize])
+                .count()
+        };
+        assert!(differs(0.0) > 10, "the hems end at the same height");
+        assert_eq!(differs(EDGE_REACH), 0);
+    }
+
     /// Two knife pleats of three layers each: every part of the piece is flat at its level, and
     /// each vertex under or over another layer has a contact toward it.
     #[test]
@@ -707,7 +792,7 @@ mod tests {
             line(130.0, -180.0),
             line(160.0, 180.0),
         ];
-        let shape = folded_shape(&points, &triangles, &lines, DVec2::new(0.0, 0.0), 2.0);
+        let shape = folded_shape(&points, &triangles, &lines, DVec2::new(0.0, 0.0), 2.0, 0.0);
         for (v, p) in shape.positions.iter().enumerate() {
             let x = points[v].x;
             assert!(

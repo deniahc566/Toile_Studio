@@ -1175,6 +1175,32 @@ mod tests {
         }
     }
 
+    /// A version 21 file (v2 ticket 24): a pleat that is pressed. Keep this test (add a
+    /// migration step instead of changing it).
+    #[test]
+    fn a_pressed_pleat_goes_through_a_save_and_load() {
+        let pressed = VERSION_12
+            .replace(r#""version": 12"#, r#""version": 21"#)
+            .replace(r#""length": 120.0"#, r#""length": 120.0, "pressed": true"#);
+        let mut engine = Engine::new();
+        engine.load(pressed.as_bytes()).unwrap();
+        assert!(engine.pieces().next().unwrap().pleats()[0].pressed());
+        let file: serde_json::Value = serde_json::from_slice(&engine.save().unwrap()).unwrap();
+        assert_eq!(file["version"], json!(21));
+        assert_eq!(
+            file["project"]["pieces"][0]["pleats"][0]["pressed"],
+            json!(true)
+        );
+        // An older file: its pleats are not pressed, and the field is not written.
+        engine.load(VERSION_12.as_bytes()).unwrap();
+        assert!(!engine.pieces().next().unwrap().pleats()[0].pressed());
+        let file: serde_json::Value = serde_json::from_slice(&engine.save().unwrap()).unwrap();
+        assert_eq!(
+            file["project"]["pieces"][0]["pleats"][0].get("pressed"),
+            None
+        );
+    }
+
     #[test]
     fn an_older_file_opens_without_darts_and_pleats() {
         // A version 11 file: the piece without "darts" and "pleats" (its points stay).

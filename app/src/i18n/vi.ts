@@ -1752,7 +1752,6 @@ export const vi: Record<MessageKey, string> = {
   'designValue.backPleatLine': 'Eo thân sau, ly mở',
   'designValue.pleatLine': 'Dài đường ly',
   'designValue.pleatEase': 'Phần cử động qua hông',
-  'designValue.pleatPressed': 'Dài phần ủi ly',
   'designValue.pleatFirst': 'Ly đầu cách đường giữa',
   'designValue.pleatPitch': 'Khoảng cách giữa hai ly',
   'designValue.pleat1': 'Điểm đầu ly 1',

@@ -256,7 +256,6 @@ fn rests(engine: &Engine, body: Measurements, pieces_wanted: usize, label: &str,
         .setup()
         .hinges
         .iter()
-        // The pressed creases ask for the whole fold; those that fade out below them for less.
         .filter(|h| fold::is_crease(h) && h.w[0].abs() > fold::FLAT as f32)
         .map(|h| fold::fold_angle(h.v.map(|v| solver.x[v as usize])) * h.w[0].signum())
         .map(|a| {
@@ -635,8 +634,8 @@ fn a_pleated_skirt_starts_alike_on_both_sides() {
 }
 
 /// The layers of a pressed pleat are drawn apart (v2 ticket 24, [`fold::DRAWN_GAP`]): a few
-/// millimetres where the cloth is doubled, nothing at the hem, where it has fallen open, and
-/// nothing at all for a skirt without pleats.
+/// millimetres where the cloth is doubled, down to the hem, nothing at the top edge, which one
+/// seam holds, and nothing at all for a skirt without pleats.
 #[test]
 fn only_a_pressed_pleat_is_drawn_apart() {
     for detail in [None, Some("pleats-knife-skirt"), Some("pleats-box-skirt")] {
@@ -662,13 +661,20 @@ fn only_a_pressed_pleat_is_drawn_apart() {
                 continue;
             };
             assert_eq!(lifts.len(), cloth.positions.len());
-            let lowest = cloth.positions.iter().map(|p| p.y).fold(f32::MAX, f32::min);
+            let y = cloth.positions.iter().map(|p| p.y);
+            let highest = y.clone().fold(f32::MIN, f32::max);
+            let lowest = y.fold(f32::MAX, f32::min);
+            let mut at_the_hem = 0.0f32;
             for (p, lift) in cloth.positions.iter().zip(lifts) {
                 most = most.max(lift.length());
+                if p.y > highest - 0.001 {
+                    assert!(lift.length() < 1e-3, "{detail:?}: {lift} at the top");
+                }
                 if p.y < lowest + 0.05 {
-                    assert!(lift.length() < 1e-4, "{detail:?}: {lift} at the hem");
+                    at_the_hem = at_the_hem.max(lift.length());
                 }
             }
+            assert!(at_the_hem > 0.002, "{detail:?}: {at_the_hem} at the hem");
         }
         match detail {
             None => assert_eq!(most, 0.0, "a plain skirt"),
