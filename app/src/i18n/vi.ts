@@ -65,6 +65,7 @@ export const vi: Record<MessageKey, string> = {
   'error.cutLeavesPiece': 'Đường cắt phải đi bên trong chi tiết, từ cạnh này sang cạnh khác.',
   'error.cutCrossesItself': 'Đường cắt đang tự giao nhau. Vẽ lại đường cắt.',
   'error.cutDartOrPleat': 'Đường cắt đi qua pen hoặc ly. Dời đường cắt để mỗi pen và ly nằm trọn một bên.',
+  'error.cutSewnDart': 'Đường cắt cần thêm một điểm vào giữa pen hoặc ly của chi tiết may cùng. Dời đường cắt.',
   'error.cutFoldLine': 'Đường này là đường gấp vải. Đặt góc gấp bằng 0 rồi cắt.',
   'error.cutFold': 'Chi tiết này xếp đôi vải. Đường cắt phải kết thúc trên đường xếp đôi. Hoặc mở xếp đôi trước.',
   'error.joinSamePiece': 'Hai cạnh này thuộc cùng một chi tiết. Chọn đường may nối hai chi tiết.',

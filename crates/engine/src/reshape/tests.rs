@@ -7,6 +7,8 @@ use crate::edit::SegmentKind;
 use crate::geometry::Point;
 use crate::id::{PieceId, PointId};
 use crate::piece::Piece;
+use crate::seam::EdgeSpan;
+use crate::trim::{ButtonRow, TrimSpec};
 use crate::{Command, CommandError, Engine, MirrorAxis, Placement};
 
 fn p(x: f64, y: f64) -> Point {
@@ -1014,4 +1016,406 @@ fn a_folded_cut_says_when_the_halves_differ_or_leave_a_corner() {
     // The image of the cut: what the other half of the cloth gets.
     let image = piece.mirror().unwrap().point(square.points[0]);
     assert!(image.distance(p(-100.0, 50.0)) < 1e-6);
+}
+
+// The review's cases (v2 ticket 28).
+
+/// The project saves, and the file opens with the same pieces, seams and trims.
+fn assert_reopens(engine: &Engine) {
+    let file = engine.save().expect("a project");
+    let mut again = Engine::new();
+    again
+        .load(&file)
+        .unwrap_or_else(|e| panic!("the file does not open: {e:?}"));
+    let project = |e: &Engine| {
+        let project = e.project.as_ref().unwrap();
+        serde_json::to_value((&project.pieces, &project.seams, &project.trims)).unwrap()
+    };
+    same_values(&project(engine), &project(&again));
+}
+
+/// Equal but for the last digits of a number that went through a file.
+fn same_values(a: &serde_json::Value, b: &serde_json::Value) {
+    use serde_json::Value;
+    match (a, b) {
+        (Value::Number(x), Value::Number(y)) => {
+            let (x, y) = (x.as_f64().unwrap(), y.as_f64().unwrap());
+            assert!((x - y).abs() < 1e-9, "{x} is now {y}");
+        }
+        (Value::Array(x), Value::Array(y)) => {
+            assert_eq!(x.len(), y.len(), "{a}\n{b}");
+            x.iter().zip(y).for_each(|(x, y)| same_values(x, y));
+        }
+        (Value::Object(x), Value::Object(y)) => {
+            assert!(x.keys().eq(y.keys()), "{a}\n{b}");
+            x.iter().for_each(|(k, v)| same_values(v, &y[k]));
+        }
+        _ => assert_eq!(a, b),
+    }
+}
+
+fn corner(engine: &Engine, piece: PieceId, at: Point) -> PointId {
+    let piece = engine.piece(piece).unwrap();
+    piece
+        .outline()
+        .iter()
+        .map(|s| s.start)
+        .find(|&id| piece.point(id).unwrap().distance(at) < 1e-6)
+        .unwrap_or_else(|| panic!("no point at {at:?}"))
+}
+
+fn rectangle(engine: &mut Engine, x: f64, y: f64, width: f64, height: f64) -> PieceId {
+    add(
+        engine,
+        &[
+            p(x, y),
+            p(x + width, y),
+            p(x + width, y + height),
+            p(x, y + height),
+        ],
+    )
+}
+
+fn sew(engine: &mut Engine, a: (PieceId, Point, Point), b: (PieceId, Point, Point)) {
+    let span = |engine: &Engine, (piece, from, to): (PieceId, Point, Point)| {
+        EdgeSpan::new(
+            piece,
+            corner(engine, piece, from),
+            corner(engine, piece, to),
+        )
+    };
+    let (a, b) = (span(engine, a), span(engine, b));
+    engine.apply(Command::AddSeam { a, b }).unwrap();
+}
+
+#[test]
+fn a_cut_never_puts_a_point_into_a_pleat_of_the_sewn_piece() {
+    let mut engine = new_engine();
+    let band = rectangle(&mut engine, 0.0, 0.0, 320.0, 40.0);
+    let skirt = rectangle(&mut engine, 0.0, 100.0, 400.0, 300.0);
+    engine
+        .apply(Command::AddPleat {
+            segment: corner(&engine, skirt, p(0.0, 100.0)),
+            position: 200.0,
+            kind: crate::PleatKind::Knife,
+            depth: 40.0,
+            length: 80.0,
+            reverse: false,
+        })
+        .unwrap();
+    sew(
+        &mut engine,
+        (band, p(320.0, 40.0), p(0.0, 40.0)),
+        (skirt, p(0.0, 100.0), p(400.0, 100.0)),
+    );
+    let pleat = engine.piece(skirt).unwrap().pleats()[0].points().to_vec();
+    let at = |i: usize| engine.piece(skirt).unwrap().point(pleat[i]).unwrap();
+    // The middle of the part of the pleat that is sewn (the others are folded away).
+    let taken = engine.piece(skirt).unwrap().taken_in();
+    let shown = (0..pleat.len() - 1)
+        .find(|&i| !taken.contains(pleat[i]))
+        .unwrap();
+    let x = at(shown).lerp(at(shown + 1), 0.5).x;
+    let folded: f64 = (0..pleat.len() - 1)
+        .filter(|&i| taken.contains(pleat[i]) && at(i).x < x)
+        .map(|i| at(i).distance(at(i + 1)))
+        .sum();
+    let on_band = x - folded;
+    let result = engine.apply(Command::CutPiece {
+        piece: band,
+        points: vec![p(on_band, 0.0), p(on_band, 40.0)],
+    });
+    assert_eq!(result.unwrap_err(), CommandError::CutSewnDart);
+    assert_reopens(&engine);
+    // Beside the pleat the cut is made.
+    cut(&mut engine, "Piece 1", vec![p(60.0, 0.0), p(60.0, 40.0)]);
+    assert_eq!(engine.piece(skirt).unwrap().pleats().len(), 1);
+    assert_reopens(&engine);
+}
+
+#[test]
+fn a_join_renames_the_points_of_the_darts_of_the_piece_that_moves() {
+    let mut engine = new_engine();
+    let large = rectangle(&mut engine, -300.0, 60.0, 400.0, 40.0);
+    let small = rectangle(&mut engine, 100.0, 0.0, 100.0, 100.0);
+    // A dart on the left side of the small piece, from y = 60 to y = 40.
+    let left = corner(&engine, small, p(100.0, 100.0));
+    engine
+        .apply(Command::AddDart {
+            segment: left,
+            position: 50.0,
+            width: 20.0,
+            length: 40.0,
+            angle: 0.0,
+        })
+        .unwrap();
+    sew(
+        &mut engine,
+        (large, p(100.0, 60.0), p(100.0, 100.0)),
+        (small, p(100.0, 100.0), p(100.0, 60.0)),
+    );
+    let seam = last_seam(&engine);
+    engine.apply(Command::JoinSeam { seam }).unwrap();
+    assert_eq!(engine.pieces().count(), 1);
+    assert_eq!(engine.pieces().next().unwrap().darts().len(), 1);
+    assert_reopens(&engine);
+}
+
+/// Where the buttons of the project are, and the far end of each zip.
+fn trim_places(engine: &Engine) -> Vec<(i64, i64)> {
+    let project = engine.project.as_ref().unwrap();
+    let mut out = Vec::new();
+    for trim in &project.trims {
+        for place in &trim.places {
+            let place = *place;
+            let piece = engine.piece(place.piece).unwrap();
+            let line = crate::trim::edge_line(piece, &place).unwrap();
+            let at = match trim.spec {
+                TrimSpec::Buttons {
+                    row, first, last, ..
+                } => line.buttons(row, first, last),
+                TrimSpec::Zip { length, .. } => vec![0.0, length],
+                TrimSpec::Topstitch { .. } => Vec::new(),
+            };
+            out.extend(at.into_iter().map(|d| {
+                let at = line.sample(d).0;
+                ((at.x * 10.0).round() as i64, (at.y * 10.0).round() as i64)
+            }));
+        }
+    }
+    out.sort_unstable();
+    out
+}
+
+fn buttons(count: u32, first: f64, last: f64) -> TrimSpec {
+    TrimSpec::Buttons {
+        size: 12.0,
+        row: ButtonRow::Count(count),
+        first,
+        last,
+        offset: 10.0,
+    }
+}
+
+#[test]
+fn buttons_on_a_mirrored_edge_stay_where_they_are_after_a_cut() {
+    let (mut engine, id) = folded_rectangle();
+    let side = EdgeSpan {
+        mirrored: true,
+        ..EdgeSpan::new(
+            id,
+            corner(&engine, id, p(100.0, 0.0)),
+            corner(&engine, id, p(100.0, 300.0)),
+        )
+    };
+    engine
+        .apply(Command::AddTrim {
+            places: vec![side],
+            spec: buttons(4, 20.0, 80.0),
+            color: None,
+        })
+        .unwrap();
+    let before = trim_places(&engine);
+    cut(&mut engine, "Piece 1", vec![p(0.0, 110.0), p(100.0, 110.0)]);
+    // The upper part is the new one; it is drawn above.
+    let top = piece(&engine, "Piece 2").path().bounds().min.y;
+    assert!(top < -1.0, "the upper part moved: {top}");
+    let shift = (top * 10.0).round() as i64;
+    let mut shifted: Vec<(i64, i64)> = before
+        .iter()
+        .map(|&(x, y)| (x, if y < 1100 { y + shift } else { y }))
+        .collect();
+    shifted.sort_unstable();
+    let after = trim_places(&engine);
+    assert_eq!(after.len(), shifted.len(), "{after:?}\n{shifted:?}");
+    for (a, b) in after.iter().zip(&shifted) {
+        assert!((a.1 - b.1).abs() <= 2, "{after:?}\n{shifted:?}");
+    }
+    assert_reopens(&engine);
+}
+
+#[test]
+fn buttons_on_a_curved_edge_stay_where_they_are_after_a_cut_through_its_bottom() {
+    let mut engine = new_engine();
+    let id = rectangle(&mut engine, 0.0, 0.0, 200.0, 50.0);
+    let bottom = corner(&engine, id, p(200.0, 50.0));
+    engine
+        .apply(Command::ConvertSegment {
+            segment: bottom,
+            kind: SegmentKind::Cubic,
+        })
+        .unwrap();
+    for (handle, position) in [
+        (crate::edit::HandleEnd::Start, p(200.0, 200.0)),
+        (crate::edit::HandleEnd::End, p(0.0, 200.0)),
+    ] {
+        engine
+            .apply(Command::MoveHandle {
+                segment: bottom,
+                handle,
+                position,
+            })
+            .unwrap();
+    }
+    // The U from the right top corner round to the left one.
+    let edge = EdgeSpan::new(
+        id,
+        corner(&engine, id, p(200.0, 0.0)),
+        corner(&engine, id, p(0.0, 0.0)),
+    );
+    engine
+        .apply(Command::AddTrim {
+            places: vec![edge],
+            spec: buttons(9, 10.0, 70.0),
+            color: None,
+        })
+        .unwrap();
+    let before = trim_places(&engine);
+    cut(&mut engine, "Piece 1", vec![p(129.6, 0.0), p(129.6, 158.0)]);
+    let new = piece(&engine, "Piece 2");
+    let left = new.path().bounds().min.x;
+    assert!(left > 129.6, "the right part moved: {left}");
+    let shift = ((left - 129.6) * 10.0).round() as i64;
+    let mut shifted: Vec<(i64, i64)> = before
+        .iter()
+        .map(|&(x, y)| (if x > 1296 { x + shift } else { x }, y))
+        .collect();
+    shifted.sort_unstable();
+    let after = trim_places(&engine);
+    assert_eq!(after.len(), shifted.len(), "{after:?}\n{shifted:?}");
+    for (a, b) in after.iter().zip(&shifted) {
+        assert!(
+            (a.0 - b.0).abs() <= 2 && (a.1 - b.1).abs() <= 2,
+            "{after:?}\n{shifted:?}"
+        );
+    }
+}
+
+#[test]
+fn a_zip_on_the_lower_part_of_an_edge_stays_there_after_a_join() {
+    let mut engine = new_engine();
+    let id = rectangle(&mut engine, 0.0, 0.0, 100.0, 300.0);
+    cut(&mut engine, "Piece 1", vec![p(0.0, 120.0), p(100.0, 120.0)]);
+    let lower = engine.pieces().map(Piece::id).find(|&i| i != id).unwrap();
+    let new_part = engine.piece(lower).unwrap();
+    // The part that is lower on the pattern.
+    let (low, high) = if new_part.path().bounds().min.y > 100.0 {
+        (lower, id)
+    } else {
+        (id, lower)
+    };
+    let bounds = engine.piece(low).unwrap().path().bounds();
+    let edge = EdgeSpan::new(
+        low,
+        corner(&engine, low, p(bounds.max.x, bounds.min.y)),
+        corner(&engine, low, p(bounds.max.x, bounds.max.y)),
+    );
+    engine
+        .apply(Command::AddTrim {
+            places: vec![edge],
+            spec: TrimSpec::Zip {
+                length: 150.0,
+                invisible: false,
+            },
+            color: None,
+        })
+        .unwrap();
+    let length = |engine: &Engine| {
+        let project = engine.project.as_ref().unwrap();
+        let place = project.trims[0].places[0];
+        let line = crate::trim::edge_line(engine.piece(place.piece).unwrap(), &place).unwrap();
+        let TrimSpec::Zip { length, .. } = project.trims[0].spec else {
+            panic!("a zip");
+        };
+        // How far from the bottom of the edge its two ends are.
+        let end = |d: f64| {
+            let y = line.sample(d).0.y;
+            engine.piece(place.piece).unwrap().path().bounds().max.y - y
+        };
+        (end(0.0).round(), end(length).round())
+    };
+    let before = length(&engine);
+    let seam = last_seam(&engine);
+    engine.apply(Command::JoinSeam { seam }).unwrap();
+    assert_eq!(engine.pieces().count(), 1);
+    assert_eq!(length(&engine), before);
+    let _ = high;
+    assert_reopens(&engine);
+}
+
+/// Every seam of the project sews something on both sides.
+fn assert_seams_sew(engine: &Engine) {
+    let snapshot = engine.snapshot();
+    for seam in &snapshot.project.unwrap().seams {
+        assert!(
+            seam.a.length > 0.05 && seam.b.length > 0.05,
+            "an empty side: {seam:?}"
+        );
+    }
+}
+
+#[test]
+fn a_cut_right_beside_the_end_of_a_seam_leaves_no_empty_seam() {
+    let mut engine = new_engine();
+    let long = rectangle(&mut engine, 0.0, 0.0, 100.0, 200.0);
+    let short = rectangle(&mut engine, 300.0, 0.0, 100.0, 100.0);
+    sew(
+        &mut engine,
+        (long, p(100.0, 0.0), p(100.0, 200.0)),
+        (short, p(300.0, 100.0), p(300.0, 0.0)),
+    );
+    // 0.7 mm below the top corner: 0.35 mm on the shorter side.
+    cut(&mut engine, "Piece 1", vec![p(0.0, 60.0), p(100.0, 0.7)]);
+    assert_seams_sew(&engine);
+    // The whole shorter side is still sewn.
+    let project = engine.project.as_ref().unwrap();
+    let on_short: f64 = engine
+        .snapshot()
+        .project
+        .unwrap()
+        .seams
+        .iter()
+        .flat_map(|s| [s.a.clone(), s.b.clone()])
+        .filter(|side| side.piece == short)
+        .map(|side| side.length)
+        .sum();
+    assert!(
+        (on_short - 100.0).abs() < 0.5,
+        "{on_short}: {:?}",
+        project.seams
+    );
+    assert_reopens(&engine);
+}
+
+#[test]
+fn a_cut_at_the_end_of_the_dart_that_a_seam_begins_with_is_refused() {
+    let mut engine = new_engine();
+    let a = rectangle(&mut engine, 0.0, 0.0, 200.0, 300.0);
+    let b = rectangle(&mut engine, 300.0, 0.0, 200.0, 300.0);
+    let top = corner(&engine, a, p(0.0, 0.0));
+    engine
+        .apply(Command::AddDart {
+            segment: top,
+            position: 30.0,
+            width: 20.0,
+            length: 60.0,
+            angle: 0.0,
+        })
+        .unwrap();
+    let dart = engine.piece(a).unwrap().darts()[0].points();
+    let at = |id| engine.piece(a).unwrap().point(id).unwrap();
+    let (start, end) = (at(dart[0]), at(dart[2]));
+    sew(
+        &mut engine,
+        (a, start, p(200.0, 0.0)),
+        (b, p(500.0, 300.0), p(500.0, 0.0)),
+    );
+    // The review suspected a seam that stays over both parts: the cut is refused before, since
+    // its end is the dart's own point.
+    let refused = engine.apply(Command::CutPiece {
+        piece: a,
+        points: vec![end, p(end.x, 300.0)],
+    });
+    assert_eq!(refused.unwrap_err(), CommandError::CutDartOrPleat);
+    assert_reopens(&engine);
 }

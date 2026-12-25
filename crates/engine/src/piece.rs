@@ -132,6 +132,19 @@ pub enum Curve {
     Cubic { ctrl1: Point, ctrl2: Point },
 }
 
+impl Curve {
+    /// The curve from its other end: the handles change places (each stays with its point).
+    pub(crate) fn reversed(self) -> Curve {
+        match self {
+            Curve::Line => Curve::Line,
+            Curve::Cubic { ctrl1, ctrl2 } => Curve::Cubic {
+                ctrl1: ctrl2,
+                ctrl2: ctrl1,
+            },
+        }
+    }
+}
+
 impl Piece {
     /// A piece with a straight outline through `points`, in this order. The outline is closed:
     /// do not repeat the first point at the end. If the points go counterclockwise on the

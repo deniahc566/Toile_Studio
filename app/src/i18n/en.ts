@@ -64,6 +64,7 @@ export const en = {
   'error.cutLeavesPiece': 'The cut line must go through the inside of the piece from one edge to another.',
   'error.cutCrossesItself': 'The cut line must not cross itself.',
   'error.cutDartOrPleat': 'The cut line goes through a dart or a pleat. Move the line so that each one stays on one side.',
+  'error.cutSewnDart': 'The cut needs a new point in a dart or a pleat of a piece that is sewn here. Move the cut line.',
   'error.cutFoldLine': 'This line is a fold line of the cloth. Set its fold angle to 0, then cut.',
   'error.cutFold': 'The piece is cut on the fold. The cut must end on the fold line. Or unfold the piece first.',
   'error.joinSamePiece': 'These two edges are on one piece. Join works on two pieces.',

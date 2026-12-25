@@ -116,6 +116,8 @@ pub enum CommandError {
     CutCrossesItself,
     /// A cut line through a dart or a pleat.
     CutDartOrPleat,
+    /// A cut that needs a point in a dart or a pleat of a piece sewn to this one.
+    CutSewnDart,
     /// A cut along a line that folds the cloth.
     CutFoldLine,
     /// A cut of a piece on a fold that does not leave both parts on the fold.
@@ -223,6 +225,7 @@ pub const KEYS: &[&str] = &[
     "error.cutLeavesPiece",
     "error.cutCrossesItself",
     "error.cutDartOrPleat",
+    "error.cutSewnDart",
     "error.cutFoldLine",
     "error.cutFold",
     "error.joinSamePiece",
@@ -360,6 +363,7 @@ impl CommandError {
             Self::CutLeavesPiece => Message::new("error.cutLeavesPiece"),
             Self::CutCrossesItself => Message::new("error.cutCrossesItself"),
             Self::CutDartOrPleat => Message::new("error.cutDartOrPleat"),
+            Self::CutSewnDart => Message::new("error.cutSewnDart"),
             Self::CutFoldLine => Message::new("error.cutFoldLine"),
             Self::CutFold => Message::new("error.cutFold"),
             Self::JoinSamePiece => Message::new("error.joinSamePiece"),

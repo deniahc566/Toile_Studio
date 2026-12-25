@@ -109,11 +109,11 @@ impl Piece {
         let ends: std::collections::BTreeMap<_, _> = (0..n)
             .map(|i| (old[i].start, old[(i + 1) % n].start))
             .collect();
-        let reversed = |curve: Curve| match curve {
+        let reversed = |curve: Curve| match curve.reversed() {
             Curve::Line => Curve::Line,
             Curve::Cubic { ctrl1, ctrl2 } => Curve::Cubic {
-                ctrl1: vector(ctrl2),
-                ctrl2: vector(ctrl1),
+                ctrl1: vector(ctrl1),
+                ctrl2: vector(ctrl2),
             },
         };
         self.outline = (0..n)

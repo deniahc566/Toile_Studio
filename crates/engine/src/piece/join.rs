@@ -4,13 +4,14 @@
 use std::collections::BTreeSet;
 
 use super::cut::{path_samples, polygon_crosses_itself};
+use super::darts::Dart;
 use super::lines::make_segment;
 use super::motion::Motion;
 use super::{Curve, OutlineSegment, Piece};
 use crate::error::CommandError;
-use crate::geometry::{Path, Point, Segment, distance_to_segment};
+use crate::geometry::{Point, Segment, distance_to_segment};
 use crate::id::PointId;
-use crate::seam::EdgeSpan;
+use crate::seam::{EdgeSpan, SpanGeometry};
 
 /// Two edges join when, after the best turn and shift, no place of one is farther than this from
 /// the same place of the other, mm. A pencil line and a pair of scissors are about this exact; a
@@ -29,20 +30,6 @@ pub(crate) struct Joined {
     pub(crate) junctions: [(PointId, PointId); 2],
     /// The outline segments of the two edges that are gone (by start point).
     pub(crate) removed: BTreeSet<PointId>,
-}
-
-/// The point at the arc length `s` of an open path.
-fn at_length(path: &Path, s: f64) -> Point {
-    let mut rest = s;
-    let n = path.segments.len();
-    for (i, (from, segment)) in path.segments_from().take(n).enumerate() {
-        let length = segment.length(from);
-        if rest <= length || i + 1 == n {
-            return segment.point_at(from, segment.t_at_length(from, rest.min(length)));
-        }
-        rest -= length;
-    }
-    path.start
 }
 
 /// The turn and shift that bring `b` onto `a` best (the least squares of the distances of the
@@ -106,20 +93,17 @@ impl Piece {
         }
         // The places of the two edges that are sewn to each other: the same fraction of the
         // length, the second edge from its end.
-        let (path_a, path_b) = (a.path(), b.path());
         let count = ((a.length.max(b.length) / 2.0).ceil() as usize).clamp(8, 1000);
-        let places = |path: &Path, length: f64, back: bool| -> Vec<Point> {
+        let places = |edge: &SpanGeometry, back: bool| -> Vec<Point> {
             (0..=count)
                 .map(|i| {
                     let f = i as f64 / count as f64;
-                    at_length(path, length * if back { 1.0 - f } else { f })
+                    edge.at_length(edge.length * if back { 1.0 - f } else { f })
+                        .0
                 })
                 .collect()
         };
-        let (on_a, on_b) = (
-            places(&path_a, a.length, false),
-            places(&path_b, b.length, true),
-        );
+        let (on_a, on_b) = (places(&a, false), places(&b, true));
         let (motion, gap) = fit(&on_a, &on_b);
         let differ = gap.max((a.length - b.length).abs());
         if differ > JOIN_TOLERANCE {
@@ -206,8 +190,18 @@ impl Piece {
                 joined.notches.push(notch);
             }
         }
-        joined.darts.extend(moved.darts.iter().copied());
-        joined.pleats.extend(moved.pleats.iter().cloned());
+        // A dart or a pleat that starts or ends at the seam has a point that is now the other's.
+        let renamed = |p: PointId| junctions.iter().find(|j| j.0 == p).map_or(p, |j| j.1);
+        joined.darts.extend(
+            moved
+                .darts
+                .iter()
+                .map(|d| Dart::new(d.id(), d.points().map(renamed))),
+        );
+        joined.pleats.extend(moved.pleats.iter().map(|p| {
+            let points = p.points().iter().map(|&p| renamed(p)).collect();
+            p.image(p.id(), points, p.reverse())
+        }));
         joined
             .internal_lines
             .extend(moved.internal_lines.iter().cloned());
@@ -254,6 +248,9 @@ impl Piece {
             }
         }
         joined.check()?;
+        joined
+            .check_loaded_runs()
+            .map_err(|_| CommandError::JoinDart)?;
         Ok(Joined {
             piece: joined,
             motion,
@@ -278,14 +275,7 @@ impl Piece {
     /// the second part of the fold segment, when the two halves of a fold join at `v`. False if
     /// the point stays.
     pub(crate) fn unsplit(&mut self, v: PointId, other_fold: Option<PointId>) -> bool {
-        if self.outline.len() <= 3
-            || self
-                .darts
-                .iter()
-                .map(|d| d.points().to_vec())
-                .chain(self.pleats.iter().map(|p| p.points().to_vec()))
-                .any(|run| run.contains(&v))
-        {
+        if self.outline.len() <= 3 || self.runs().any(|(_, run)| run.contains(&v)) {
             return false;
         }
         let Some((u, curve)) = self.one_segment(v) else {
@@ -353,11 +343,7 @@ impl Piece {
                     let back = |p: &mut Vec<PointId>, c: &mut Vec<Curve>| {
                         p.reverse();
                         c.reverse();
-                        for curve in c {
-                            if let Curve::Cubic { ctrl1, ctrl2 } = curve {
-                                std::mem::swap(ctrl1, ctrl2);
-                            }
-                        }
+                        c.iter_mut().for_each(|curve| *curve = curve.reversed());
                     };
                     if turn_i {
                         back(&mut a, &mut ca);

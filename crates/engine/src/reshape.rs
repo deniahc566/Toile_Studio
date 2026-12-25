@@ -26,7 +26,7 @@ use toile_avatar::arrange;
 use crate::command::Command;
 use crate::error::CommandError;
 use crate::geometry::{Path, Point};
-use crate::id::{IdSource, InternalLineId, PieceId, PointId, SeamId};
+use crate::id::{IdSource, InternalLineId, PieceId, PointId, SeamId, TrimId};
 use crate::piece::{Motion, Piece, SegmentAt, VERTEX_SNAP};
 use crate::placement::{MAX_SHIFT_MM, Placement, normalize_rotation};
 use crate::project::Project;
@@ -44,12 +44,43 @@ pub enum MirrorAxis {
     Vertical,
 }
 
-/// The two pieces and the seam of a cut.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct Cut {
+/// The seams and trims that a split or a join could not keep.
+#[derive(Debug, Default)]
+#[allow(dead_code)] // The commands of v2 ticket 28 read a part; tickets 29 and 30 read the rest.
+pub(crate) struct Lost {
+    pub(crate) seams: Vec<SeamId>,
+    pub(crate) trims: Vec<TrimId>,
+}
+
+/// What [`Project::split_piece`] made: where each thing of the piece is now.
+#[allow(dead_code)] // See `Lost`.
+pub(crate) struct PieceSplit {
+    /// The larger part has the ID of the piece; the other is new (and has its name).
     pub(crate) kept: PieceId,
     pub(crate) new: PieceId,
-    pub(crate) seam: SeamId,
+    /// The old points at the ends of the line: their points in the new part.
+    pub(crate) renamed: BTreeMap<PointId, PointId>,
+    /// The old outline segments (by start point) that are in the new part.
+    pub(crate) moved: BTreeSet<PointId>,
+    /// The two new edges, along the line.
+    pub(crate) kept_edge: EdgeSpan,
+    pub(crate) new_edge: EdgeSpan,
+    /// The segment of each new edge at the middle of the line, and the fraction of its length.
+    pub(crate) kept_middle: (PointId, f64),
+    pub(crate) new_middle: (PointId, f64),
+    pub(crate) lost: Lost,
+}
+
+/// What [`Project::join_pieces`] made.
+#[allow(dead_code)] // See `Lost`.
+pub(crate) struct PieceJoin {
+    /// The piece that stays: that of side A.
+    pub(crate) piece: PieceId,
+    /// How the other piece moved to it.
+    pub(crate) motion: Motion,
+    /// The points of the other piece at the ends of the joined edges, and what they are now.
+    pub(crate) junctions: [(PointId, PointId); 2],
+    pub(crate) lost: Lost,
 }
 
 /// The pattern space between the two pieces after a cut, over their seam allowances, mm.
@@ -92,7 +123,7 @@ impl Project {
                 Ok(Some("undo.cutPiece"))
             }
             Command::JoinSeam { seam } => {
-                self.join_seam(seam)?;
+                self.lost_seams = self.join_seam(seam)?.lost.seams.len();
                 Ok(Some("undo.joinPieces"))
             }
             Command::DuplicatePieces { pieces } => self.duplicate_pieces(&pieces, ids),
@@ -116,15 +147,19 @@ impl Project {
         Ok((piece.id(), piece.line_path(found)))
     }
 
-    /// Cuts a piece in two along `path`, which goes from edge to edge.
-    pub(crate) fn cut_piece(
+    /// Splits a piece in two along `path`, which goes from edge to edge, and gives its seams,
+    /// marks, trims, logos and looks to the parts. No new seam, no notches, and both parts stay
+    /// where they were: [`Project::cut_piece`] adds those.
+    pub(crate) fn split_piece(
         &mut self,
         id: PieceId,
         path: &Path,
         ids: &mut IdSource,
-    ) -> Result<Cut, CommandError> {
+    ) -> Result<PieceSplit, CommandError> {
         let index = self.index_of(id)?;
+        let before = self.pieces.clone();
         let old = Arc::clone(&self.pieces[index]);
+        let trims_before: Vec<TrimId> = self.trims.iter().map(|t| t.id).collect();
         let mut pointed = (*old).clone();
         let prepared = pointed.prepare_cut(path, ids)?;
         self.pieces[index] = Arc::new(pointed);
@@ -134,18 +169,13 @@ impl Project {
         let new_id = ids.piece();
         let split = self.pieces[index].split(&prepared, new_id, ids)?;
         let (mut kept, mut new) = (split.kept, split.new);
-        // The name: the next free one.
-        new.set_name(self.next_copy_name(old.name()));
 
-        // Where each part is on the avatar, before the new one moves aside.
+        // Where each part is on the avatar.
         let center = old.center();
         for part in [&mut kept, &mut new] {
             let now = part.center();
             keep_place(part, center, now);
         }
-
-        let aside = aside(&kept, &new, path);
-        new.move_by(Motion::shift(aside));
 
         // The seams and trims of the piece that are on the new part now.
         let moved = |span: &mut EdgeSpan| {
@@ -176,40 +206,9 @@ impl Project {
             .map(|(i, l)| (i, l.center(&old)))
             .collect();
         for (i, at) in centers {
-            let to_new = new
-                .full_path()
-                .contains(Point::new(at.x + aside.x, at.y + aside.y), 0.01)
-                && !kept.full_path().contains(at, 0.01);
-            let (piece, at) = if to_new {
-                (&new, Point::new(at.x + aside.x, at.y + aside.y))
-            } else {
-                (&kept, at)
-            };
-            self.put_logo(i, piece, at);
+            let to_new = new.full_path().contains(at, 0.01) && !kept.full_path().contains(at, 0.01);
+            self.put_logo(i, if to_new { &new } else { &kept }, at);
         }
-
-        // The new seam and its notches.
-        let a = EdgeSpan::new(id, split.kept_edge.0, split.kept_edge.1);
-        let b = EdgeSpan::new(new_id, split.new_edge.0, split.new_edge.1);
-        let length: f64 = path
-            .segments_from()
-            .take(path.segments.len())
-            .map(|(from, s)| s.length(from))
-            .sum();
-        if length > NOTCHED_CUT {
-            kept.add_notch(ids.notch(), split.kept_middle.0, split.kept_middle.1)?;
-            new.add_notch(ids.notch(), split.new_middle.0, split.new_middle.1)?;
-        }
-        let seam = Seam {
-            id: ids.seam(),
-            number: self.next_seam_number(),
-            a,
-            b,
-            reversed: false,
-            ease: None,
-        };
-        let seam_id = seam.id;
-        self.seams.push(seam);
 
         self.pieces[index] = Arc::new(kept);
         self.pieces.insert(index + 1, Arc::new(new));
@@ -220,19 +219,86 @@ impl Project {
                     piece: new_id,
                     key: None,
                 });
-                design.seams.push(seam_id);
-                design.detached |= design.recipe.is_some();
             }
         }
-        Ok(Cut {
+        // A file with a broken dart or pleat does not open again.
+        self.check_changed_runs(&before)
+            .map_err(|_| CommandError::CutSewnDart)?;
+        let trims = trims_before
+            .into_iter()
+            .filter(|t| self.trims.iter().all(|now| now.id != *t))
+            .collect();
+        Ok(PieceSplit {
             kept: id,
             new: new_id,
-            seam: seam_id,
+            renamed: split.renamed,
+            moved: split.moved,
+            kept_edge: EdgeSpan::new(id, split.kept_edge.0, split.kept_edge.1),
+            new_edge: EdgeSpan::new(new_id, split.new_edge.0, split.new_edge.1),
+            kept_middle: split.kept_middle,
+            new_middle: split.new_middle,
+            // A split keeps every seam.
+            lost: Lost {
+                seams: Vec::new(),
+                trims,
+            },
         })
     }
 
+    /// The darts and pleats of every piece that is not as it was `before` are whole.
+    fn check_changed_runs(&self, before: &[Arc<Piece>]) -> Result<(), String> {
+        self.pieces
+            .iter()
+            .filter(|p| !before.iter().any(|old| Arc::ptr_eq(old, p)))
+            .try_for_each(|p| p.check_loaded_runs())
+    }
+
+    /// The Cut command: [`Project::split_piece`], then the new part is named and drawn aside, and
+    /// a seam sews the two edges, with notches.
+    pub(crate) fn cut_piece(
+        &mut self,
+        id: PieceId,
+        path: &Path,
+        ids: &mut IdSource,
+    ) -> Result<PieceSplit, CommandError> {
+        let split = self.split_piece(id, path, ids)?;
+        let (index, new) = (self.index_of(split.kept)?, self.index_of(split.new)?);
+        let name = self.next_copy_name(self.pieces[index].name());
+        let aside = aside(&self.pieces[index], &self.pieces[new], path);
+        let part = Arc::make_mut(&mut self.pieces[new]);
+        part.set_name(name);
+        part.move_by(Motion::shift(aside));
+
+        let length: f64 = path
+            .segments_from()
+            .take(path.segments.len())
+            .map(|(from, s)| s.length(from))
+            .sum();
+        if length > NOTCHED_CUT {
+            for (at, middle) in [(index, split.kept_middle), (new, split.new_middle)] {
+                Arc::make_mut(&mut self.pieces[at]).add_notch(ids.notch(), middle.0, middle.1)?;
+            }
+        }
+        let seam = Seam {
+            id: ids.seam(),
+            number: self.next_seam_number(),
+            a: split.kept_edge,
+            b: split.new_edge,
+            reversed: false,
+            ease: None,
+        };
+        for design in &mut self.designs {
+            if design.pieces.iter().any(|p| p.piece == id) {
+                design.seams.push(seam.id);
+            }
+        }
+        self.seams.push(seam);
+        Ok(split)
+    }
+
     /// Splits each seam that has a side over an end of the cut line, both sides at the same
-    /// fraction of their sewn lengths.
+    /// fraction of their sewn lengths. A part with nothing on one side (the line is right beside
+    /// an end of the seam) goes with the command, as every seam with an empty side does.
     fn split_seams(
         &mut self,
         piece: PieceId,
@@ -241,6 +307,9 @@ impl Project {
     ) -> Result<(), CommandError> {
         for s in 0..self.seams.len() {
             let seam = self.seams[s].clone();
+            if seam.a.piece != piece && seam.b.piece != piece {
+                continue;
+            }
             let (la, lb) = (self.sewn_length(&seam.a), self.sewn_length(&seam.b));
             // The fractions of the seam (from the start of side A) where an end is inside a side.
             let mut at: Vec<f64> = Vec::new();
@@ -376,6 +445,10 @@ impl Project {
             if rest >= length - VERTEX_SNAP {
                 return Ok(end);
             }
+            // A point between the points of a dart or a pleat would break it.
+            if piece.run_segments().contains(&start) {
+                return Err(CommandError::CutSewnDart);
+            }
             let (from, segment) = piece.segment(start).ok_or(CommandError::SpanNotValid)?;
             let t = segment.t_at_length(from, rest);
             let id = ids.point();
@@ -502,8 +575,8 @@ impl Project {
             .expect("a free name")
     }
 
-    /// Joins the two pieces of a seam into one. Returns the piece.
-    pub(crate) fn join_seam(&mut self, id: SeamId) -> Result<PieceId, CommandError> {
+    /// The Join command: the two pieces of a seam become one ([`Project::join_pieces`]).
+    pub(crate) fn join_seam(&mut self, id: SeamId) -> Result<PieceJoin, CommandError> {
         let mut seam = self
             .seams
             .iter()
@@ -529,7 +602,19 @@ impl Project {
         if area(seam.b.piece) > area(seam.a.piece) {
             std::mem::swap(&mut seam.a, &mut seam.b);
         }
-        let (a, b) = (seam.a, seam.b);
+        self.seams.retain(|s| s.id != id);
+        self.join_pieces(seam.a, seam.b)
+    }
+
+    /// Makes one piece of two along the edges `a` and `b`, which run against each other: the
+    /// piece of `b` moves to that of `a`. The seams, marks, trims, logos and looks go with it;
+    /// what was on the joined edges is lost.
+    pub(crate) fn join_pieces(
+        &mut self,
+        a: EdgeSpan,
+        b: EdgeSpan,
+    ) -> Result<PieceJoin, CommandError> {
+        let before = self.pieces.clone();
         let first = Arc::clone(&self.pieces[self.index_of(a.piece)?]);
         let second = Arc::clone(&self.pieces[self.index_of(b.piece)?]);
         let joined = first.join(&a, &second, &b)?;
@@ -543,12 +628,21 @@ impl Project {
                         .is_some_and(|s| s.iter().any(|s| joined.removed.contains(s)))
             })
         };
-        self.seams
-            .retain(|s| s.id != id && !gone(&s.a) && !gone(&s.b));
-        for trim in &mut self.trims {
+        let mut lost = Lost::default();
+        self.seams.retain(|s| {
+            let keep = !gone(&s.a) && !gone(&s.b);
+            if !keep {
+                lost.seams.push(s.id);
+            }
+            keep
+        });
+        self.trims.retain_mut(|trim| {
             trim.places.retain(|p| !gone(p));
-        }
-        self.trims.retain(|t| !t.places.is_empty());
+            if trim.places.is_empty() {
+                lost.trims.push(trim.id);
+            }
+            !trim.places.is_empty()
+        });
         let renamed: BTreeMap<PointId, PointId> = joined.junctions.into();
         let to_piece = |span: &mut EdgeSpan| {
             if span.piece == b.piece {
@@ -609,15 +703,6 @@ impl Project {
             self.put_logo(i, &piece, at);
         }
 
-        for design in &mut self.designs {
-            if design
-                .pieces
-                .iter()
-                .any(|p| p.piece == a.piece || p.piece == b.piece)
-            {
-                design.detached |= design.recipe.is_some();
-            }
-        }
         let seam_path = first
             .span(a.from, a.to)
             .map(|s| s.path())
@@ -630,7 +715,14 @@ impl Project {
         for (_, junction) in joined.junctions {
             self.make_whole(a.piece, junction);
         }
-        Ok(a.piece)
+        self.check_changed_runs(&before)
+            .map_err(|_| CommandError::JoinDart)?;
+        Ok(PieceJoin {
+            piece: a.piece,
+            motion: joined.motion,
+            junctions: joined.junctions,
+            lost,
+        })
     }
 
     /// The seam sides that end at the point `at` of `piece`: the seam's index, and true for side
@@ -777,8 +869,7 @@ impl Project {
             match (&other, x) {
                 (Some((trim, _, j)), _) => place.to = trim.places[*j].to,
                 (None, Some(_)) => {
-                    let next = old.segment_before(at).and_then(|_| old.segment_end(at))?;
-                    place.to = next;
+                    place.to = old.segment_end(at)?;
                 }
                 (None, None) => place.from = old.segment_before(at)?,
             }
@@ -898,6 +989,75 @@ impl Project {
         })
     }
 
+    /// Copies the pieces `originals`, moved by `delta`, with their marks and logos, and the seams
+    /// and trims among them. The copies keep the names and places; their looks and designs are
+    /// the caller's.
+    pub(crate) fn copy_pieces(
+        &mut self,
+        originals: &[PieceId],
+        delta: Point,
+        ids: &mut IdSource,
+    ) -> Copies {
+        let mut copies = Copies::default();
+        let mut points = BTreeMap::new();
+        let sources: Vec<Arc<Piece>> = self
+            .pieces
+            .iter()
+            .filter(|p| originals.contains(&p.id()))
+            .cloned()
+            .collect();
+        for old in sources {
+            let (mut copy, map) = old.copy_with_new_ids(ids);
+            copy.move_by(Motion::shift(delta));
+            copies.pieces.insert(old.id(), copy.id());
+            points.extend(map);
+            self.pieces.push(Arc::new(copy));
+        }
+        let copied = |span: &EdgeSpan| {
+            Some(EdgeSpan {
+                piece: *copies.pieces.get(&span.piece)?,
+                from: *points.get(&span.from)?,
+                to: *points.get(&span.to)?,
+                mirrored: span.mirrored,
+            })
+        };
+        for i in 0..self.seams.len() {
+            let seam = self.seams[i].clone();
+            if let (Some(a), Some(b)) = (copied(&seam.a), copied(&seam.b)) {
+                let copy = Seam {
+                    id: ids.seam(),
+                    number: self.next_seam_number(),
+                    a,
+                    b,
+                    ..seam.clone()
+                };
+                copies.seams.push((seam.id, copy.id));
+                self.seams.push(copy);
+            }
+        }
+        for i in 0..self.trims.len() {
+            let places: Option<Vec<EdgeSpan>> = self.trims[i].places.iter().map(&copied).collect();
+            if let Some(places) = places.filter(|p| !p.is_empty()) {
+                let trim = Trim {
+                    id: ids.trim(),
+                    places,
+                    ..self.trims[i].clone()
+                };
+                copies.trims.push(trim.id);
+                self.trims.push(trim);
+            }
+        }
+        for i in 0..self.logos.len() {
+            if let Some(&piece) = copies.pieces.get(&self.logos[i].piece) {
+                let mut logo = self.logos[i].clone();
+                logo.id = ids.logo();
+                logo.piece = piece;
+                self.logos.push(logo);
+            }
+        }
+        copies
+    }
+
     /// Copies of pieces, beside the pattern, with their marks; seams and trims among them too.
     fn duplicate_pieces(
         &mut self,
@@ -917,30 +1077,18 @@ impl Project {
             .iter()
             .map(|&i| self.pieces[i].full_path().bounds().min.x)
             .fold(f64::INFINITY, f64::min);
-        let motion = Motion::shift(Point::new(right - left + 2.0 * CUT_GAP, 0.0));
-        let mut copies: BTreeMap<PieceId, (PieceId, BTreeMap<PointId, PointId>)> = BTreeMap::new();
-        for index in indices {
-            let old = Arc::clone(&self.pieces[index]);
-            if copies.contains_key(&old.id()) {
-                continue;
-            }
-            let (mut copy, map) = old.copy_with_new_ids(ids);
-            copy.set_name(self.next_copy_name(old.name()));
-            copy.move_by(motion);
+        let originals: Vec<PieceId> = indices.iter().map(|&i| self.pieces[i].id()).collect();
+        let delta = Point::new(right - left + 2.0 * CUT_GAP, 0.0);
+        let copies = self.copy_pieces(&originals, delta, ids);
+        for (&old, &new) in &copies.pieces {
+            let name = self.next_copy_name(self.pieces[self.index_of(old)?].name());
+            let index = self.index_of(new)?;
+            let copy = Arc::make_mut(&mut self.pieces[index]);
+            copy.set_name(name);
             copy.set_placement(None);
-            let new = copy.id();
-            self.pieces.push(Arc::new(copy));
-            self.copy_looks(old.id(), new);
-            for i in 0..self.logos.len() {
-                if self.logos[i].piece == old.id() {
-                    let mut logo = self.logos[i].clone();
-                    logo.id = ids.logo();
-                    logo.piece = new;
-                    self.logos.push(logo);
-                }
-            }
+            self.copy_looks(old, new);
             for design in &mut self.designs {
-                if design.pieces.iter().any(|p| p.piece == old.id()) {
+                if design.pieces.iter().any(|p| p.piece == old) {
                     design.pieces.push(crate::design::DesignPiece {
                         piece: new,
                         key: None,
@@ -948,47 +1096,21 @@ impl Project {
                     design.detached |= design.recipe.is_some();
                 }
             }
-            copies.insert(old.id(), (new, map));
         }
-        let copied = |span: &EdgeSpan| {
-            let (piece, map) = copies.get(&span.piece)?;
-            Some(EdgeSpan {
-                piece: *piece,
-                from: *map.get(&span.from)?,
-                to: *map.get(&span.to)?,
-                mirrored: span.mirrored,
-            })
-        };
-        for i in 0..self.seams.len() {
-            let seam = self.seams[i].clone();
-            if let (Some(a), Some(b)) = (copied(&seam.a), copied(&seam.b)) {
-                let copy = Seam {
-                    id: ids.seam(),
-                    number: self.next_seam_number(),
-                    a,
-                    b,
-                    ..seam.clone()
-                };
-                for design in &mut self.designs {
-                    if design.seams.contains(&seam.id) {
-                        design.seams.push(copy.id);
-                    }
+        for (old, new) in copies.seams {
+            for design in &mut self.designs {
+                if design.seams.contains(&old) {
+                    design.seams.push(new);
                 }
-                self.seams.push(copy);
             }
         }
-        for i in 0..self.trims.len() {
-            let places: Option<Vec<EdgeSpan>> = self.trims[i].places.iter().map(copied).collect();
-            if let Some(places) = places {
-                let trim = Trim {
-                    id: ids.trim(),
-                    places,
-                    key: None,
-                    ..self.trims[i].clone()
-                };
-                self.trims.push(trim);
-            }
+        for trim in copies.trims {
+            self.trims
+                .iter_mut()
+                .filter(|t| t.id == trim)
+                .for_each(|t| t.key = None);
         }
+        let copies = copies.pieces;
         Ok(Some(if copies.len() == 1 {
             "undo.duplicatePiece"
         } else {
@@ -1104,6 +1226,16 @@ impl Project {
     }
 }
 
+/// What [`Project::copy_pieces`] made.
+#[derive(Default)]
+pub(crate) struct Copies {
+    /// Each piece and its copy.
+    pub(crate) pieces: BTreeMap<PieceId, PieceId>,
+    /// Each copied seam and its copy.
+    pub(crate) seams: Vec<(SeamId, SeamId)>,
+    pub(crate) trims: Vec<TrimId>,
+}
+
 struct MergedSeam {
     keep: usize,
     drop: usize,
@@ -1202,10 +1334,13 @@ fn split_spec(
     let Some(line) = edge_line(piece, whole) else {
         return Vec::new();
     };
-    // Trims are measured from the top of the edge.
+    // Trims are measured from the top of the edge (a mirrored edge starts at the image of its
+    // point).
+    let top = line.sample(0.0).0;
     let from_first = piece
-        .point(whole.from)
-        .is_some_and(|p| p.distance(line.sample(0.0).0) < 0.01);
+        .edge(whole)
+        .and_then(|g| g.segments.first().map(|s| s.1))
+        .is_some_and(|p| p.distance(top) < 0.01);
     let mut ordered: Vec<EdgeSpan> = parts.to_vec();
     if !from_first {
         ordered.reverse();
@@ -1219,6 +1354,10 @@ fn split_spec(
     for (i, (part, &length)) in ordered.iter().zip(&lengths).enumerate() {
         let end = start + length;
         let last_part = i + 1 == ordered.len();
+        // A part has a top of its own, which may be its end that is farther along the whole
+        // edge (a neckline cut at its bottom).
+        let turned = edge_line(piece, part)
+            .is_some_and(|own| own.sample(0.0).0.distance(line.sample(start).0) > 0.1);
         match spec {
             TrimSpec::Buttons {
                 size,
@@ -1237,11 +1376,15 @@ fn split_spec(
                         ButtonRow::Count(_) => ButtonRow::Count(here.len() as u32),
                         spacing => spacing,
                     };
+                    let (mut first, mut last) = ((low - start).max(0.0), (end - high).max(0.0));
+                    if turned {
+                        std::mem::swap(&mut first, &mut last);
+                    }
                     let spec = TrimSpec::Buttons {
                         size,
                         row,
-                        first: (low - start).max(0.0),
-                        last: (end - high).max(0.0),
+                        first,
+                        last,
                         offset,
                     };
                     out.push((*part, spec));
@@ -1258,6 +1401,8 @@ fn split_spec(
                 } else {
                     length
                 };
+                // A zip on a turned part cannot end before the whole part does.
+                let here = if turned { here.max(length) } else { here };
                 if here >= ZIP_LENGTH_RANGE.0 {
                     let spec = TrimSpec::Zip {
                         length: here,
@@ -1326,20 +1471,26 @@ fn joined_spec(
             })
         }
         TrimSpec::Zip { invisible, .. } => {
-            // From the top: the part at the top, then the next.
-            let top = line.sample(0.0).0;
-            let mut total = 0.0;
+            // The stretches of the whole edge that the parts zip, from its top: one zip can be
+            // those only if they start at the top and leave no gap.
+            let mut covered = Vec::new();
             for (part, spec) in parts {
                 let TrimSpec::Zip { length, .. } = *spec else {
                     return None;
                 };
                 let own = edge_line(old, part)?;
-                let below = own.sample(0.0).0.distance(top) > 0.1;
-                total += if parts.len() > 1 && !below {
-                    own.length()
-                } else {
-                    length
-                };
+                let along = |d: f64| line.along(own.sample(d).0);
+                let (x, y) = (along(0.0), along(length.min(own.length())));
+                // What is longer than its edge goes on.
+                covered.push((x.min(y), x.max(y) + (length - own.length()).max(0.0)));
+            }
+            covered.sort_by(|a, b| a.0.total_cmp(&b.0));
+            let mut total = 0.0;
+            for (start, end) in covered {
+                if start > total + 0.1 {
+                    return None;
+                }
+                total = f64::max(total, end);
             }
             Some(TrimSpec::Zip {
                 length: total,

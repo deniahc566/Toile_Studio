@@ -518,7 +518,7 @@ pub(super) fn distance_to_polygon(polygon: &[Point], p: Point) -> f64 {
 pub(super) const POLYGON_FLATTEN: f64 = INSIDE_FLATTEN;
 
 /// Inside the closed polygon (even-odd) or within [`ON_OUTLINE_TOLERANCE`] of its edges.
-fn inside_or_on(polygon: &[Point], p: Point) -> bool {
+pub(super) fn inside_or_on(polygon: &[Point], p: Point) -> bool {
     let n = polygon.len();
     let mut inside = false;
     let mut nearest = f64::INFINITY;

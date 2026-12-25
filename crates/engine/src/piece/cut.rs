@@ -9,7 +9,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use super::edit::curve_of;
-use super::lines::{InternalLine, make_segment};
+use super::lines::{InternalLine, inside_or_on, make_segment};
 use super::{Curve, OutlineSegment, Piece, SegmentAt};
 use crate::error::CommandError;
 use crate::geometry::{Path, Point, Segment, distance_to_segment};
@@ -363,12 +363,14 @@ impl Piece {
     fn check_cut_line(&self, path: &Path) -> Result<(), CommandError> {
         let line = path_samples(path);
         let outline = path_samples(&self.path());
+        let polygon = self.outline_polygon();
+        let inside = |p: Point| inside_or_on(&polygon, p);
         let (start, end) = (line[0], line[line.len() - 1]);
         let near_end = |p: Point| p.distance(start) < 0.6 || p.distance(end) < 0.6;
         for w in line.windows(2) {
             let middle = w[0].lerp(w[1], 0.5);
             if !near_end(middle)
-                && !(self.contains_or_on(middle) && distance_to_polyline(middle, &outline) > 0.05)
+                && !(inside(middle) && distance_to_polyline(middle, &outline) > 0.05)
             {
                 return Err(CommandError::CutLeavesPiece);
             }
@@ -382,7 +384,7 @@ impl Piece {
         }
         // A short line that only skims the edge.
         let middle = line[line.len() / 2];
-        if line.len() < 3 || !self.contains_or_on(middle) {
+        if line.len() < 3 || !inside(middle) {
             return Err(CommandError::CutLeavesPiece);
         }
         for i in 0..line.len() - 1 {
@@ -648,15 +650,8 @@ impl Side {
         }
         let mut out: Vec<(Point, Segment)> = forward
             .map(|(from, segment)| {
-                let back = match segment {
-                    Segment::Line { .. } => Segment::Line { to: from },
-                    Segment::Cubic { ctrl1, ctrl2, .. } => Segment::Cubic {
-                        ctrl1: ctrl2,
-                        ctrl2: ctrl1,
-                        to: from,
-                    },
-                };
-                (segment.end(), back)
+                let back = curve_of(from, segment).reversed();
+                (segment.end(), make_segment(segment.end(), from, back))
             })
             .collect();
         out.reverse();

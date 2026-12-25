@@ -206,6 +206,7 @@ impl Engine {
             edit => {
                 let project = self.project.as_mut().ok_or(CommandError::NoProject)?;
                 let before = project.clone();
+                project.lost_seams = 0;
                 match project.apply(edit, &mut self.ids) {
                     Ok(Some(label)) => {
                         // A design that is gone is not on screen any more.
@@ -235,6 +236,12 @@ impl Engine {
             undo: self.history.undo_label().map(str::to_owned),
             redo: self.history.redo_label().map(str::to_owned),
         }
+    }
+
+    /// How many seams the last command could not keep, if it was a join: those on the edges
+    /// that are gone. Seams that became one are not lost.
+    pub fn lost_seams(&self) -> usize {
+        self.project.as_ref().map_or(0, |p| p.lost_seams)
     }
 
     /// Increases by one for each command that changes the state. A view that caches drawing
@@ -1443,6 +1450,7 @@ mod tests {
             CommandError::CutLeavesPiece,
             CommandError::CutCrossesItself,
             CommandError::CutDartOrPleat,
+            CommandError::CutSewnDart,
             CommandError::CutFoldLine,
             CommandError::CutFold,
             CommandError::JoinSamePiece,
