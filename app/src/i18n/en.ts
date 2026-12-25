@@ -50,7 +50,7 @@ export const en = {
   'mark.cutOutside': 'The cut must stay inside its piece. Click inside the outline or on it.',
   'reshape.cutAlongLine': 'Cut along this line',
   'reshape.join': 'Join the two pieces',
-  'reshape.joinNotches': 'Joining removes this seam and the notches on its two edges.',
+  'reshape.joinNotches': 'The join removes this seam and the notches on its two edges.',
   'reshape.joinKept': 'The joined piece keeps the fabric, print, grain and layer of \"{name}\".',
   'reshape.duplicate': 'Duplicate',
   'reshape.mirrorHorizontal': 'Mirror left to right',
