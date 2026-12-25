@@ -31,6 +31,18 @@ fn follow_chord(a: Point, b: Point, v: Point) -> Point {
     Point::new(re * v.x - im * v.y, im * v.x + re * v.y)
 }
 
+/// The curve of a segment whose chord `a` became `b` in a size, with the size's corrections of
+/// its two handles.
+fn sized_curve(curve: Curve, a: Point, b: Point, bend: [Point; 2]) -> Curve {
+    match curve {
+        Curve::Line => Curve::Line,
+        Curve::Cubic { ctrl1, ctrl2 } => Curve::Cubic {
+            ctrl1: add(follow_chord(a, b, ctrl1), bend[0]),
+            ctrl2: add(follow_chord(a, b, ctrl2), bend[1]),
+        },
+    }
+}
+
 fn unit(v: Point) -> Option<Point> {
     let length = v.x.hypot(v.y);
     (length > 1e-9).then(|| scale(v, 1.0 / length))
@@ -264,16 +276,7 @@ impl Piece {
             let graded = curve.map(|(_, base)| {
                 let chord = sub(b, a);
                 let moved = sub(add(b, db), add(a, da));
-                let curve = match curve_of(a, base) {
-                    Curve::Line => Curve::Line,
-                    Curve::Cubic { ctrl1, ctrl2 } => {
-                        let bend = self.bend(from, size);
-                        Curve::Cubic {
-                            ctrl1: add(follow_chord(chord, moved, ctrl1), bend[0]),
-                            ctrl2: add(follow_chord(chord, moved, ctrl2), bend[1]),
-                        }
-                    }
-                };
+                let curve = sized_curve(curve_of(a, base), chord, moved, self.bend(from, size));
                 (
                     base,
                     super::lines::make_segment(add(a, da), add(b, db), curve),
@@ -338,27 +341,19 @@ impl Piece {
         let n = self.outline.len();
         for i in 0..n {
             let (from, to) = (self.outline[i].start, self.outline[(i + 1) % n].start);
-            if let Curve::Cubic { ctrl1, ctrl2 } = self.outline[i].curve {
-                let chord = sub(self.points[&to], self.points[&from]);
-                let moved = sub(piece.points[&to], piece.points[&from]);
-                let bend = self.bend(from, size);
-                piece.outline[i].curve = Curve::Cubic {
-                    ctrl1: add(follow_chord(chord, moved, ctrl1), bend[0]),
-                    ctrl2: add(follow_chord(chord, moved, ctrl2), bend[1]),
-                };
-            }
+            let chord = sub(self.points[&to], self.points[&from]);
+            let moved = sub(piece.points[&to], piece.points[&from]);
+            let bend = self.bend(from, size);
+            piece.outline[i].curve = sized_curve(self.outline[i].curve, chord, moved, bend);
         }
         self.keep_smooth(&mut piece);
         self.keep_square(&mut piece);
         for (line, sized) in self.internal_lines.iter().zip(&mut piece.internal_lines) {
             let points = line.points();
             for (i, curve) in sized.curves_mut().enumerate() {
-                if let Curve::Cubic { ctrl1, ctrl2 } = curve {
-                    let chord = sub(self.points[&points[i + 1]], self.points[&points[i]]);
-                    let moved = sub(piece.points[&points[i + 1]], piece.points[&points[i]]);
-                    *ctrl1 = follow_chord(chord, moved, *ctrl1);
-                    *ctrl2 = follow_chord(chord, moved, *ctrl2);
-                }
+                let chord = sub(self.points[&points[i + 1]], self.points[&points[i]]);
+                let moved = sub(piece.points[&points[i + 1]], piece.points[&points[i]]);
+                *curve = sized_curve(*curve, chord, moved, [Point::default(); 2]);
             }
         }
         if let Some(mut grain) = self.grainline.placement() {

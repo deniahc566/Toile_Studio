@@ -251,7 +251,8 @@ impl Engine {
     pub fn snapshot(&self) -> Snapshot {
         Snapshot {
             revision: self.revision,
-            project: self.project.as_ref().map(Project::snapshot),
+            project: (self.project.as_ref())
+                .map(|p| p.snapshot(self.gesture.as_ref().map(|g| g.gaps.as_slice()))),
             undo: self.history.undo_label().map(str::to_owned),
             redo: self.history.redo_label().map(str::to_owned),
         }

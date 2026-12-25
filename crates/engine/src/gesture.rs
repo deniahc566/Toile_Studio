@@ -28,6 +28,9 @@ use crate::project::Project;
 pub(crate) struct Gesture {
     /// The project at `BeginGesture`.
     base: Project,
+    /// The size gaps of the pattern at `BeginGesture`: the snapshots of the gesture show them
+    /// (v2 ticket 33).
+    pub(crate) gaps: Vec<crate::SizeGap>,
     /// The label of the first edit in the gesture that changed the project.
     label: Option<&'static str>,
 }
@@ -37,7 +40,12 @@ impl Engine {
     pub(crate) fn begin_gesture(&mut self) -> Result<bool, CommandError> {
         let base = self.project.clone().ok_or(CommandError::NoProject)?;
         let committed = self.commit_gesture();
-        self.gesture = Some(Gesture { base, label: None });
+        let gaps = (base.grading_snapshot(None)).map_or_else(Vec::new, |g| g.gaps);
+        self.gesture = Some(Gesture {
+            base,
+            gaps,
+            label: None,
+        });
         Ok(committed)
     }
 

@@ -138,13 +138,18 @@ impl Project {
         if !self.pieces.iter().any(|p| off_base(p).is_some()) {
             return None;
         }
+        Some(self.in_sizes(off_base))
+    }
+
+    /// The project with each piece in the size that `size` gives it, if it gives one.
+    fn in_sizes(&self, size: impl Fn(&Piece) -> Option<usize>) -> Project {
         let mut project = self.clone();
         for piece in &mut project.pieces {
-            if let Some(size) = off_base(piece) {
+            if let Some(size) = size(piece) {
                 *piece = Arc::new(piece.sized(size));
             }
         }
-        Some(project)
+        project
     }
 
     /// The seams of the garment on screen that do not fit, in each size but the base (the seam
@@ -152,12 +157,8 @@ impl Project {
     fn size_gaps(&self, grading: &Grading) -> Vec<SizeGap> {
         let mut out = Vec::new();
         for size in (0..grading.sizes.len()).filter(|&s| s != grading.base) {
-            let mut project = self.clone();
-            for piece in &mut project.pieces {
-                if piece.size_count() > 0 && self.is_shown(piece.id()) {
-                    *piece = Arc::new(piece.sized(size));
-                }
-            }
+            let project =
+                self.in_sizes(|p| (p.size_count() > 0 && self.is_shown(p.id())).then_some(size));
             for seam in &project.seams {
                 if !self.is_shown(seam.a.piece) {
                     continue;
@@ -181,13 +182,15 @@ impl Project {
         out
     }
 
-    pub(crate) fn grading_snapshot(&self) -> Option<GradingSnapshot> {
+    /// `gaps`: those of before a drag. They take a copy of the pattern in each size to find, too
+    /// much for each move of a pointer.
+    pub(crate) fn grading_snapshot(&self, gaps: Option<&[SizeGap]>) -> Option<GradingSnapshot> {
         let grading = self.grading()?;
         Some(GradingSnapshot {
             sizes: grading.sizes.clone(),
             base: grading.base,
             shown: grading.shown,
-            gaps: self.size_gaps(grading),
+            gaps: gaps.map_or_else(|| self.size_gaps(grading), <[SizeGap]>::to_vec),
         })
     }
 

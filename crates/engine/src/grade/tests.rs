@@ -794,7 +794,7 @@ fn a_piece_of_no_design_beside_two_designs_has_no_sizes_and_the_file_opens() {
         assert_eq!(
             engine.apply(Command::SetSteps {
                 points: vec![point],
-                    x: Some(2.0),
+                x: Some(2.0),
                 y: Some(0.0),
                 row: None,
             }),

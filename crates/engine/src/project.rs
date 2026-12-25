@@ -341,7 +341,8 @@ impl Project {
 
     /// What the frontend shows: the pieces, seams, trims and logos of the design on screen
     /// (`collection.rs`), and every design.
-    pub(crate) fn snapshot(&self) -> ProjectSnapshot {
+    /// `gaps`: the size gaps to give, or none: find them.
+    pub(crate) fn snapshot(&self, gaps: Option<&[crate::SizeGap]>) -> ProjectSnapshot {
         let pieces: Vec<PieceSnapshot> = self
             .pieces
             .iter()
@@ -370,7 +371,7 @@ impl Project {
             logos,
             colorways: self.shown_colorways().snapshots(),
             trims,
-            grading: self.grading_snapshot(),
+            grading: self.grading_snapshot(gaps),
         }
     }
 }
