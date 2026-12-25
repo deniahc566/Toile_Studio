@@ -15,6 +15,7 @@ use super::{
 };
 use crate::geometry::Point;
 use crate::id::PieceId;
+use crate::piece::knife_starts;
 use crate::template::{Drafted, DraftedPiece, DraftedPlace, StepValue, Template};
 use crate::trim::{STITCH_ROW_GAP, TrimLine, TrimSpec};
 
@@ -100,7 +101,56 @@ pub(crate) struct FlatInput<'a> {
     pub logos: Vec<FlatLogo>,
 }
 
-/// An outline of a drafted piece in the pattern's frame: its darts taken out, its points moved.
+/// What a pressed pleat takes out of a drafted piece (v2 ticket 24): the outline from point
+/// `from` to point `to`, `width` cm of it, which ends `end` cm from the center line.
+struct Take {
+    from: usize,
+    to: usize,
+    end: f64,
+    width: f64,
+}
+
+/// The pressed pleats of a piece as a sewn garment has them: pressed to the hem, they take their
+/// cloth out of the whole length of the piece.
+fn takes(piece: &DraftedPiece) -> Vec<Take> {
+    let x = |i: usize| (piece.points[i].1.x - piece.origin.x).abs() * 0.1;
+    let mut takes = Vec::new();
+    for pleat in piece.pleats.iter().filter(|p| p.pressed) {
+        for (k, forward) in knife_starts(pleat.kind, pleat.reverse) {
+            let (from, to) = if forward { (k + 1, k + 3) } else { (k, k + 2) };
+            let (from, to) = (pleat.points[from], pleat.points[to]);
+            takes.push(Take {
+                from,
+                to,
+                end: x(to),
+                width: (x(to) - x(from)).abs(),
+            });
+        }
+    }
+    takes
+}
+
+/// The segments of a piece (cm, the center line at x = 0) with its pleats closed: what is beyond
+/// a pleat comes toward the center by the pleat's cloth.
+fn close(segs: &mut [Seg], takes: &[Take]) {
+    let shift = |p: Point| {
+        let width: f64 = takes
+            .iter()
+            .filter(|t| p.x.abs() > t.end - 1e-6)
+            .map(|t| t.width)
+            .sum();
+        pt(p.x - width.copysign(p.x), p.y)
+    };
+    for seg in segs {
+        let (a, b) = (shift(seg.a), shift(seg.b));
+        let (by_a, by_b) = (sub(a, seg.a), sub(b, seg.b));
+        seg.handles = seg.handles.map(|(c, d)| (add(c, by_a), add(d, by_b)));
+        (seg.a, seg.b) = (a, b);
+    }
+}
+
+/// An outline of a drafted piece in the pattern's frame: its darts taken out, its pressed pleats
+/// closed, its points moved.
 #[derive(Debug, Clone)]
 struct Outline {
     names: Vec<String>,
@@ -108,6 +158,8 @@ struct Outline {
     segs: Vec<Seg>,
     /// Darts: their apex and the middle of their opening.
     darts: Vec<(Point, Point)>,
+    /// The fold lines of the pressed pleats, from the top edge down to the hem.
+    folds: Vec<(Point, Point)>,
 }
 
 impl Outline {
@@ -413,8 +465,15 @@ impl View<'_> {
                 .map(local)
             })
             .collect();
+        let takes = takes(piece);
+        close(&mut segs, &takes);
+        // Where each pleat's fold shows: at its start.
+        let folds: Vec<Point> = takes.iter().map(|t| segs[t.from].a).collect();
         let mut darts = Vec::new();
         let mut remove = BTreeSet::new();
+        for take in &takes {
+            remove.extend(take.from + 1..=take.to);
+        }
         for &[s, a, e] in &piece.darts {
             let (ps, pa, pe) = (segs[s].a, segs[a].a, segs[e].a);
             darts.push((pa, lerp(ps, pe, 0.5)));
@@ -460,7 +519,19 @@ impl View<'_> {
             .into_iter()
             .map(|(a, m)| (add(a, shift), add(m, shift)))
             .collect();
-        Outline { names, segs, darts }
+        let folds = folds
+            .into_iter()
+            .map(|top| {
+                let top = add(top, shift);
+                (top, pt(top.x, lowest(&segs, top.x).unwrap_or(top.y)))
+            })
+            .collect();
+        Outline {
+            names,
+            segs,
+            darts,
+            folds,
+        }
     }
 
     /// The edge `piece.edge` on the outline of this view (or the drafted one, for a piece that
@@ -828,6 +899,13 @@ impl View<'_> {
         for &(apex, mouth) in &outline.darts {
             let end = nearest(&outline.segs, mouth);
             let line = [Seg::line(apex, end)];
+            self.path(&line, "detail", false);
+            if unfold {
+                self.path(&mirrored(&line), "detail", false);
+            }
+        }
+        for &(top, bottom) in &outline.folds {
+            let line = [Seg::line(top, bottom)];
             self.path(&line, "detail", false);
             if unfold {
                 self.path(&mirrored(&line), "detail", false);
@@ -1401,11 +1479,14 @@ impl View<'_> {
         let n = piece.points.len();
         let from = piece.points.iter().position(|p| &p.0 == a)?;
         let to = piece.points.iter().position(|p| &p.0 == b)?;
+        let takes = takes(piece);
         let mut out = Vec::new();
         let mut i = from;
         while i != to {
-            // Without the legs of darts.
-            if !piece.darts.iter().any(|&[s, apex, _]| i == s || i == apex) {
+            // Without the legs of darts and the cloth of pressed pleats.
+            if !piece.darts.iter().any(|&[s, apex, _]| i == s || i == apex)
+                && !takes.iter().any(|t| (t.from..t.to).contains(&i))
+            {
                 let seg = Seg {
                     a: piece.points[i].1,
                     b: piece.points[(i + 1) % n].1,
@@ -1415,6 +1496,7 @@ impl View<'_> {
             }
             i = (i + 1) % n;
         }
+        close(&mut out, &takes);
         if piece.mirror {
             out = reverse(&out);
         }
@@ -2006,6 +2088,15 @@ fn from_center(segs: &[Seg]) -> Vec<Seg> {
         (Some(first), Some(last)) if first.a.x.abs() > last.b.x.abs() => reverse(segs),
         _ => segs.to_vec(),
     }
+}
+
+/// The lowest place of the outline at `x`: where a pleat's fold ends, on the hem.
+fn lowest(segs: &[Seg], x: f64) -> Option<f64> {
+    flatten(segs)
+        .windows(2)
+        .filter(|w| (w[0].x - x) * (w[1].x - x) <= 0.0 && w[0].x != w[1].x)
+        .map(|w| w[0].y + (w[1].y - w[0].y) * (x - w[0].x) / (w[1].x - w[0].x))
+        .max_by(f64::total_cmp)
 }
 
 /// The point of the outline nearest to `p`.

@@ -13,9 +13,12 @@ use toile_render::Still;
 use toile_sim::{ClothSetup, ClothState};
 use wasm_bindgen::prelude::*;
 
-use crate::drape_stills::{draped_pieces, drawn_pieces};
-use crate::hem::thicken;
+use crate::drape_stills::{draped_pieces, drawn_pieces, middle_of};
+use glam::Vec3;
+
+use crate::hem::{covering, puff, thicken};
 use crate::mockup::{MockupRead, worn_of};
+use crate::trims::flat_spots;
 use crate::{Engine, ViewportCanvas};
 
 /// The samples that are drawn between two waits for the GPU.
@@ -73,8 +76,20 @@ impl ViewportCanvas {
                     .ok_or_else(|| JsError::new("No drape is kept."))?;
                 let pieces = draped_pieces(core, setup, state);
                 let mut drawn = drawn_pieces(core, &pieces, &worn);
+                let middle = middle_of(&pieces);
                 for (piece, drawn) in pieces.iter().zip(&mut drawn) {
-                    thicken(piece, drawn);
+                    thicken(piece, drawn, middle);
+                    let over = covering(core, piece.piece);
+                    let cover: Vec<[Vec3; 3]> = pieces
+                        .iter()
+                        .filter(|other| over.contains(&other.piece))
+                        .flat_map(|other| {
+                            other.indices.chunks_exact(3).map(|t| {
+                                [0, 1, 2].map(|k| Vec3::from(other.positions[t[k] as usize]))
+                            })
+                        })
+                        .collect();
+                    puff(piece, drawn, &flat_spots(core, piece.piece), &cover);
                 }
                 drop(drape);
                 self.show_drape(core, &pieces, &drawn);

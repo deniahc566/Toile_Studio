@@ -43,7 +43,11 @@ use crate::trim::{STITCH_SEGMENTS, stitch_chunks};
 use crate::trim_draw::{TrimBatch, TrimDraw, TrimSource};
 
 /// The WGSL source of the 3D viewport.
-pub const SHADER: &str = include_str!(concat!(env!("OUT_DIR"), "/viewport.wgsl"));
+pub const SHADER: &str = concat!(
+    include_str!(concat!(env!("OUT_DIR"), "/viewport.wgsl")),
+    // The thick materials' stages (v2 ticket 36).
+    include_str!(concat!(env!("OUT_DIR"), "/material.wgsl"))
+);
 /// The view's light, after [`SHADER`] (a final picture has the studio's: studio.rs).
 pub const LIVE_LIGHT: &str = include_str!(concat!(env!("OUT_DIR"), "/viewport_live.wgsl"));
 /// Samples per pixel.
@@ -196,6 +200,8 @@ pub(crate) struct ClothUniform {
     map_s: [f32; 4],
     map_t: [f32; 4],
     map_o: [f32; 4],
+    /// A quilt's cells: size (m), pattern.
+    quilt: [f32; 4],
 }
 
 impl ClothUniform {
@@ -230,6 +236,7 @@ impl ClothUniform {
                 if map.is_some() && has_image { 1.0 } else { 0.0 },
                 if look.sheen_both { 1.0 } else { 0.0 },
             ],
+            quilt: [look.quilt_size, look.quilt_pattern as f32, 0.0, 0.0],
         }
     }
 }
@@ -267,12 +274,26 @@ impl StitchUniform {
         }
         uniform
     }
+
+    /// A soft dark band along `segments`, gone [`SHADE_HALF`] to each side (a gap below 0 tells
+    /// the shader).
+    fn shade(segments: &[crate::trim::Segment], bounds: [f32; 4]) -> Self {
+        let mut uniform = Self::new([0.0, 0.0, 0.0, SHADE_STRENGTH], segments, bounds);
+        uniform.params = [uniform.params[0], SHADE_HALF, 1.0, -1.0];
+        uniform
+    }
 }
+
+/// How wide a pressed fold's shade is to each side of its line (mm), and how dark at the line.
+const SHADE_HALF: f32 = 7.0;
+const SHADE_STRENGTH: f32 = 0.3;
 
 /// The bind groups that draw one surface: the cloth with its print, then each logo, then its
 /// topstitch.
 #[derive(Debug)]
 struct SurfaceDraw {
+    /// Leather and the other thick materials (v2 ticket 36): drawn by their own pipelines.
+    material: bool,
     base: wgpu::BindGroup,
     logos: Vec<wgpu::BindGroup>,
     stitches: Vec<wgpu::BindGroup>,
@@ -756,7 +777,9 @@ impl ViewportRenderer {
         palette: &ViewportPalette,
         label: &str,
     ) -> SurfaceDraw {
-        let color = surface.color.unwrap_or(palette.cloth);
+        let mut color = surface.color.unwrap_or(palette.cloth);
+        // The shader takes the pressed pleats as the alpha.
+        color[3] = f32::from(u8::from(surface.pressed));
         let texture = |map: Option<&TextureMap>| map.and_then(|m| self.textures.get(&m.image));
         let print = texture(surface.print.as_ref());
         let base = ClothUniform::new(
@@ -777,17 +800,21 @@ impl ViewportRenderer {
             })
             .collect();
         let cloth = ClothUniform::new(color, &surface.look, selection, None, false);
-        let stitches = surface
-            .stitches
-            .iter()
-            .flat_map(|s| {
-                stitch_chunks(&s.lines)
-                    .into_iter()
-                    .map(|(segments, bounds)| StitchUniform::new(s.color, &segments, bounds))
-            })
+        // The shades first: the thread lies over them.
+        let shades = stitch_chunks(&surface.shades)
+            .into_iter()
+            .map(|(segments, bounds)| StitchUniform::shade(&segments, bounds));
+        let threads = surface.stitches.iter().flat_map(|s| {
+            stitch_chunks(&s.lines)
+                .into_iter()
+                .map(|(segments, bounds)| StitchUniform::new(s.color, &segments, bounds))
+        });
+        let stitches = shades
+            .chain(threads)
             .map(|uniform| self.bind_stitch(device, &cloth, &uniform, label))
             .collect();
         SurfaceDraw {
+            material: surface.look.is_material(),
             base,
             logos,
             stitches,
@@ -1272,14 +1299,22 @@ impl ViewportRenderer {
         // A surface over a range of the bound indices: the cloth, then its logos.
         let draw_surface =
             |pass: &mut wgpu::RenderPass<'_>, draw: &SurfaceDraw, range: std::ops::Range<u32>| {
-                pass.set_pipeline(&passes.cloth);
+                pass.set_pipeline(if draw.material {
+                    &passes.material
+                } else {
+                    &passes.cloth
+                });
                 pass.set_bind_group(1, &draw.base, &[]);
                 pass.draw_indexed(range.clone(), 0, 0..1);
                 if !passes.shaded {
                     return;
                 }
                 if !draw.logos.is_empty() {
-                    pass.set_pipeline(&passes.logo);
+                    pass.set_pipeline(if draw.material {
+                        &passes.material_logo
+                    } else {
+                        &passes.logo
+                    });
                     for logo in &draw.logos {
                         pass.set_bind_group(1, logo, &[]);
                         pass.draw_indexed(range.clone(), 0, 0..1);
@@ -1391,6 +1426,8 @@ mod tests {
             "cloth_vs",
             "cloth_fs",
             "logo_fs",
+            "material_fs",
+            "material_logo_fs",
             "trim_vs",
             "trim_fs",
             "stitch_fs",
@@ -1424,6 +1461,8 @@ mod tests {
                 ("cloth_vs", naga::ShaderStage::Vertex),
                 ("cloth_fs", naga::ShaderStage::Fragment),
                 ("logo_fs", naga::ShaderStage::Fragment),
+                ("material_fs", naga::ShaderStage::Fragment),
+                ("material_logo_fs", naga::ShaderStage::Fragment),
                 ("fit_fs", naga::ShaderStage::Fragment),
                 ("trim_vs", naga::ShaderStage::Vertex),
                 ("trim_fs", naga::ShaderStage::Fragment),

@@ -16,6 +16,7 @@ fn main() {
         "person_studio.wgsl",
         "person_depth.wgsl",
         "studio_resolve.wgsl",
+        "material.wgsl",
     ] {
         println!("cargo::rerun-if-changed=src/{name}");
         let source = std::fs::read_to_string(format!("src/{name}")).expect(name);

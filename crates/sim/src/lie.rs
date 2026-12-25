@@ -385,6 +385,7 @@ fn lay_on(pieces: &mut [ClothPiece<'_>], lie: &Lie, folds: &mut Folds) {
                     triangle,
                     weights: weights.map(|w| w as f32),
                     offset,
+                    strength: 1.0,
                 },
             });
         }
@@ -406,6 +407,7 @@ fn lay_on(pieces: &mut [ClothPiece<'_>], lie: &Lie, folds: &mut Folds) {
                 triangle,
                 weights: weights.map(|w| w as f32),
                 offset: -side * gap_at(p),
+                strength: 1.0,
             },
         });
     }

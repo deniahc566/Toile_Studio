@@ -379,6 +379,8 @@ pub struct PleatDef {
     pub reverse: bool,
     /// The length of the fold lines, cm.
     pub length: Quantity,
+    /// Pressed to the far side of the piece (v2 ticket 24).
+    pub pressed: bool,
 }
 
 impl PleatDef {
@@ -1190,12 +1192,14 @@ impl Builder<'_> {
                 let length =
                     self.quantity(pleat_fields.get("length")?, &format!("{at_p}.length"))?;
                 let reverse = pleat_fields.optional_bool("reverse")?.unwrap_or(false);
-                pleat_fields.no_other(&["kind", "points", "length", "reverse"])?;
+                let pressed = pleat_fields.optional_bool("pressed")?.unwrap_or(false);
+                pleat_fields.no_other(&["kind", "points", "length", "reverse", "pressed"])?;
                 pleats.push(PleatDef {
                     kind,
                     points,
                     reverse,
                     length,
+                    pressed,
                 });
             }
             let when = match fields.optional("when") {

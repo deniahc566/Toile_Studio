@@ -69,15 +69,23 @@ fn each_template_and_detail_shows_its_steps() {
         let (mut engine, id) = design_of(&base.id);
         for (attach, ids) in offered(base) {
             for detail in ids {
-                engine
-                    .apply(Command::SetDesignDetail {
+                let add = |engine: &mut Engine, id: DesignId| {
+                    engine.apply(Command::SetDesignDetail {
                         design: id,
                         attach: attach.clone(),
                         detail: Some(detail.to_owned()),
                         names: BTreeMap::new(),
                     })
-                    .unwrap();
-                check_steps(&engine, id, detail);
+                };
+                // One that does not go with the details so far (`notWith`, v2 ticket 24) is
+                // checked on a design of its own.
+                if add(&mut engine, id).is_ok() {
+                    check_steps(&engine, id, detail);
+                } else {
+                    let (mut alone, id) = design_of(&base.id);
+                    add(&mut alone, id).unwrap();
+                    check_steps(&alone, id, detail);
+                }
             }
         }
     }

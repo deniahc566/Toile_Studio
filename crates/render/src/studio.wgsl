@@ -57,8 +57,16 @@ fn sample_light(world: vec3<f32>, n: vec3<f32>) {
     sky_seen = seen_by(sky_map, studio.sky_proj, at);
 }
 
+// 1 on cloth with pressed pleats (`cloth_light` sets it): more light where the maps see none.
+var<private> bounce: f32 = 0.0;
+
 fn key_visibility() -> f32 {
-    return key_seen;
+    return max(key_seen, 0.35 * bounce);
+}
+
+// The mirrored room (material.wgsl) is dimmer where this pass's light from around is shut out.
+fn reflection_seen() -> f32 {
+    return mix(0.45, 1.0, sky_seen);
 }
 
 // One sample of the light from all around: its mean over the passes is the irradiance.
@@ -66,7 +74,7 @@ fn ambient(n: vec3<f32>) -> vec3<f32> {
     let d = studio.sky_dir.xyz;
     // A little light comes round every corner (what the cloth and the skin throw back): the inside
     // of a collar is dark, not black.
-    return room(d) * (4.0 * max(dot(n, d), 0.0) * mix(0.2, 1.0, sky_seen));
+    return room(d) * (4.0 * max(dot(n, d), 0.0) * mix(0.2 + 0.45 * bounce, 1.0, sky_seen));
 }
 
 // The inside of a garment is lit by its own cloth, from every side: never the black of a hole.

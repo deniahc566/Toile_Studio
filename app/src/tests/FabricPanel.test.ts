@@ -160,4 +160,18 @@ describe('FabricPanel (ticket 18)', () => {
     flushSync();
     expect(screen.queryByText(note)).toBeNull();
   });
+
+  it('keeps the quilt controls, and the focus on them, after a change (v2 ticket 36)', async () => {
+    const { engine, editor, user } = await setup();
+    engine.dispatch({ type: 'addFabric', preset: 'quilted', name: 'Quilted', pieces: [1] });
+    editor.select([1]);
+    flushSync();
+    const size = screen.getByRole('spinbutton', { name: 'Cell size' });
+    await user.clear(size);
+    await user.type(size, '80{Enter}');
+    flushSync();
+    expect(project(engine).fabrics[0].quilt).toMatchObject({ size: 80 });
+    expect(screen.getByRole('spinbutton', { name: 'Cell size' })).toBe(size);
+    expect(document.activeElement).toBe(size);
+  });
 });

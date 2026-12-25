@@ -4,6 +4,9 @@
 fn sample_light(world: vec3<f32>, n: vec3<f32>) {
 }
 
+// Set on cloth with pressed pleats; only a still reads it (studio.wgsl).
+var<private> bounce: f32 = 0.0;
+
 fn key_visibility() -> f32 {
     return 1.0;
 }
@@ -19,4 +22,9 @@ fn gloss_light(body: vec3<f32>, shine: vec3<f32>, n: vec3<f32>, to_eye: vec3<f32
 
 fn least_light(inside: f32) -> vec3<f32> {
     return vec3<f32>(0.0);
+}
+
+// How much of the mirrored room reaches the surface (material.wgsl).
+fn reflection_seen() -> f32 {
+    return 1.0;
 }

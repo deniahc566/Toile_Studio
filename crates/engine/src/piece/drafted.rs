@@ -95,7 +95,14 @@ impl Piece {
             .iter()
             .map(|pleat| {
                 let points = pleat.points.iter().map(|&i| point_ids[i]).collect();
-                Pleat::new(ids.pleat(), pleat.kind, points, pleat.length, pleat.reverse)
+                Pleat::new(
+                    ids.pleat(),
+                    pleat.kind,
+                    points,
+                    pleat.length,
+                    pleat.reverse,
+                    pleat.pressed,
+                )
             })
             .collect();
         for &(segment, width, weight) in &drafted.strips {

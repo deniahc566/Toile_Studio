@@ -117,6 +117,12 @@ export interface FabricProperties {
   friction: number;
 }
 
+/** The stitched pattern of a quilted fabric (v2 ticket 36): its cells and the distance between two seams, mm. */
+export interface Quilt {
+  pattern: "diamonds" | "squares" | "channels";
+  size: number;
+}
+
 /** One hanging test of ticket 26: a mass on a strip 5 cm wide and the distance between its two marks (100 mm without it). */
 export interface HangingTest {
   /** The mass with its clip, g. */
@@ -294,6 +300,8 @@ export type Command =
   | { type: "setPieceFabric"; pieces: PieceId[]; fabric?: FabricId | null }
   /** Give a fabric a name, a color (#rrggbb) and physical properties. One undo step. */
   | { type: "editFabric"; fabric: FabricId; name: string; color: string; properties: FabricProperties }
+  /** Choose the stitched pattern of a quilted fabric (v2 ticket 36; cell size 20 to 200 mm). One undo step. */
+  | { type: "setFabricQuilt"; fabric: FabricId; quilt: Quilt }
   /** Delete a fabric; its pieces get the default fabric. One undo step. */
   | { type: "deleteFabric"; fabric: FabricId }
   /** Add a fabric from the user's measurements (ticket 26), put on `pieces`. The values come from the measurements (see measureFabric()), the color from the fabric type. The fabric keeps the measurements. One undo step. */
@@ -539,6 +547,8 @@ export interface FabricSnapshot {
   properties: FabricProperties;
   /** What the user measured to make it (ticket 26), or null. */
   measurements: FabricMeasurements | null;
+  /** A quilted fabric's pattern (the default one until chosen), or null. */
+  quilt: Quilt | null;
   /** The pieces that have this fabric, in drawing order. */
   pieces: PieceId[];
 }
@@ -632,6 +642,8 @@ export interface PleatSnapshot {
   depth: number;
   /** The length of the fold lines as given (inside the piece they can be shorter). */
   length: number;
+  /** Its fold lines go to the hem, whatever `length` says (v2 ticket 24). */
+  pressed: boolean;
 }
 
 /** An open path of its own points inside the piece. Its points and segments have the shape of the outline's. */

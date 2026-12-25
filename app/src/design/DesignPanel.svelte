@@ -13,7 +13,7 @@ detached: the panel says so and has no fields. Ticket v2 03 moves it into the ne
   import type { EngineStore } from '../engine.svelte.js';
   import { sizeCharts, type DesignOption, type DesignSnapshot } from '../generated/toile_web.js';
   import { t } from '../i18n/i18n.svelte.js';
-  import { attachName, chartSize, detailName, detailOptions, setDetail, setDetailOption, setLining, MAX_LINING, NEW_LINING, setOption, shownDesign, templateName, templateText } from './design.js';
+  import { attachName, chartSize, detailName, detailOptions, setDetail, setDetailOption, setLining, MAX_LINING, NEW_LINING, setOption, shownDesign, softForPleats, templateName, templateText } from './design.js';
 
   let { editor, engine }: { editor: Editor; engine: EngineStore } = $props();
 
@@ -106,6 +106,9 @@ detached: the panel says so and has no fields. Ticket v2 03 moves it into the ne
             onchange={(next) => chooseDetail(design, group.kind, next)}
           />
         </Prop>
+        {#if softForPleats(group, design, engine.snapshot!.project!)}
+          <p class="note">{t('details.softForPleats')}</p>
+        {/if}
       {/each}
       {#each detailOptions(design) as { attach, option } (`${attach}:${option.name}`)}
         {@const label = templateText(`designOption.${option.name}`)}

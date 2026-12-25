@@ -109,9 +109,9 @@ fn a_strip_stays_with_its_edge_and_a_width_out_of_range_is_refused() {
     assert_eq!(line, &[p(0.0, 0.0), p(50.0, 0.0), p(100.0, 0.0)]);
 }
 
-/// A version 24 file: a piece with an interfacing and a strip.
+/// A version 26 file: a piece with an interfacing and a strip.
 #[test]
-fn the_version_24_fields_are_saved_and_read_back() {
+fn the_version_26_fields_are_saved_and_read_back() {
     let (mut engine, id, points) = square();
     engine
         .apply(Command::SetInterfacing {
@@ -290,10 +290,10 @@ fn the_pattern_and_the_tech_pack_list_the_interfacing() {
     assert_eq!((front.strips.len(), front.strips[0].width), (1, 30.0));
 }
 
-/// A version 24 file as written: a piece with an interfacing, and its lining.
-const VERSION_24: &str = r#"{
+/// A version 26 file as written: a piece with an interfacing, and its lining.
+const VERSION_26: &str = r#"{
   "format": "toile",
-  "version": 24,
+  "version": 26,
   "nextId": 12,
   "project": {
     "name": "Lined",
@@ -356,9 +356,9 @@ const VERSION_24: &str = r#"{
 }"#;
 
 #[test]
-fn a_version_24_file_opens() {
+fn a_version_26_file_opens() {
     let mut engine = Engine::new();
-    engine.load(VERSION_24.as_bytes()).unwrap();
+    engine.load(VERSION_26.as_bytes()).unwrap();
     let [front, lining] = [0, 1].map(|i| engine.pieces().nth(i).unwrap());
     assert_eq!(front.interfacing(), Some(Weight::Medium));
     assert_eq!(front.interfaced_edges().count(), 1);

@@ -11,7 +11,7 @@ themselves. The detail's options are in the toolbar.
   import { Button } from '@toile/ui';
   import { onDestroy } from 'svelte';
   import type { EngineStore } from '../../engine.svelte.js';
-  import { attachName, detailName, setDetail, shownDesign } from '../../design/design.js';
+  import { attachName, detailName, setDetail, shownDesign, softForPleats } from '../../design/design.js';
   import { t } from '../../i18n/i18n.svelte.js';
   import type { DetailDrag } from '../detail-drag.svelte.js';
   import DetailGlyph from './DetailGlyph.svelte';
@@ -99,6 +99,9 @@ themselves. The detail's options are in the toolbar.
           </Button>
         {/if}
       </header>
+      {#if softForPleats(group, design, engine.snapshot!.project!)}
+        <p class="hint">{t('details.softForPleats')}</p>
+      {/if}
       <ul class="list">
         {#each group.offered as id (id)}
           <li>

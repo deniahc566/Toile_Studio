@@ -51,6 +51,7 @@ puts it on the pieces (one undo step).
     type FabricPreset,
     type FabricProperties,
     type FabricSnapshot,
+    type Quilt,
   } from './generated/toile_web.js';
 
   let {
@@ -153,6 +154,16 @@ puts it on the pieces (one undo step).
     }
     colorError = '';
     if (color !== current.color) edit(current, { color });
+  }
+
+  const QUILT_PATTERNS = [
+    ['diamonds', 'quilt.diamonds'],
+    ['squares', 'quilt.squares'],
+    ['channels', 'quilt.channels'],
+  ] as const;
+
+  function setQuilt(current: FabricSnapshot, quilt: Quilt) {
+    engine.dispatch({ type: 'setFabricQuilt', fabric: current.id, quilt });
   }
 
   function remove(current: FabricSnapshot) {
@@ -288,6 +299,29 @@ puts it on the pieces (one undo step).
             bind:value={() => current.properties.thickness, (thickness) => edit(current, { properties: { thickness } })}
           />
         </Prop>
+        {#if current.quilt}
+          <!-- Keyed by the fabric, not by its quilt: a change keeps the controls and their focus. -->
+          {#key current.id}
+            <Prop label={t('fabric.quiltPattern')}>
+              <Select
+                items={QUILT_PATTERNS.map(([value, label]) => ({ value, label: t(label) }))}
+                value={current.quilt.pattern}
+                onchange={(pattern) => setQuilt(current, { ...current.quilt!, pattern: pattern as Quilt['pattern'] })}
+              />
+            </Prop>
+            <Prop label={t('fabric.quiltSize')}>
+              <NumberField
+                aria-label={t('fabric.quiltSize')}
+                unit="mm"
+                min={20}
+                max={200}
+                step={5}
+                precision={0}
+                bind:value={() => current.quilt!.size, (size) => setQuilt(current, { ...current.quilt!, size })}
+              />
+            </Prop>
+          {/key}
+        {/if}
         <Prop label={t('fabric.friction')}>
           <NumberField
             aria-label={t('fabric.friction')}

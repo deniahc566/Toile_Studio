@@ -130,6 +130,7 @@ pub const UNDO_LABELS: &[&str] = &[
     "undo.changeDesignSize",
     "undo.changeFabric",
     "undo.changeFabricColor",
+    "undo.changeQuilt",
     "undo.changeGrainAngle",
     "undo.changeLayer",
     "undo.changeInterfacing",
@@ -308,7 +309,7 @@ mod tests {
         assert_eq!(
             data.len(),
             3 * crate::presets::PRESETS.len()
-                + 2 * 5
+                + 2 * 6
                 + templates.len()
                 + details.len()
                 + crate::template::ATTACH_KINDS.len()

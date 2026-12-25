@@ -566,6 +566,18 @@ No Vietnamese source was checked: the user should review them.
 | show all sizes (nest) | xem chồng các cỡ | plain words for the nest |
 | grade by hand | nhảy mẫu bằng tay | plain words |
 
+### Terms added for ticket 36 of v2: leather and thick fabrics (2026-12-25)
+
+Common trade words; no Vietnamese source was checked: the user should review them.
+
+| English | Tiếng Việt | Source |
+|---|---|---|
+| leather, faux leather | da thuộc, da giả | common words |
+| quilted (cloth) | vải trần bông | the tailors' "trần bông" |
+| quilt pattern, cell size | đường trần, cỡ ô | plain words |
+| diamonds, squares, channels | ô trám, ô vuông, sọc ngang | plain words |
+| the library's heading: Leather and quilted cloth | Da, vải trần bông | plain words |
+
 ### Terms added for v2 ticket 27: interfacing and lining (2026-12-25)
 
 "Interfacing" and "lining" are technical names (the -ing forms are allowed). "keo dựng" and "lót" are the words of the ticket; no other Vietnamese source was checked: the user should review them.

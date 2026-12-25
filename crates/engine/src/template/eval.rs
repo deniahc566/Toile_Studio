@@ -177,6 +177,7 @@ pub struct DraftedPleat {
     pub points: Vec<usize>,
     pub length: f64,
     pub reverse: bool,
+    pub pressed: bool,
 }
 
 /// One side of a drafted seam: the span of a piece's outline from point index `from` to `to` in
@@ -778,6 +779,7 @@ impl Template {
                 points: pleat.points.clone(),
                 length: length * 10.0,
                 reverse: pleat.reverse,
+                pressed: pleat.pressed,
             });
         }
         let mut drafted = DraftedPiece {

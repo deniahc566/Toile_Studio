@@ -82,6 +82,7 @@ pub use fabric::{
     BendingFrom, DEFAULT_PRESET, Fabric, FabricPreset, FabricProperties, FabricSnapshot, PRESETS,
     preset,
 };
+pub use fabric::{QUILT_SIZE_RANGE, Quilt, QuiltPattern};
 pub use flat::{FlatShape, FlatView};
 pub use history::MAX_UNDO_STEPS;
 pub use hit::{HandleHit, PointHit, SegmentHit};
@@ -1438,6 +1439,7 @@ mod tests {
             CommandError::FabricNotFound(FabricId(1)),
             CommandError::PresetNotFound("tweed".into()),
             CommandError::ColorNotValid,
+            CommandError::QuiltNotValid,
             CommandError::FabricValueNotValid(fabric::FabricValue::Shear),
             CommandError::MeasurementNotValid(measurement),
             CommandError::MannequinNotValid(toile_avatar::OutOfRange {

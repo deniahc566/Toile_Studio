@@ -35,6 +35,15 @@ pub enum Weave {
     Cord = 9,
     /// Brushed (fleece, flannel): a soft mottled noise.
     Brushed = 10,
+    /// Leather: pebbled grain, wrinkles, a broad soft highlight (v2 ticket 36; this and the next
+    /// three are the thick materials, `material.wgsl`).
+    Leather = 11,
+    /// Faux leather (a coated cloth): a finer, even grain, shinier.
+    FauxLeather = 12,
+    /// Wool coating: matte, melange, a felted edge.
+    Felt = 13,
+    /// Quilted: puffed cells between stitched seams ([`FabricLook::quilted`]).
+    Quilted = 14,
 }
 
 /// The procedural look of a fabric. Lengths in metres.
@@ -62,6 +71,10 @@ pub struct FabricLook {
     pub sheen: f32,
     pub sheen_power: f32,
     pub sheen_both: bool,
+    /// A quilt's cells (v2 ticket 36): their size (m) and their pattern (1 diamonds, 2 squares,
+    /// 3 channels); 0 for another fabric.
+    pub quilt_size: f32,
+    pub quilt_pattern: u32,
 }
 
 impl FabricLook {
@@ -79,10 +92,61 @@ impl FabricLook {
         sheen: 0.0,
         sheen_power: 16.0,
         sheen_both: true,
+        quilt_size: 0.0,
+        quilt_pattern: 0,
     };
 
     /// The look of the placed pieces of the older tickets (the avatar's muslin): plain weave.
     pub const DEFAULT: Self = Self::BASE;
+
+    /// A thick material (v2 ticket 36): it has its own stages in the shader.
+    pub fn is_material(&self) -> bool {
+        matches!(
+            self.weave,
+            Weave::Leather | Weave::FauxLeather | Weave::Felt | Weave::Quilted
+        )
+    }
+
+    /// The quilt's cells: `size` m, in `pattern` (1 diamonds, 2 squares, 3 channels).
+    pub fn quilted(self, pattern: u32, size: f32) -> Self {
+        Self {
+            quilt_size: size,
+            quilt_pattern: pattern,
+            ..self
+        }
+    }
+
+    /// How high a quilt stands over its seams at the grain coordinates `u`, `v` (m); 0 for another
+    /// fabric. The same shape as `material.wgsl`'s `quilt`.
+    pub fn puff_at(&self, u: f32, v: f32) -> f32 {
+        if self.weave != Weave::Quilted {
+            return 0.0;
+        }
+        let pattern = self.quilt_pattern;
+        let (mut a, mut b) = (u / self.quilt_size, v / self.quilt_size);
+        if pattern == 1 {
+            let turn = std::f32::consts::FRAC_1_SQRT_2;
+            (a, b) = ((a + b) * turn, (b - a) * turn);
+        }
+        let across = |t: f32| {
+            let t = (2.0 * (t - t.floor()) - 1.0).abs();
+            (1.0 - t.powf(2.4)).max(0.04).sqrt()
+        };
+        let first = if pattern == 3 { 1.0 } else { across(a) };
+        // On a seam the profile is 0.2 (the floor above): take it off.
+        self.puff() * ((first * across(b) - 0.2) / 0.8).max(0.0)
+    }
+
+    /// How high final pictures lift the middle of a quilt's cell, m; 0 for
+    /// another fabric. Under the preset's 8 mm thickness, so layers do not cross (the light of
+    /// `material.wgsl` is shaped for up to 9 mm).
+    pub fn puff(&self) -> f32 {
+        if self.weave == Weave::Quilted {
+            (0.13 * self.quilt_size).min(0.006)
+        } else {
+            0.0
+        }
+    }
 }
 
 /// The look of a fabric preset (its key, `toile_engine::PRESETS`), or `None` for an unknown key.
@@ -276,15 +340,37 @@ pub fn preset_look(key: &str) -> Option<FabricLook> {
             ..b
         },
         "wool-coating" => FabricLook {
-            weave: Twill,
-            period: mm(2.6),
+            weave: Felt,
+            period: mm(3.0),
             relief: 0.5,
-            slub: 0.12,
-            slub_length: mm(8.0),
-            fuzz: 0.35,
-            specular: 0.01,
+            fuzz: 0.55,
+            specular: 0.0,
             ..b
         },
+        "leather" => FabricLook {
+            weave: Leather,
+            period: mm(2.0),
+            relief: 0.4,
+            specular: 0.34,
+            power: 14.0,
+            ..b
+        },
+        "faux-leather" => FabricLook {
+            weave: FauxLeather,
+            period: mm(1.3),
+            relief: 0.3,
+            specular: 0.55,
+            power: 45.0,
+            ..b
+        },
+        "quilted" => FabricLook {
+            weave: Quilted,
+            period: mm(0.7),
+            specular: 0.14,
+            power: 14.0,
+            ..b
+        }
+        .quilted(1, mm(60.0)),
         "stretch-twill" => FabricLook {
             weave: Twill,
             period: mm(1.5),
@@ -354,6 +440,7 @@ pub fn fabric_type_look(key: &str) -> Option<FabricLook> {
         "knit" => "cotton-jersey",
         "suiting" => "wool-suiting",
         "heavy-woven" => "cotton-twill",
+        "leather" => "leather",
         _ => return None,
     })
 }
@@ -416,6 +503,14 @@ pub struct Surface {
     pub logos: Vec<TextureMap>,
     /// Topstitch on it (v2 ticket 17), over the logos.
     pub stitches: Vec<Stitching>,
+    /// It has pressed pleats (v2 ticket 24): a still lights the slots between their layers, and
+    /// draws no lip behind the layers that lie under.
+    pub pressed: bool,
+    /// Lines on the pattern (mm) along which the cloth is shaded softly: where a pressed fold
+    /// lies on it (v2 ticket 24).
+    pub shades: Vec<Vec<[f32; 2]>>,
+    /// The thickness of a thick material's cut edge, m (v2 ticket 36); 0 for another fabric.
+    pub thickness: f32,
 }
 
 /// Topstitch of one color on a surface (v2 ticket 17): thread lines on the pattern (mm, the `z, w`
@@ -437,6 +532,9 @@ impl Default for Surface {
             print: None,
             logos: Vec::new(),
             stitches: Vec::new(),
+            pressed: false,
+            shades: Vec::new(),
+            thickness: 0.0,
         }
     }
 }
@@ -453,7 +551,7 @@ impl TextureMap {
 mod tests {
     use super::*;
 
-    const KEYS: [&str; 30] = [
+    const KEYS: [&str; 33] = [
         "silk-organza",
         "polyester-chiffon",
         "cotton-voile",
@@ -484,6 +582,9 @@ mod tests {
         "velvet",
         "denim",
         "canvas",
+        "leather",
+        "faux-leather",
+        "quilted",
     ];
 
     #[test]
@@ -491,6 +592,8 @@ mod tests {
         for key in KEYS {
             let look = preset_look(key).unwrap_or_else(|| panic!("{key}"));
             assert!(look.period > 0.0 && look.period < 0.005, "{key}");
+            let thick = ["leather", "faux-leather", "wool-coating", "quilted"].contains(&key);
+            assert_eq!(look.is_material(), thick, "{key}");
         }
         assert_eq!(preset_look("tweed"), None);
         for key in [
@@ -499,6 +602,7 @@ mod tests {
             "knit",
             "suiting",
             "heavy-woven",
+            "leather",
         ] {
             assert!(fabric_type_look(key).is_some(), "{key}");
         }
@@ -510,6 +614,37 @@ mod tests {
                 assert!(a.weave != b.weave || (a.sheen - b.sheen).abs() > 0.3);
             }
         }
+    }
+
+    #[test]
+    fn a_quilt_stands_up_between_its_seams() {
+        let look = preset_look("quilted").unwrap();
+        let size = 0.06;
+        for pattern in [1, 2, 3] {
+            let look = look.quilted(pattern, size);
+            // A seam runs through the origin; the middle of a cell is half a size from two.
+            assert_eq!(look.puff_at(0.0, 0.0), 0.0, "{pattern}");
+            let middle = if pattern == 1 {
+                [0.0, size * std::f32::consts::FRAC_1_SQRT_2]
+            } else {
+                [size / 2.0, size / 2.0]
+            };
+            let high = look.puff_at(middle[0], middle[1]);
+            assert!((high - look.puff()).abs() < 1.0e-5, "{pattern}: {high}");
+        }
+        assert!(look.puff() > 0.005);
+        assert_eq!(preset_look("denim").unwrap().puff_at(0.03, 0.03), 0.0);
+    }
+
+    #[test]
+    fn a_quilts_cells_leave_the_weave_fields_as_they_are() {
+        // The topstitch's shader reads the slub and the twill of any fabric.
+        let look = preset_look("quilted").unwrap();
+        let cells = look.quilted(2, 0.1);
+        assert_eq!(
+            (cells.slub_length, cells.twill),
+            (look.slub_length, look.twill)
+        );
     }
 
     #[test]

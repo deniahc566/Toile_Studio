@@ -2,8 +2,8 @@
 //! and its numbers: the app sends the input of a mesh job to the mesh worker as one
 //! `Float64Array`.
 
-use toile_engine::Piece;
 use toile_engine::geometry::{Path, Point, Segment};
+use toile_engine::{Piece, PleatLineKind};
 
 use crate::sample::MAX_SEGMENT_EDGES;
 
@@ -23,6 +23,9 @@ pub struct MeshInput {
     /// gives its two sides the same number, so they have matching vertices. Missing entries are
     /// `None`.
     pub segment_edges: Vec<Option<u32>>,
+    /// Places on the outline that have a mesh vertex: the ends of the pressed fold lines of
+    /// pleats (v2 ticket 24), so that they end straight and not at the nearest vertex.
+    pub pins: Vec<Point>,
     /// The same along each segment of each internal line (by line, then segment), for the lines
     /// that a seam sews (v2 ticket 26). Missing entries are `None`.
     pub line_edges: Vec<Vec<Option<u32>>>,
@@ -36,6 +39,7 @@ impl MeshInput {
             internal_lines: Vec::new(),
             edge_length,
             segment_edges: Vec::new(),
+            pins: Vec::new(),
             line_edges: Vec::new(),
         }
     }
@@ -62,6 +66,15 @@ impl MeshInput {
         input
             .internal_lines
             .extend(pleat_lines.map(|line| line.path()));
+        for full in &geometry.pleats {
+            if piece.pleat(full.pleat).is_some_and(|p| p.pressed()) {
+                let folds = full
+                    .lines
+                    .iter()
+                    .filter(|l| l.kind != PleatLineKind::Placement);
+                input.pins.extend(folds.map(|line| line.to));
+            }
+        }
         input
     }
 
@@ -116,6 +129,8 @@ impl MeshInput {
                 out.push(f64::from(edges.unwrap_or(0)));
             }
         }
+        // The pins last, and nothing without them.
+        out.extend(self.pins.iter().flat_map(|p| [p.x, p.y]));
         out
     }
 
@@ -184,9 +199,11 @@ impl MeshInput {
             internal_lines.push(path);
             line_edges.push(edges);
         }
-        if at != numbers.len() {
+        let rest = numbers.get(at..).unwrap_or_default();
+        if rest.len() % 2 != 0 || !rest.iter().all(|v| v.is_finite()) {
             return Err("numbers after the mesh input".into());
         }
+        let pins = rest.chunks(2).map(|p| Point::new(p[0], p[1])).collect();
         if segment_edges.iter().all(Option::is_none) {
             segment_edges.clear();
         }
@@ -198,6 +215,7 @@ impl MeshInput {
             internal_lines,
             edge_length,
             segment_edges,
+            pins,
             line_edges,
         })
     }

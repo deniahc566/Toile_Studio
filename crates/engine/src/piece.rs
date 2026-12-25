@@ -35,6 +35,7 @@ pub(crate) use lines::SegmentAt;
 pub use lines::{InternalLine, ON_OUTLINE_TOLERANCE};
 pub(crate) use motion::Motion;
 pub use notches::{NOTCH_DEPTH, Notch};
+pub(crate) use pleats::knife_starts;
 pub use pleats::{
     PLEAT_DEPTH, PLEAT_LENGTH, Pleat, PleatKind, PleatLine, PleatLineKind, PleatShape, PleatSize,
 };

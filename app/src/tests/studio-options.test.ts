@@ -48,7 +48,7 @@ describe("the design editor's toolbar (v2, ticket 03)", () => {
     expect(option.value).toBe(defaultFabricPreset());
     // The library, by fabric type; with a heading per type.
     expect(option.items.length).toBe(fabricPresets().length);
-    expect(new Set(option.items.map((item) => item.group))).toEqual(new Set(['Light wovens', 'Medium wovens', 'Knits', 'Suiting and wool', 'Heavy wovens']));
+    expect(new Set(option.items.map((item) => item.group))).toEqual(new Set(['Light wovens', 'Medium wovens', 'Knits', 'Suiting and wool', 'Heavy wovens', 'Leather and quilted cloth']));
   });
 
   it('a library fabric goes on all the pieces as one copy; a second choice of it uses that copy; the default fabric is no fabric', () => {
