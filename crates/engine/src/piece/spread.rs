@@ -343,13 +343,9 @@ impl Piece {
         if whole {
             // The old dart closes: its legs go, and its two points are one.
             self.darts.retain(|d| d.id() != dart.id());
-            let (i, kept, gone) = (self.segment_index(a).expect("the apex"), s, e);
+            let i = self.segment_index(a).expect("the apex");
             self.outline.remove(i);
-            let (kept, gone) = if go_forward {
-                (kept, gone)
-            } else {
-                (gone, kept)
-            };
+            let (kept, gone) = if go_forward { (s, e) } else { (e, s) };
             if self.points[&s].distance(self.points[&e]) < VERTEX_SNAP {
                 let dead = self.segment_index(gone).expect("an outline point");
                 let segment = self.outline.remove(dead);
@@ -411,7 +407,7 @@ impl Piece {
 
     /// Opens the piece along the cut lines `lines` (each between two outline points: the closed
     /// end, the open end, and how much it opens: degrees about the closed end, or mm when
-    /// `parallel`). The fold, or the part with the middle of the piece, stays.
+    /// `parallel`). The fold, or the part with the grainline, stays.
     pub(crate) fn spread(
         &mut self,
         lines: &[(PointId, PointId, f64)],
