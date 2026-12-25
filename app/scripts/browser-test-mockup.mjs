@@ -197,7 +197,7 @@ export async function mockupChecks(h) {
 
     const dialog = await openExport(page, 'Export mockup images', 'Export mockup images');
     for (const [group, name] of [['Avatar', 'On the avatar'], ['Background', 'White'], ['Size', '2048 px'], ['Colorways', 'All colorways (2)']]) {
-      const radio = dialog.getByRole('group', { name: group }).getByRole('radio', { name });
+      const radio = dialog.getByRole('group', { name: group }).getByRole('radio', { name, exact: true });
       assert.equal(await radio.getAttribute('aria-checked'), 'true', `${group}: ${name} is the default`);
     }
     await axe(page, 'the mockup dialog');
@@ -342,7 +342,7 @@ export async function mockupChecks(h) {
 
     const dialog = await openExport(page, 'Export mockup images', 'Export mockup images');
     for (const [group, name] of [['Quality', 'Final'], ['Light', 'Soft box']]) {
-      const radio = dialog.getByRole('group', { name: group }).getByRole('radio', { name });
+      const radio = dialog.getByRole('group', { name: group }).getByRole('radio', { name, exact: true });
       assert.equal(await radio.getAttribute('aria-checked'), 'true', `${group}: ${name} is the default`);
     }
     const finer = dialog.getByRole('switch', { name: 'Finer cloth (takes longer)' });
