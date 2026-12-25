@@ -468,9 +468,8 @@ fn color_of(number: u32) -> usize {
 /// The end of the segment from `start`, on the outline or on an inner line (v2 ticket 26).
 fn end_of(piece: &Piece, start: PointId) -> Option<PointId> {
     piece.segment_end(start).or_else(|| {
-        let points = piece.line_of_point(start)?.points();
-        let at = points.iter().position(|&p| p == start)?;
-        points.get(at + 1).copied()
+        let (line, at) = piece.index_in_line(start)?;
+        line.points().get(at + 1).copied()
     })
 }
 

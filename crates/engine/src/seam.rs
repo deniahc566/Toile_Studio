@@ -53,7 +53,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::command::Command;
 use crate::error::CommandError;
-use crate::geometry::{Path, Point, Segment};
+use crate::geometry::{Path, Point, Segment, add, scale, sub};
 use crate::id::TrimId;
 use crate::id::{IdSource, PieceId, PointId, SeamId};
 use crate::piece::InternalLine;
@@ -346,7 +346,7 @@ impl Piece {
     }
 
     /// The inner line that has `point`, and the point's place in it.
-    pub(crate) fn index_in_line(&self, point: PointId) -> Option<(&InternalLine, usize)> {
+    pub fn index_in_line(&self, point: PointId) -> Option<(&InternalLine, usize)> {
         let line = self.line_of_point(point)?;
         let at = line.points().iter().position(|&p| p == point)?;
         Some((line, at))
@@ -978,17 +978,45 @@ fn overlap(a: &EdgeSpan, segments_a: &[PointId], b: &EdgeSpan, segments_b: &[Poi
         && segments_a.iter().any(|s| segments_b.contains(s))
 }
 
-/// Whether side B runs the same way as side A (from `b.from`), by the lines from the start to the
-/// end of each: for two pieces that lie on each other. `None` where a side ends where it starts.
+/// Whether side B runs the same way as side A (from `b.from`), for two pieces that lie on each
+/// other: the way in which the two shapes fit with a turn and a shift (a piece may be drawn
+/// turned). Where both ways fit alike (two straight sides), the way of the lines from the start to
+/// the end of each; `None` where a side ends where it starts.
 fn same_way(piece_a: &Piece, a: &EdgeSpan, piece_b: &Piece, b: &EdgeSpan) -> Option<bool> {
-    let chord = |piece: &Piece, span: &EdgeSpan| {
-        let side = piece.edge(span)?;
-        let (from, to) = (side.at_length(0.0).0, side.at_length(side.length).0);
-        Some((to.x - from.x, to.y - from.y, side.length))
+    const PLACES: u32 = 16;
+    let (side_a, side_b) = (piece_a.edge(a)?, piece_b.edge(b)?);
+    let places = |side: &SpanGeometry, reverse: bool| -> Vec<Point> {
+        (0..=PLACES)
+            .map(|k| {
+                let k = if reverse { PLACES - k } else { k };
+                side.at_length(side.length * f64::from(k) / f64::from(PLACES))
+                    .0
+            })
+            .collect()
     };
-    let ((ax, ay, al), (bx, by, bl)) = (chord(piece_a, a)?, chord(piece_b, b)?);
-    let dot = ax * bx + ay * by;
-    (dot.abs() > 0.01 * al * bl).then_some(dot > 0.0)
+    let from = places(&side_a, false);
+    // What is left after the best turn and shift of the one onto the other, mm (root mean square).
+    let left = |to: &[Point]| {
+        let n = to.len() as f64;
+        let middle = |p: &[Point]| scale(p.iter().copied().fold(Point::default(), add), 1.0 / n);
+        let (m, o) = (middle(&from), middle(to));
+        let (mut c, mut s, mut size) = (0.0, 0.0, 0.0);
+        for (&p, &q) in from.iter().zip(to) {
+            let (p, q) = (sub(p, m), sub(q, o));
+            c += p.x * q.x + p.y * q.y;
+            s += p.x * q.y - p.y * q.x;
+            size += p.x * p.x + p.y * p.y + q.x * q.x + q.y * q.y;
+        }
+        ((size - 2.0 * f64::hypot(c, s)).max(0.0) / n).sqrt()
+    };
+    let (ahead, back) = (left(&places(&side_b, false)), left(&places(&side_b, true)));
+    if (ahead - back).abs() > 1.0 {
+        return Some(ahead < back);
+    }
+    let chord = |side: &SpanGeometry| sub(side.at_length(side.length).0, side.at_length(0.0).0);
+    let (a, b) = (chord(&side_a), chord(&side_b));
+    let dot = a.x * b.x + a.y * b.y;
+    (dot.abs() > 0.01 * side_a.length * side_b.length).then_some(dot > 0.0)
 }
 
 #[cfg(test)]
@@ -1143,6 +1171,54 @@ mod tests {
             ease: None,
         };
         assert_eq!(seam.color(), 0);
+    }
+
+    /// A pocket drawn upside down is sewn the same: the shapes of the two sides say which end
+    /// goes where.
+    #[test]
+    fn a_piece_drawn_upside_down_is_sewn_onto_the_line_without_a_twist() {
+        for degrees in [0.0, 90.0, 180.0] {
+            let (mut engine, _, _) = engine();
+            let host = piece_id(&engine, 0);
+            engine
+                .apply(Command::AddInternalLine {
+                    piece: host,
+                    points: vec![p(20.0, 10.0), p(20.0, 40.0), p(50.0, 40.0), p(50.0, 10.0)],
+                })
+                .unwrap();
+            let line = engine.piece(host).unwrap().internal_lines()[0]
+                .points()
+                .to_vec();
+            engine
+                .apply(Command::AddPiece {
+                    points: vec![p(200.0, 0.0), p(230.0, 0.0), p(230.0, 30.0), p(200.0, 30.0)],
+                    name: "Pocket".into(),
+                })
+                .unwrap();
+            let pocket = engine.pieces().last().unwrap();
+            let id = pocket.id();
+            let at: Vec<PointId> = pocket.outline().iter().map(|s| s.start).collect();
+            engine
+                .apply(Command::RotatePieces {
+                    pieces: vec![id],
+                    angle: degrees,
+                })
+                .unwrap();
+            let side = EdgeSpan {
+                piece: id,
+                from: at[1],
+                to: at[0],
+                mirrored: false,
+            };
+            engine
+                .apply(Command::AddSeam {
+                    a: side,
+                    b: span(&engine, 0, line[0], line[3]),
+                })
+                .unwrap();
+            // The pocket's right side goes to the right end of the line, however it was drawn.
+            assert_eq!(engine.seams()[0].b_start(), line[3], "{degrees}");
+        }
     }
 
     /// v2 ticket 26: a side can be a span of an inner line: a pocket's sides and bottom on the U
