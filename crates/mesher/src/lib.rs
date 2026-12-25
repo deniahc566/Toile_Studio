@@ -277,8 +277,44 @@ mod tests {
         }
     }
 
+    /// v2 ticket 24: the columns follow the edge length: fine for a fine mesh (no edge longer
+    /// than asked), and no slivers in a coarse one.
+    #[test]
+    fn the_columns_follow_the_edge_length() {
+        let corners = [(0.0, 0.0), (200.0, 0.0), (200.0, 300.0), (0.0, 300.0)];
+        let outline: Vec<(Point, Segment)> = (0..4)
+            .map(|i| {
+                let [from, to] = [corners[i], corners[(i + 1) % 4]].map(|(x, y)| Point::new(x, y));
+                (from, Segment::Line { to })
+            })
+            .collect();
+        for h in [5.0, 10.0, 20.0, 40.0] {
+            let mut input = MeshInput::new(outline.clone(), h);
+            // Two pleat folds of 20 mm.
+            for x in [60.0, 80.0, 100.0, 140.0, 160.0, 180.0] {
+                let [from, to] = [Point::new(x, 0.0), Point::new(x, 300.0)];
+                input.internal_lines.push(toile_engine::geometry::Path {
+                    start: from,
+                    segments: vec![Segment::Line { to }],
+                    closed: false,
+                });
+                input.pins.push(to);
+            }
+            let mesh = mesh(&input).unwrap();
+            let longest = mesh
+                .each_edge()
+                .map(|[a, b]| mesh.positions[a as usize].distance(mesh.positions[b as usize]))
+                .fold(0.0, f64::max);
+            let smallest = mesh.quality().min_angle;
+            println!("h {h}: longest {longest:.1}, smallest angle {smallest:.1}");
+            assert!(longest <= 1.6 * h, "h {h}: {longest}");
+            assert!(smallest >= 18.0, "h {h}: {smallest}");
+        }
+    }
+
     /// v2 ticket 24: between two pressed fold lines (lines that end on a pin) the vertices stand
-    /// in columns that run with them, about 10 mm apart, so that the folds have no teeth.
+    /// in columns that run with them, about half the edge length apart (10 mm for the app's 20),
+    /// so that the folds have no teeth.
     #[test]
     fn pressed_fold_lines_are_meshed_in_columns() {
         let corners = [(0.0, 0.0), (200.0, 0.0), (200.0, 300.0), (0.0, 300.0)];
@@ -288,7 +324,7 @@ mod tests {
                 (from, Segment::Line { to })
             })
             .collect();
-        let mut input = MeshInput::new(outline, 15.0);
+        let mut input = MeshInput::new(outline, 20.0);
         // Two lines that lean 6 mm, 30 mm apart.
         for x in [80.0, 110.0] {
             let [from, to] = [Point::new(x, 0.0), Point::new(x + 6.0, 300.0)];
@@ -312,7 +348,7 @@ mod tests {
         }
         // A vertex about every edge length down each of the two columns.
         assert!(
-            columns.iter().all(|&n| (17..=21).contains(&n)),
+            columns.iter().all(|&n| (13..=17).contains(&n)),
             "{columns:?}"
         );
     }

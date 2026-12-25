@@ -25,7 +25,7 @@ use spade::handles::FixedVertexHandle;
 use spade::{
     AngleLimit, ConstrainedDelaunayTriangulation, Point2, RefinementParameters, Triangulation,
 };
-use toile_engine::geometry::Point;
+use toile_engine::geometry::{Point, distance_to_segment};
 
 use crate::MeshError;
 use crate::check::{EdgeGrid, LoopProblem, check_simple_loop, orient, polygon_area};
@@ -496,13 +496,14 @@ fn lattice(boundary: &[Point], lines: &EdgeGrid, h: f64) -> Vec<Point> {
     points
 }
 
-/// How far apart the columns of vertices between two pressed fold lines are, mm.
-const COLUMN: f64 = 10.0;
+/// How far apart the columns of vertices between two pressed fold lines are, × h: 10 mm for the
+/// app's 20 mm.
+const COLUMN: f64 = 0.5;
 /// Two fold lines farther apart than this have the plain lattice between them, mm.
 const WIDEST_BAND: f64 = 150.0;
 
 /// Between each two neighbouring pressed fold lines the lattice points give way to columns that
-/// run with the lines, about [`COLUMN`] apart, a point every `h` down each (v2 ticket 24): a
+/// run with the lines, about [`COLUMN`] · h apart, a point every `h` down each (v2 ticket 24): a
 /// mesh that goes across a fold of a few centimetres gives it teeth.
 fn columns(
     boundary: &[Point],
@@ -547,7 +548,7 @@ fn columns(
         })
     });
     for (l, r) in &bands {
-        let count = ((middle(r) - middle(l)) / COLUMN).round().max(1.0) as u32;
+        let count = ((middle(r) - middle(l)) / (COLUMN * h)).round().max(1.0) as u32;
         let (from, to) = (l.2.max(r.2), l.3.min(r.3));
         for k in 1..count {
             let offset = if k % 2 == 1 { 0.5 * h } else { 0.0 };
@@ -558,9 +559,9 @@ fn columns(
                 let point = from_frame(left + (right - left) * f64::from(k) / f64::from(count), v);
                 // As far from the outline as a lattice point: nearer ones make slivers in the
                 // band along a seam.
-                if inside(boundary, point)
+                if contains(boundary, point)
                     && distance(boundary, point) >= MARGIN * h
-                    && !lines.any_within(point, 0.4 * COLUMN)
+                    && !lines.any_within(point, 0.4 * COLUMN * h)
                 {
                     points.push(point);
                 }
@@ -573,27 +574,8 @@ fn columns(
 fn distance(polygon: &[Point], p: Point) -> f64 {
     let n = polygon.len();
     (0..n)
-        .map(|i| {
-            let (a, b) = (polygon[i], polygon[(i + 1) % n]);
-            let [ex, ey] = [b.x - a.x, b.y - a.y];
-            let t = ((p.x - a.x) * ex + (p.y - a.y) * ey) / (ex * ex + ey * ey);
-            let t = t.clamp(0.0, 1.0);
-            p.distance(Point::new(a.x + t * ex, a.y + t * ey))
-        })
+        .map(|i| distance_to_segment(p, polygon[i], polygon[(i + 1) % n]))
         .fold(f64::INFINITY, f64::min)
-}
-
-/// True if `p` is inside the closed polygon (even-odd).
-fn inside(polygon: &[Point], p: Point) -> bool {
-    let n = polygon.len();
-    (0..n)
-        .filter(|&i| {
-            let (a, b) = (polygon[i], polygon[(i + 1) % n]);
-            (a.y > p.y) != (b.y > p.y) && p.x < a.x + (p.y - a.y) / (b.y - a.y) * (b.x - a.x)
-        })
-        .count()
-        % 2
-        == 1
 }
 
 /// The mesh: the triangles inside the outline, with the outline vertices first.
