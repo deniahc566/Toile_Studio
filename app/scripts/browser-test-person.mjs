@@ -283,11 +283,15 @@ export async function personChecks(h) {
     await page.getByTestId('studio').waitFor();
     await waitForCanvasData(page, 'simulation', 'rest', 900_000);
     await waitForPerson(page);
+    // Final pictures with few samples and the cloth as it is: v2 ticket 32's check has the rest.
+    await page.evaluate(() => (window.__toileFinalSamples = 4));
     const front = async (kind) => {
       await page.getByRole('button', { name: 'Export', exact: true }).click();
       await page.getByRole('menuitem', { name: 'Export mockup images' }).click();
       const dialog = page.getByRole('dialog', { name: 'Export mockup images' });
       await dialog.getByRole('radio', { name: kind }).click();
+      const finer = dialog.getByRole('switch', { name: 'Finer cloth (takes longer)' });
+      if ((await finer.getAttribute('aria-checked')) === 'true') await finer.click();
       await dialog.getByRole('button', { name: 'Make images' }).click();
       await dialog.getByText(/images are ready/).waitFor({ timeout: 900_000 });
       const zip = await downloaded(page, () => dialog.getByRole('button', { name: 'Download zip' }).click());
