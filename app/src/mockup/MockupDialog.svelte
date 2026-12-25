@@ -42,6 +42,7 @@ the work, so the files are not saved by themselves. This code loads when a menu 
   // Images are final (v2 ticket 32) unless the user asks for quick ones; a video, which is 180 pictures, the other way.
   let imageQuality = $state<'final' | 'quick'>('final');
   let videoQuality = $state<'final' | 'quick'>('quick');
+  const LIGHT_NAMES = { softbox: 'mockup.light.softbox', window: 'mockup.light.window', dramatic: 'mockup.light.dramatic' } as const;
   let light = $state<LightSetup>('softbox');
   let fineCloth = $state(true);
   const supported = $derived(open && (viewport.wasm?.studioSupported ?? false));
@@ -278,7 +279,7 @@ the work, so the files are not saved by themselves. This code loads when a menu 
               <span class="label">{t('mockup.light')}</span>
               <SegmentedControl
                 label={t('mockup.light')}
-                items={LIGHTS.map((value) => ({ value, label: t(`mockup.light.${value}`) }))}
+                items={LIGHTS.map((value) => ({ value, label: t(LIGHT_NAMES[value]) }))}
                 value={light}
                 onchange={(value) => (light = value as LightSetup)}
               />

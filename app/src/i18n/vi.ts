@@ -269,7 +269,7 @@ export const vi: Record<MessageKey, string> = {
   'mockup.light.window': 'Cửa sổ',
   'mockup.light.dramatic': 'Tương phản',
   'mockup.finalHint': 'Bóng đổ mềm, mép vải có độ dày, đường nét mịn. Mất thời gian hơn.',
-  'mockup.noFinal': 'Trình duyệt này không tạo được ảnh hoàn thiện: ảnh không có bóng đổ mềm.',
+  'mockup.noFinal': 'Trình duyệt này không hỗ trợ ảnh hoàn thiện. Ảnh không có bóng đổ mềm.',
   'mockup.secondsLeft': 'Còn khoảng {count} giây',
   'mockup.minutesLeft': 'Còn khoảng {count} phút',
   'mockup.waiting': 'Toile đang chờ vải đứng yên.',

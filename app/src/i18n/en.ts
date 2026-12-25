@@ -268,7 +268,7 @@ export const en = {
   'mockup.light.window': 'Window',
   'mockup.light.dramatic': 'Dramatic',
   'mockup.finalHint': 'Soft shadows, edges with thickness, smooth lines. It takes more time.',
-  'mockup.noFinal': 'This browser cannot make final pictures: they have no soft shadows.',
+  'mockup.noFinal': 'This browser cannot make final pictures. The pictures have no soft shadows.',
   'mockup.secondsLeft': 'About {count} s left',
   'mockup.minutesLeft': 'About {count} min left',
   'mockup.waiting': 'Toile waits until the cloth is at rest.',
