@@ -1281,7 +1281,7 @@ const DRAPE_AT_5_MM: [(&str, f64); 33] = [
     ("canvas", 94.9),
     ("quilted", 96.6),
     ("faux-leather", 91.0),
-    ("leather", 91.3),
+    ("leather", 92.5),
 ];
 
 /// The DC of a preset at 5 mm, from [`DRAPE_AT_5_MM`] (%).

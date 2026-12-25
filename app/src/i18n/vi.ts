@@ -1298,7 +1298,7 @@ export const vi: Record<MessageKey, string> = {
   'preset.canvas.assumed': 'Định lượng 340 g/m² (10 oz/yd²), trong khoảng đó. Độ dài uốn 42 mm (sợi dọc) và 38 mm (sợi ngang): cứng hơn denim (32–36 mm, đã đo). E100 1,5 % và 3 %, độ trượt 2,5 gf/(cm·độ) (trong khoảng 0,31–4,15 của Alam và cộng sự 2019), độ dày 0,8 mm, ma sát 0,45: không đo.',
   'preset.leather.name': 'Da thuộc',
   'preset.leather.source': 'Da cừu may mặc: độ dày 0,64–0,96 mm, hệ số rủ 47–70 % (Memon và cộng sự 2021, Materials 14:4553), đọc trong đoạn trích của công cụ tìm kiếm.',
-  'preset.leather.assumed': 'Độ dày 0,9 mm, trong khoảng đó. Định lượng 600 g/m². Độ dài uốn 33 mm cả hai chiều: cứng hơn da cừu mềm của nghiên cứu, như da may áo khoác. E100 3 % và 4 %, độ trượt 300 N/m, ma sát 0,55: không đo.',
+  'preset.leather.assumed': 'Độ dày 0,9 mm, trong khoảng đó. Định lượng 450 g/m². Độ dài uốn 34 mm cả hai chiều: cứng hơn da cừu mềm của nghiên cứu, như da may áo khoác. E100 3 % và 4 %, độ trượt 250 N/m, ma sát 0,55: không đo.',
   'preset.faux-leather.name': 'Da giả',
   'preset.faux-leather.source': 'Vải tráng PU: 0,68–1,28 mm và 288–547 g/m² (một nghiên cứu của Hàn Quốc về da nhân tạo); da tráng PU 1,02–1,20 mm và 397–546 g/m². Đều đọc trong đoạn trích của công cụ tìm kiếm.',
   'preset.faux-leather.assumed': 'Độ dày 1,0 mm và định lượng 420 g/m², trong các khoảng đó. Độ dài uốn 34 mm (sợi dọc) và 32 mm (sợi ngang), E100 3 % và 5 %, độ trượt 200 N/m, ma sát 0,45: không đo.',

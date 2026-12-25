@@ -1297,7 +1297,7 @@ export const en = {
   'preset.canvas.assumed': 'Weight 340 g/m² (10 oz/yd²), in that range. Bending length 42 mm (warp) and 38 mm (weft): stiffer than the denim (32–36 mm, measured). E100 1.5 % and 3 %, shear 2.5 gf/(cm·degree) (inside 0.31–4.15, Alam et al. 2019), thickness 0.8 mm, friction 0.45: not measured.',
   'preset.leather.name': 'Leather',
   'preset.leather.source': 'Sheep garment leather: thickness 0.64 to 0.96 mm and drape coefficient 47 to 70 % (Memon et al. 2021, Materials 14:4553), read in a search excerpt.',
-  'preset.leather.assumed': 'Thickness 0.9 mm, in that range. Weight 600 g/m². Bending length 33 mm both ways: stiffer than the soft sheep leathers of the study, as a jacket leather. E100 3 % and 4 %, shear 300 N/m, friction 0.55: not measured.',
+  'preset.leather.assumed': 'Thickness 0.9 mm, in that range. Weight 450 g/m². Bending length 34 mm both ways: stiffer than the soft sheep leathers of the study, as a jacket leather. E100 3 % and 4 %, shear 250 N/m, friction 0.55: not measured.',
   'preset.faux-leather.name': 'Faux leather',
   'preset.faux-leather.source': 'PU coated fabrics: 0.68 to 1.28 mm and 288 to 547 g/m² (a Korean study of artificial leathers); PU coated leathers 1.02 to 1.20 mm and 397 to 546 g/m². Both read in search excerpts.',
   'preset.faux-leather.assumed': 'Thickness 1.0 mm and weight 420 g/m², in those ranges. Bending length 34 mm (warp) and 32 mm (weft), E100 3 % and 5 %, shear 200 N/m, friction 0.45: not measured.',

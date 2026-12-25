@@ -375,11 +375,11 @@ export async function fabricChecks(h) {
     await search.waitFor();
     await page.waitForFunction(() => document.activeElement?.matches('input[type="search"]'), null, { timeout: 5_000 });
     const text = (await list.innerText()).replace(/\s+/g, ' ');
-    const headings = ['Light wovens', 'Medium wovens', 'Knits', 'Suiting and wool', 'Heavy wovens'];
+    const headings = ['Light wovens', 'Medium wovens', 'Knits', 'Suiting and wool', 'Heavy wovens', 'Leather and padding'];
     const at = headings.map((f) => text.indexOf(f));
     assert.ok(at.every((i, n) => i >= 0 && (n === 0 || i > at[n - 1])), `the headings in order: ${text}`);
     const presets = await list.getByRole('option').count();
-    assert.ok(presets >= 30, `${presets} presets`);
+    assert.ok(presets >= 33, `${presets} presets`);
     await axe(page, 'the Add fabric picker with its search field');
     await shot(page, 'library-search');
 
@@ -407,6 +407,44 @@ export async function fabricChecks(h) {
     const gaps = await page.evaluate(() => window.__toileSimulation.seams());
     console.log(`      Cotton fleece: at rest after ${((Date.now() - started) / 1000).toFixed(1)} s, seam gap ${(gaps.maxGap * 1000).toFixed(2)} mm`);
     assert.ok(gaps.maxGap < 1.5e-3, `a seam is ${gaps.maxGap} m open`);
+    assert.deepEqual(problems, []);
+    await context.close();
+  });
+
+  await check('Fabric (v2 ticket 36): a quilted fabric has a pattern and a cell size that the 3D view shows; undo; leather; axe', async () => {
+    const { context, page, problems } = await openSampleIn3d();
+    await page.getByRole('treeitem', { name: /Front/ }).first().click();
+    await page.getByRole('treeitem', { name: /Back/ }).first().click({ modifiers: ['Shift'] });
+    const pattern = page.getByRole('combobox', { name: 'Quilting' });
+    await addFabric(page, 'Leather');
+    assert.equal(await pattern.count(), 0, 'no quilting for a leather');
+    await addFabric(page, 'Quilted');
+    assert.match(await pattern.innerText(), /Diamonds/);
+    const size = page.getByRole('spinbutton', { name: 'Cell size' });
+    assert.equal(await size.inputValue(), '60');
+    /** The canvas's pixels, as one number for each. */
+    const look = async () => {
+      const pic = await picture(page);
+      const pixels = [];
+      for (let y = 2; y < pic.box.height * 0.75; y += 2) {
+        for (let x = 2; x < pic.box.width - 2; x += 2) pixels.push(pic.at(x, y).slice(0, 3).join());
+      }
+      return pixels;
+    };
+    const changed = (a, b) => a.filter((pixel, i) => pixel !== b[i]).length;
+    const diamonds = await look();
+    await pattern.click();
+    await page.getByRole('option', { name: 'Channels' }).click();
+    const channels = await look();
+    assert.ok(changed(diamonds, channels) > 500, `the view shows the channels: ${changed(diamonds, channels)} px`);
+    assert.equal(await undoLabel(page), 'Undo change quilting');
+    await size.fill('120');
+    await size.press('Enter');
+    assert.ok(changed(channels, await look()) > 500, 'the view shows the larger cells');
+    await page.keyboard.press('Control+z');
+    await page.waitForFunction(() => document.querySelector('[aria-label="Cell size"]')?.value === '60');
+    await axe(page, 'the Fabric panel of a quilted fabric');
+    await shot(page, 'quilted');
     assert.deepEqual(problems, []);
     await context.close();
   });
