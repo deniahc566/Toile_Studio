@@ -534,8 +534,9 @@ fn cloth_light(in: ClothOut, front: bool, image_color: vec4<f32>) -> vec3<f32> {
     let facing = max(dot(n, to_eye), 0.0);
     let rim = pow(1.0 - facing, 3.0) * 0.12;
     let fuzz = pow(1.0 - facing, 2.0) * cloth.fibre.w;
-    var color = albedo * (hemisphere + frame.key.rgb * diffuse) + frame.key.rgb * (specular + sheen * mix(vec3<f32>(1.0), albedo * 2.0, 0.5)) + frame.sky.rgb * rim + mix(albedo, vec3<f32>(1.0), 0.35) * fuzz * (hemisphere + frame.key.rgb * 0.5);
-    color += gloss_light(n, to_eye, albedo, cloth.shine);
+    let body = albedo * (hemisphere + frame.key.rgb * diffuse);
+    let shine = frame.key.rgb * (specular + sheen * mix(vec3<f32>(1.0), albedo * 2.0, 0.5));
+    var color = gloss_light(body, shine, n, to_eye, albedo, cloth.shine) + frame.sky.rgb * rim + mix(albedo, vec3<f32>(1.0), 0.35) * fuzz * (hemisphere + frame.key.rgb * 0.5);
     // Selection: the selection color at the silhouette, a light tint elsewhere.
     let edge = pow(1.0 - abs(dot(n0, to_eye)), 2.0);
     color = mix(color, cloth.highlight.rgb, cloth.highlight.a * (0.18 + 0.82 * edge));

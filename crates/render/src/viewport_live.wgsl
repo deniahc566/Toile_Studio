@@ -12,9 +12,9 @@ fn ambient(n: vec3<f32>) -> vec3<f32> {
     return mix(frame.ground_light.rgb, frame.sky.rgb, n.y * 0.5 + 0.5);
 }
 
-// What a shiny fabric mirrors of the studio around it.
-fn gloss_light(n: vec3<f32>, to_eye: vec3<f32>, albedo: vec3<f32>, shine: vec4<f32>) -> vec3<f32> {
-    return vec3<f32>(0.0);
+// The body color with the highlights on it. (A still changes it for a shiny fabric.)
+fn gloss_light(body: vec3<f32>, shine: vec3<f32>, n: vec3<f32>, to_eye: vec3<f32>, albedo: vec3<f32>, look: vec4<f32>) -> vec3<f32> {
+    return body + shine;
 }
 
 fn least_light(inside: f32) -> vec3<f32> {

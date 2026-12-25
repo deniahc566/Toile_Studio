@@ -74,15 +74,20 @@ fn least_light(inside: f32) -> vec3<f32> {
     return studio.sky.rgb * select(0.0, 1.1, inside > 0.0);
 }
 
-// What a shiny fabric mirrors of the room: the more, the more sheen and specular light it has.
-fn gloss_light(n: vec3<f32>, to_eye: vec3<f32>, albedo: vec3<f32>, shine: vec4<f32>) -> vec3<f32> {
-    let weight = clamp(shine.z * 0.9 + shine.x * 0.8 - 0.08, 0.0, 0.8);
-    if weight <= 0.0 {
-        return vec3<f32>(0.0);
-    }
+// A shiny fabric mirrors the soft box: where it turns toward the light it has a bright band, where
+// it turns away it is darker than a matte cloth. Flat toward the camera it keeps its color, with no
+// light added, so a light satin does not go white. The more sheen and specular light the fabric
+// has, the stronger; a matte fabric is as it was.
+fn gloss_light(body: vec3<f32>, shine: vec3<f32>, n: vec3<f32>, to_eye: vec3<f32>, albedo: vec3<f32>, look: vec4<f32>) -> vec3<f32> {
+    let weight = clamp((look.z * 0.9 + look.x * 0.8 - 0.08) / 0.8, 0.0, 1.0);
     let r = reflect(-to_eye, n);
-    let graze = pow(1.0 - max(dot(n, to_eye), 0.0), 2.0);
-    let box = pow(max(dot(r, studio.key_dir.xyz), 0.0), 5.0) * key_seen;
-    let light = studio.key.rgb * box + room(r) * (0.25 + 0.75 * graze) * sky_seen;
-    return light * mix(vec3<f32>(1.0), albedo * 2.5, 0.55) * weight * 0.45;
+    let key = studio.key_dir.xyz;
+    // 0 for cloth that faces the camera, up toward the light, down away from it.
+    let turn = dot(r, key) - dot(to_eye, key);
+    let trough = 1.0 - 0.5 * weight * clamp(-turn * 1.4, 0.0, 0.75);
+    let color = body * trough * (1.0 - 0.14 * weight) + shine * (1.0 - 0.95 * weight);
+    // The band: toward a lighter tone of the fabric's own color, never past white.
+    let band = smoothstep(0.04, 0.34, turn) * key_seen * weight;
+    let lit = min(albedo * 1.8 + vec3<f32>(0.02), vec3<f32>(0.95));
+    return color + max(lit - color, vec3<f32>(0.0)) * band * 0.7;
 }
