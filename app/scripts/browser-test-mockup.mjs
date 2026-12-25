@@ -200,6 +200,8 @@ export async function mockupChecks(h) {
     }
     await axe(page, 'the mockup dialog');
     await shot(page, 'mockup-dialog');
+    // The references are quick pictures; the final ones have their own check (v2 ticket 32).
+    await dialog.getByRole('radio', { name: 'Quick' }).click();
     let start = Date.now();
     await dialog.getByRole('button', { name: 'Make images' }).click();
     await dialog.getByText('6 images are ready.').waitFor({ timeout: 300_000 });
@@ -308,6 +310,7 @@ export async function mockupChecks(h) {
     const dialog = await openExport(page, 'Export mockup images', 'Export mockup images');
     assert.deepEqual(await targetProblems(page, '[role="dialog"]'), [], 'the options');
     await dialog.getByRole('radio', { name: '1024 px' }).click();
+    await dialog.getByRole('radio', { name: 'Quick' }).click();
     await dialog.getByRole('button', { name: 'Make images' }).click();
     await dialog.getByText('3 images are ready.').waitFor({ timeout: 300_000 });
     assert.deepEqual(await targetProblems(page, '[role="dialog"]'), [], 'the result');
@@ -324,6 +327,56 @@ export async function mockupChecks(h) {
       assert.deepEqual(views[VIEWS[i]].corner, [255, 255, 255, 255]);
     }
     await compare(page, views, 'WebGL2');
+    await context.close();
+  });
+
+  await check('Final pictures (v2 ticket 32): the default for images, with a light to choose; a finer cloth that Cancel stops; front, back and side in a studio with a shaded backdrop; the view and the cloth do not change; axe', async () => {
+    const opened = await openApp({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1 });
+    const { context, page, problems } = opened;
+    await openTShirt(opened);
+    const view = () => page.locator(CANVAS_3D).screenshot();
+    const before = await view();
+    const builds = (await page.evaluate(() => window.__toileSimulation.info())).builds;
+
+    const dialog = await openExport(page, 'Export mockup images', 'Export mockup images');
+    for (const [group, name] of [['Quality', 'Final'], ['Light', 'Soft box']]) {
+      const radio = dialog.getByRole('group', { name: group }).getByRole('radio', { name });
+      assert.equal(await radio.getAttribute('aria-checked'), 'true', `${group}: ${name} is the default`);
+    }
+    const finer = dialog.getByRole('switch', { name: 'Finer cloth (takes longer)' });
+    assert.equal(await finer.getAttribute('aria-checked'), 'true');
+    await axe(page, 'the dialog of final pictures');
+    await shot(page, 'final-dialog');
+    await dialog.getByRole('radio', { name: '1024 px' }).click();
+
+    // The finer cloth, stopped while it settles.
+    await dialog.getByRole('button', { name: 'Make images' }).click();
+    await dialog.getByText('Toile makes the cloth finer and lets it settle.').waitFor({ timeout: 120_000 });
+    await dialog.getByText(/^About \d+ (s|min) left$/).waitFor({ timeout: 300_000 });
+    await shot(page, 'final-finer');
+    await dialog.getByRole('button', { name: 'Cancel' }).click();
+    await dialog.getByRole('button', { name: 'Make images' }).waitFor({ timeout: 60_000 });
+
+    // Without it: the studio.
+    await finer.click();
+    const start = Date.now();
+    await dialog.getByRole('button', { name: 'Make images' }).click();
+    await dialog.getByText('3 images are ready.').waitFor({ timeout: 900_000 });
+    console.log(`      3 final images of 1024 px in ${((Date.now() - start) / 1000).toFixed(1)} s (SwiftShader)`);
+    await axe(page, 'the final pictures');
+    for (const file of unzip(await downloaded(page, dialog, 'Download zip'))) {
+      if (screenshots) await writeFile(`${screenshots}/final-${file.name}`, file.bytes);
+      const found = await facts(page, file.bytes);
+      assert.deepEqual([found.width, found.height, found.corner[3]], [1024, 1024, 255]);
+      // The backdrop is darker in its corner than beside the head.
+      const beside = found.average[(8 * SMALL + 20) * 4];
+      assert.ok(found.corner[0] < beside - 6 && found.corner[0] > 180, `a shaded backdrop: ${found.corner[0]} in the corner, ${beside} beside the head`);
+    }
+    await dialog.getByRole('button', { name: 'Close' }).first().click();
+    await dialog.waitFor({ state: 'detached' });
+    assert.ok(before.equals(await view()), 'the view did not change');
+    assert.equal((await page.evaluate(() => window.__toileSimulation.info())).builds, builds);
+    assert.deepEqual(problems, []);
     await context.close();
   });
 }
