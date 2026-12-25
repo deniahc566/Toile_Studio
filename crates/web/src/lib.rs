@@ -162,6 +162,8 @@ export interface Point {
 /** A request to change the engine state. See toile_engine::Command. */
 /** What a pattern change would do (v2 ticket 29): smoothing's largest move and the largest difference a seam gets, mm. */
 export interface PreviewInfo { smoothed: number; difference: number }
+/** An edge (by its start point) or an inner line of a piece, traced `offset` mm into the piece (v2 ticket 30). */
+export interface TracePart { piece: PieceId; edge?: PointId; line?: InternalLineId; offset: number }
 /** A tap on the pattern: the place, mm, and the distance along the piece's outline to the place nearest to it. */
 export interface PickedPlace { x: number; y: number; at: number; distance: number }
 
@@ -218,6 +220,10 @@ export type Command =
   | { type: "slashSpread"; piece: PieceId; lines: Point[]; count: number; across: boolean; flip: boolean; amounts: number[]; parallel: boolean; smooth: boolean }
   /** The darts of a front become a princess seam from `at` mm along the outline (shoulder or armhole) through the bust point; the piece is cut in two. */
   | { type: "princessSeam"; piece: PieceId; at: number; sideName?: string | null }
+  /** A new piece from edges and inner lines (v2 ticket 30): their outline (`width` 0), or the band `width` mm beside them. `sew`: sew it to the edges it lies on. */
+  | { type: "tracePiece"; parts: TracePart[]; width: number; sew: boolean; name: string }
+  /** Round the corner at an outline point with a radius, mm. */
+  | { type: "roundCorner"; point: PointId; radius: number; sewn: boolean }
   /** Join the two pieces of a seam into one: the edges fit within 1 mm. */
   | { type: "joinSeam"; seam: SeamId }
   /** Copies of the pieces with their marks, to the right of all pieces. */
@@ -547,6 +553,8 @@ export interface PieceSnapshot {
   layer: number;
   /** Its print (v2 ticket 11), or null. */
   print: PrintId | null;
+  /** The pieces that this one was traced from (v2 ticket 30); it does not follow them. */
+  tracedFrom?: string[];
 }
 
 /** A dart (ticket 47): three outline points in a row (its legs meet at the apex) and its numbers, mm and degrees. Its edge runs from the outline point before the dart to the point after it. */

@@ -18,6 +18,7 @@
 //! 5. The triangles inside the outline (a flood fill from the convex hull that stops only at
 //!    outline edges: internal lines, open or closed, are cloth on both sides) become the mesh.
 
+use std::borrow::Cow;
 use std::collections::{HashMap, VecDeque};
 
 use spade::handles::FixedVertexHandle;
@@ -46,6 +47,8 @@ const MIN_AREA_EDGE: f64 = 0.15;
 /// An end of an internal line nearer than this × h to the outline joins the nearest outline
 /// vertex; other internal line points that near are left out.
 const SNAP: f64 = 0.25;
+/// A point this near to a segment (mm) is on it.
+const ON_LINE: f64 = 1e-6;
 /// After refinement, edges inside the piece longer than this × h are split at their middle...
 const LONG_EDGE: f64 = 1.4;
 /// ...at most this many times (each followed by a refinement).
@@ -283,9 +286,11 @@ impl InternalLines {
             edges: Vec::new(),
             lists: Vec::new(),
         };
+        // Lines that cross get a point in common there.
+        let lines = split_crossings(lines);
         // The same position in two lines is one vertex (lines that meet).
         let mut known: HashMap<(u64, u64), u32> = HashMap::new();
-        for line in lines {
+        for line in lines.iter() {
             let mut list: Vec<u32> = Vec::with_capacity(line.len());
             for (k, &point) in line.iter().enumerate() {
                 if !point.is_finite() {
@@ -337,6 +342,69 @@ impl InternalLines {
         }
         Ok(result)
     }
+}
+
+/// The lines with a point added to both where two of their segments cross, and to the one
+/// where an end of the other lies on it. Lines that do neither come back as they are.
+fn split_crossings(lines: &[Vec<Point>]) -> Cow<'_, [Vec<Point>]> {
+    let segments: Vec<(usize, usize, Point, Point)> = (lines.iter().enumerate())
+        .flat_map(|(i, line)| {
+            line.windows(2)
+                .enumerate()
+                .map(move |(k, w)| (i, k, w[0], w[1]))
+        })
+        .collect();
+    // (line, segment, place along the segment, point).
+    let mut added: Vec<(usize, usize, f64, Point)> = Vec::new();
+    for (n, &(i, k, a, b)) in segments.iter().enumerate() {
+        for &(j, l, c, d) in &segments[n + 1..] {
+            if a.x.max(b.x) < c.x.min(d.x) - ON_LINE
+                || c.x.max(d.x) < a.x.min(b.x) - ON_LINE
+                || a.y.max(b.y) < c.y.min(d.y) - ON_LINE
+                || c.y.max(d.y) < a.y.min(b.y) - ON_LINE
+            {
+                continue;
+            }
+            let (s, t) = (orient(c, d, a), orient(c, d, b));
+            let (u, v) = (orient(a, b, c), orient(a, b, d));
+            if s * t < 0.0 && u * v < 0.0 {
+                let (along, other) = (s / (s - t), u / (u - v));
+                let point = a.lerp(b, along);
+                added.push((i, k, along, point));
+                added.push((j, l, other, point));
+                continue;
+            }
+            // An end of one inside the other.
+            for (end, line, segment, from, to) in [
+                (a, j, l, c, d),
+                (b, j, l, c, d),
+                (c, i, k, a, b),
+                (d, i, k, a, b),
+            ] {
+                let (x, y) = (to.x - from.x, to.y - from.y);
+                let square = x * x + y * y;
+                let along = ((end.x - from.x) * x + (end.y - from.y) * y) / square.max(1e-30);
+                if along > 0.0
+                    && along < 1.0
+                    && end.distance(from.lerp(to, along)) <= ON_LINE
+                    && end.distance(from) > ON_LINE
+                    && end.distance(to) > ON_LINE
+                {
+                    added.push((line, segment, along, end));
+                }
+            }
+        }
+    }
+    if added.is_empty() {
+        return Cow::Borrowed(lines);
+    }
+    added.sort_by(|a, b| (a.0, a.1).cmp(&(b.0, b.1)).then(a.2.total_cmp(&b.2)));
+    let mut out = lines.to_vec();
+    // From the back, so that the earlier places keep their index.
+    for &(line, segment, _, point) in added.iter().rev() {
+        out[line].insert(segment + 1, point);
+    }
+    Cow::Owned(out)
 }
 
 /// True if `point` is inside the closed polygon (even-odd rule).

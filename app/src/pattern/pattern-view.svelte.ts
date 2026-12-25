@@ -12,6 +12,7 @@ import {
   type PickedPlace,
   type Point,
   type PreviewInfo,
+  type TracePart,
   type Engine,
   type Gpu,
   type FoldTag,
@@ -279,6 +280,11 @@ export class PatternView {
     } finally {
       this.#request();
     }
+  }
+
+  /** The edge or inner line under the pointer, as a part of a trace (v2 ticket 30). */
+  tracePick(x: number, y: number): TracePart | null {
+    return this.#canvas?.tracePick(x, y) ?? null;
   }
 
   /** The place on the pattern under the pointer, and on the outline of `piece`. */

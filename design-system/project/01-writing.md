@@ -529,3 +529,16 @@ No Vietnamese source was checked: the user should review them. DXF, AAMA and AST
 | Export pattern (DXF); Make DXF | Xuất rập (DXF); Tạo DXF | as the pattern PDF |
 | standard (AAMA or ASTM) | tiêu chuẩn | common word |
 | pattern software | phần mềm rập | plain words |
+
+### Terms added for v2 ticket 30: trace a new piece (2026-12-25)
+
+No Vietnamese source was checked: the user should review them.
+
+| English | Tiếng Việt | Source |
+|---|---|---|
+| trace a new piece | can rập chi tiết mới | "can" as tailors say "can rập" |
+| facing (neck facing) | nẹp | plain words of sewing |
+| yoke | decoup cầu vai, đô áo | not used in the app yet |
+| pocket bag | lót túi | not used in the app yet |
+| corner radius, round the corner | bán kính góc, bo tròn góc | plain words |
+| sew to its source | may vào chi tiết gốc | plain words |

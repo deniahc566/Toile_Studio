@@ -35,7 +35,7 @@ mod boundary;
 
 use std::fmt;
 
-use crate::geometry::{Path, Point, Segment, distance_to_segment};
+use crate::geometry::{Path, Point, Segment, add, cross, distance_to_segment, dot, scale, sub};
 use crate::message::Message;
 
 /// A miter is at most this many times the larger of the two widths from its outline corner.
@@ -456,26 +456,6 @@ fn remove_collinear(mut points: Vec<Point>) -> Vec<Point> {
 /// inside is on the left of the direction of travel in these coordinates).
 fn outward(d: Point, side: f64) -> Point {
     Point::new(d.y * side, -d.x * side)
-}
-
-fn add(a: Point, b: Point) -> Point {
-    Point::new(a.x + b.x, a.y + b.y)
-}
-
-fn sub(a: Point, b: Point) -> Point {
-    Point::new(a.x - b.x, a.y - b.y)
-}
-
-fn scale(v: Point, factor: f64) -> Point {
-    Point::new(v.x * factor, v.y * factor)
-}
-
-fn dot(a: Point, b: Point) -> f64 {
-    a.x * b.x + a.y * b.y
-}
-
-fn cross(a: Point, b: Point) -> f64 {
-    a.x * b.y - a.y * b.x
 }
 
 fn len(v: Point) -> f64 {

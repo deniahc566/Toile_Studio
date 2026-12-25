@@ -112,6 +112,9 @@ project's cloth collision is off (the default), a note says that the layers have
         bind:value={() => pieces[0]?.layer ?? 0, (layer) => editor.setLayer(editor.selected, Math.round(layer))}
       />
     </Prop>
+    {#if pieces.some((p) => p.tracedFrom && !p.placement)}
+      <p class="note">{t('placement.traced')}</p>
+    {/if}
     {#if !engine.snapshot?.project?.clothCollision}
       <p class="note">{t('layer.offNote')}</p>
     {/if}
