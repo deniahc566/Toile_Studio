@@ -10,7 +10,7 @@ the work, so the files are not saved by themselves. This code loads when a menu 
   import Images from '@lucide/svelte/icons/images';
   import Share from '@lucide/svelte/icons/share';
   import Video from '@lucide/svelte/icons/video';
-  import { Button, Dialog, SegmentedControl } from '@toile/ui';
+  import { Button, Dialog, SegmentedControl, Toggle } from '@toile/ui';
   import { onDestroy, tick, untrack } from 'svelte';
   import type { EngineStore } from '../engine.svelte.js';
   import type { Engine } from '../generated/toile_web.js';
@@ -43,6 +43,7 @@ the work, so the files are not saved by themselves. This code loads when a menu 
   let imageQuality = $state<'final' | 'quick'>('final');
   let videoQuality = $state<'final' | 'quick'>('quick');
   let light = $state<LightSetup>('softbox');
+  let fineCloth = $state(true);
   const supported = $derived(open && (viewport.wasm?.studioSupported ?? false));
   const quality = $derived(!supported ? 'quick' : kind === 'images' ? imageQuality : videoQuality);
 
@@ -68,10 +69,12 @@ the work, so the files are not saved by themselves. This code loads when a menu 
   const progressText = $derived(
     progress.phase === 'waiting'
       ? t('mockup.waiting')
+      : progress.phase === 'fine'
+        ? t('mockup.refining')
       : t(kind === 'images' ? 'mockup.progress' : 'video.progress', { done: Math.min(progress.total, progress.done + 1), total: progress.total }),
   );
   const timeText = $derived.by(() => {
-    if (progress.phase !== 'working' || progress.secondsLeft === undefined) return '';
+    if (progress.phase === 'waiting' || progress.secondsLeft === undefined) return '';
     const seconds = progress.secondsLeft;
     return seconds < 90 ? t('mockup.secondsLeft', { count: Math.max(5, Math.round(seconds / 5) * 5) }) : t('mockup.minutesLeft', { count: Math.round(seconds / 60) });
   });
@@ -134,7 +137,7 @@ the work, so the files are not saved by themselves. This code loads when a menu 
     const run = new AbortController();
     controller = run;
     const color = colorOf(background);
-    const look = quality === 'final' ? { light: LIGHTS.indexOf(light), samples: kind === 'images' ? FINAL_SAMPLES : FINAL_VIDEO_SAMPLES } : null;
+    const look = quality === 'final' ? { light: LIGHTS.indexOf(light), samples: kind === 'images' ? FINAL_SAMPLES : FINAL_VIDEO_SAMPLES, fine: fineCloth } : null;
     step = 'working';
     progress = { phase: 'waiting' };
     await focusFooter();
@@ -270,6 +273,7 @@ the work, so the files are not saved by themselves. This code loads when a menu 
             />
           </div>
           {#if quality === 'final'}
+            <Toggle label={t('mockup.fineCloth')} bind:checked={fineCloth} />
             <div class="field">
               <span class="label">{t('mockup.light')}</span>
               <SegmentedControl
@@ -289,12 +293,14 @@ the work, so the files are not saved by themselves. This code loads when a menu 
     {:else}
       {#if step === 'working'}
         <p class="status" role={progress.phase === 'waiting' ? 'status' : undefined}>{progressText}</p>
-        {#if progress.phase === 'working'}
+        {#if progress.phase === 'fine'}
+          <progress max={1} value={progress.part} aria-label={progressText}></progress>
+        {:else if progress.phase === 'working'}
           <progress max={progress.total} value={progress.done + (progress.part ?? 0)} aria-label={progressText}></progress>
-          {#if timeText}<p class="hint">{timeText}</p>{/if}
         {:else}
           <progress aria-label={progressText}></progress>
         {/if}
+        {#if timeText}<p class="hint">{timeText}</p>{/if}
       {:else}
         <p class="status" role="status">
           {kind === 'images' ? t('mockup.ready', { count: images.length }) : t('video.ready', { format: video?.type === 'video/mp4' ? 'MP4' : 'WebM' })}

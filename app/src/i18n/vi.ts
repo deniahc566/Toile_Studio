@@ -262,6 +262,8 @@ export const vi: Record<MessageKey, string> = {
   'mockup.quality': 'Chất lượng',
   'mockup.final': 'Hoàn thiện',
   'mockup.quick': 'Nhanh',
+  'mockup.fineCloth': 'Vải mịn hơn (lâu hơn)',
+  'mockup.refining': 'Toile đang chia vải mịn hơn và đợi vải đứng yên.',
   'mockup.light': 'Ánh sáng',
   'mockup.light.softbox': 'Đèn hộp',
   'mockup.light.window': 'Cửa sổ',

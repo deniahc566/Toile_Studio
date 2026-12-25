@@ -22,6 +22,7 @@ mod drapes;
 mod export;
 mod export_trims;
 mod fabric;
+mod fine;
 mod fit_map;
 mod garment;
 mod gpu;

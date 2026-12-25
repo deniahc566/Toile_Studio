@@ -35,9 +35,13 @@ export async function makeVideo(
   const yaws = turnYaws();
   onprogress({ phase: 'working', done: 0, total: yaws.length });
   const framing = await framingOf(host, choice.avatar, yaws, signal);
-  const clock = new Clock();
+  let clock = new Clock();
   try {
-    if (choice.final) await keepDrape(host, signal);
+    if (choice.final) {
+      const fineClock = new Clock();
+      await keepDrape(host, choice.final.fine, signal, (part) => onprogress({ phase: 'fine', part, secondsLeft: fineClock.left(part) }));
+      clock = new Clock();
+    }
     const blob = await encodeVideo(
       format,
       size,

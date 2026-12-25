@@ -30,6 +30,21 @@ pub(crate) struct Draped {
     pub(crate) sewn: Vec<bool>,
 }
 
+#[cfg(test)]
+impl Draped {
+    /// A piece with no mesh yet.
+    pub(crate) fn empty(piece: PieceId) -> Draped {
+        Draped {
+            piece,
+            positions: Vec::new(),
+            indices: Vec::new(),
+            pattern: Vec::new(),
+            creases: Vec::new(),
+            sewn: Vec::new(),
+        }
+    }
+}
+
 pub(crate) fn draped_pieces(
     engine: &toile_engine::Engine,
     setup: &ClothSetup,

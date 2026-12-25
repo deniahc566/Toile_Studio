@@ -30,6 +30,8 @@ export interface FinalLook {
   light: number;
   /** The samples whose mean is the picture. */
   samples: number;
+  /** Mesh the cloth again, finer, and let it settle first (fine.ts). */
+  fine: boolean;
 }
 
 /** The part of the wasm ViewportCanvas that the export uses (crates/web/src/mockup.rs). */
@@ -48,6 +50,11 @@ export interface StillCanvas {
   endMockups(): void;
   readonly studioSupported: boolean;
   studioDrape(): Promise<boolean>;
+  readonly fineNeedsWorker: boolean;
+  startFine(engine: Engine, worker?: Worker | null): number;
+  stepFine(): Float64Array;
+  keepFine(): Promise<boolean>;
+  dropFine(): void;
   renderFinal(
     engine: Engine,
     size: number,
@@ -133,11 +140,19 @@ export async function renderShot(host: MockupHost, shot: MockupShot, signal: Abo
   }
 }
 
-/** Keeps the drape as it is now for the final pictures. */
-export async function keepDrape(host: MockupHost, signal: AbortSignal): Promise<void> {
+/**
+ * Keeps the drape as it is now for the final pictures; with a finer cloth (`fine`), that cloth's
+ * drape in its place.
+ */
+export async function keepDrape(host: MockupHost, fine: boolean, signal: AbortSignal, onfine: (share: number) => void): Promise<void> {
   const kept = await stillCanvas(host).studioDrape();
   signal.throwIfAborted();
   if (!kept) throw new MockupError('mockup.failed');
+  if (!fine) return;
+  const engine = host.engine();
+  if (!engine) throw new MockupError('mockup.noView');
+  const { settleFine } = await import('./fine.js');
+  await settleFine(stillCanvas(host), engine, signal, onfine);
 }
 
 /** The pixels of an image that the canvas draws, once the GPU gave them. */

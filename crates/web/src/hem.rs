@@ -99,3 +99,71 @@ pub(crate) fn thicken(piece: &Draped, drawn: &mut Drawn) {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use toile_engine::PieceId;
+    use toile_render::Surface;
+
+    use super::*;
+
+    /// A square of two triangles in the plane z = 0, seen from +z.
+    fn square(sewn: [bool; 4]) -> (Draped, Drawn) {
+        let positions = vec![
+            [0.0, 0.0, 0.0],
+            [1.0, 0.0, 0.0],
+            [1.0, 1.0, 0.0],
+            [0.0, 1.0, 0.0],
+        ];
+        let indices = vec![0, 1, 2, 0, 2, 3];
+        let mut piece = Draped::empty(PieceId(1));
+        piece.positions.clone_from(&positions);
+        piece.indices.clone_from(&indices);
+        piece.sewn = sewn.to_vec();
+        let drawn = Drawn {
+            positions,
+            indices,
+            normals: vec![[0.0, 0.0, 1.0]; 4],
+            uvs: vec![[0.0; 4]; 4],
+            surface: Surface::default(),
+        };
+        (piece, drawn)
+    }
+
+    #[test]
+    fn a_free_edge_gets_a_lip_outward_and_behind() {
+        let (piece, mut drawn) = square([false; 4]);
+        thicken(&piece, &mut drawn);
+        // Four vertices of the border, four rows each; four edges, three strips each.
+        assert_eq!(drawn.positions.len(), 4 + 16);
+        assert_eq!(drawn.indices.len(), 6 + 4 * 3 * 6);
+        for p in &drawn.positions[4..] {
+            assert!(p[2] <= 0.0 && p[2] >= -THICK);
+        }
+        // Each triangle of the lip faces as its vertices' normals say.
+        for t in drawn.indices[6..].chunks_exact(3) {
+            let [a, b, c] = [0, 1, 2].map(|k| Vec3::from(drawn.positions[t[k] as usize]));
+            let face = (b - a).cross(c - a);
+            let normal: Vec3 = t
+                .iter()
+                .map(|&v| Vec3::from(drawn.normals[v as usize]))
+                .sum();
+            assert!(face.dot(normal) > 0.0, "{face} against {normal}");
+        }
+    }
+
+    #[test]
+    fn a_sewn_edge_turns_into_the_seam_without_a_lip() {
+        let (piece, mut drawn) = square([true; 4]);
+        thicken(&piece, &mut drawn);
+        assert_eq!(drawn.positions.len(), 4);
+        assert!(
+            drawn
+                .positions
+                .iter()
+                .all(|p| (p[2] + PRESSED).abs() < 1.0e-6)
+        );
+        // The normal at the first corner leans out of the piece.
+        assert!(drawn.normals[0][0] < 0.0 && drawn.normals[0][1] < 0.0);
+    }
+}

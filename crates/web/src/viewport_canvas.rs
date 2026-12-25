@@ -106,6 +106,8 @@ pub struct ViewportCanvas {
     pub(crate) person: Option<toile_avatar::person_mesh::PersonMesh>,
     /// The drape of the final pictures (v2 ticket 32, `studio.rs`).
     pub(crate) studio: crate::studio::StudioDrape,
+    /// The finer cloth that a final picture is made of while it settles (`fine.rs`).
+    pub(crate) fine: Option<Box<crate::fine::Fine>>,
 }
 
 #[wasm_bindgen]
@@ -138,6 +140,7 @@ impl ViewportCanvas {
             avatar: toile_avatar::Avatar::sample().clone(),
             person: None,
             studio: Default::default(),
+            fine: None,
         })
     }
 

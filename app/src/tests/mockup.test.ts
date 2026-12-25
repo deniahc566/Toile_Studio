@@ -39,6 +39,11 @@ function fakeCanvas() {
     studioSupported: false,
     studioDrape: async () => true,
     renderFinal: () => ({ poll: () => new Uint8Array(4), free: () => {} }),
+    fineNeedsWorker: false,
+    startFine: () => 0,
+    stepFine: () => Float64Array.of(1, 1),
+    keepFine: async () => true,
+    dropFine: () => {},
   };
   return { canvas, drawn, freed, ends };
 }

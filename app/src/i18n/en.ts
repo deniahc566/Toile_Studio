@@ -261,6 +261,8 @@ export const en = {
   'mockup.quality': 'Quality',
   'mockup.final': 'Final',
   'mockup.quick': 'Quick',
+  'mockup.fineCloth': 'Finer cloth (takes longer)',
+  'mockup.refining': 'Toile makes the cloth finer and lets it settle.',
   'mockup.light': 'Light',
   'mockup.light.softbox': 'Soft box',
   'mockup.light.window': 'Window',

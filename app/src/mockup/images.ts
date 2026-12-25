@@ -38,6 +38,8 @@ export interface ImageRequest {
 /** What the export does now. */
 export type Progress =
   | { phase: 'waiting' }
+  /** The finer cloth of a final picture settles: `part` of its longest time is done. */
+  | { phase: 'fine'; part: number; secondsLeft?: number }
   /** `done` of `total` images or frames; `part` of the next one (0 to 1) and, once it is known, the seconds that the rest takes. */
   | { phase: 'working'; done: number; total: number; part?: number; secondsLeft?: number };
 
@@ -63,9 +65,13 @@ export async function makeImages(
   const images: MockupImage[] = [];
   onprogress({ phase: 'working', done: 0, total: plans.length });
   const framing = await framingOf(host, choice.avatar, VIEWS.map((view) => VIEW_YAWS[view]), signal);
-  const clock = new Clock();
+  let clock = new Clock();
   try {
-    if (choice.final) await keepDrape(host, signal);
+    if (choice.final) {
+      const fineClock = new Clock();
+      await keepDrape(host, choice.final.fine, signal, (part) => onprogress({ phase: 'fine', part, secondsLeft: fineClock.left(part) }));
+      clock = new Clock();
+    }
     for (const { view, colorway } of plans) {
       const shot: MockupShot = {
         size: choice.size,
