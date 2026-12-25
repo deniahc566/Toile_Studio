@@ -481,3 +481,13 @@ No Vietnamese source was checked: the user should review them.
 | patch pocket; in-seam pocket; chest pocket | túi đắp; túi sườn; túi ngực | the trade words; no source checked |
 | pocket mouth; pocket bag | miệng túi; lót túi | the trade words; no source checked |
 | knife pleat; box pleat; pleat depth; fold line | xếp ly một chiều; ly hộp; sâu ly; đường ly | the trade words; no source checked |
+
+### Terms added for v2 ticket 31: the pattern DXF (2026-12-25)
+
+No Vietnamese source was checked: the user should review them. DXF, AAMA and ASTM D6673 are format names and stay.
+
+| English | Tiếng Việt | Source |
+|---|---|---|
+| Export pattern (DXF); Make DXF | Xuất rập (DXF); Tạo DXF | as the pattern PDF |
+| standard (AAMA or ASTM) | tiêu chuẩn | common word |
+| pattern software | phần mềm rập | plain words |

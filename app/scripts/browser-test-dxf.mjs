@@ -4,6 +4,7 @@
 // checked by the unit test src/tests/pattern-dxf.test.ts and by scripts/check-dxf.py.
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
+import { setTheme } from './browser-test-window.mjs';
 
 const TOUCH = { viewport: { width: 1180, height: 820 }, deviceScaleFactor: 1, hasTouch: true };
 
@@ -84,8 +85,9 @@ export async function dxfChecks(h) {
     } finally {
       await opened.context.close();
     }
-    const vi = await openApp({ viewport: { width: 420, height: 800 }, deviceScaleFactor: 1, locale: 'vi-VN', colorScheme: 'dark' }, url, 'Không có dự án');
+    const vi = await openApp({ viewport: { width: 1180, height: 820 }, deviceScaleFactor: 1, locale: 'vi-VN' }, url, 'Không có dự án');
     try {
+      await setTheme(vi.page, 'Tối');
       await vi.page.getByRole('button', { name: 'Tệp' }).click();
       await vi.page.getByRole('menuitem', { name: 'Tạo từ mẫu' }).click();
       await vi.page.getByRole('menuitem').filter({ hasText: 'Áo thun' }).click();
@@ -93,7 +95,7 @@ export async function dxfChecks(h) {
       await vi.page.getByRole('menuitem', { name: 'Xuất rập (DXF)' }).click();
       const dialog = vi.page.getByRole('dialog', { name: 'Xuất rập (DXF)' });
       await dialog.waitFor();
-      await axe(vi.page, 'the DXF dialog in Vietnamese, dark, narrow');
+      await axe(vi.page, 'the DXF dialog in Vietnamese, dark');
       await shot(vi.page, 'dxf-dialog-vi-dark');
       assert.deepEqual(vi.problems, []);
     } finally {

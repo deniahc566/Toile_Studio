@@ -260,7 +260,7 @@ export const vi: Record<MessageKey, string> = {
   'dxfExport.description': 'Toile tạo tệp DXF để mở bằng phần mềm rập khác. Đơn vị là mm.',
   'dxfExport.standard': 'Tiêu chuẩn',
   'dxfExport.standardHelp': 'Chọn tiêu chuẩn mà trường hoặc xưởng cần. Nếu chưa biết, giữ AAMA.',
-  'dxfExport.sizeAllHelp': 'Mỗi chi tiết có trong tệp một lần cho mỗi cỡ.',
+  'dxfExport.sizeAllHelp': 'Khi chọn tất cả cỡ, mỗi chi tiết có trong tệp một lần cho mỗi cỡ.',
   'dxfExport.make': 'Tạo DXF',
   'dxfExport.failed': 'Toile không thể tạo DXF của rập.',
   'pdf.title': 'Rập',

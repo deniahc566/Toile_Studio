@@ -259,7 +259,7 @@ export const en = {
   'dxfExport.description': 'Toile makes a DXF file for other pattern software. The units are mm.',
   'dxfExport.standard': 'Standard',
   'dxfExport.standardHelp': 'Use the one that the school or the factory asks for. If you do not know, keep AAMA.',
-  'dxfExport.sizeAllHelp': 'Each piece is in the file one time for each size.',
+  'dxfExport.sizeAllHelp': 'With all sizes, each piece is in the file one time for each size.',
   'dxfExport.make': 'Make DXF',
   'dxfExport.failed': 'Toile cannot make the pattern DXF.',
   'pdf.title': 'Pattern',

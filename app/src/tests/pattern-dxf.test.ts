@@ -67,6 +67,29 @@ const inside = (p: Point, line: Point[]) =>
   }).length %
     2 ===
   1;
+/** The farthest a point of the engine's true outline (its lines and cubic curves) is from the file's line, mm. */
+function chordError(piece: ProjectSnapshot['pieces'][number], line: Point[], closed: boolean): number {
+  const samples: Point[] = [];
+  piece.segments.forEach((segment, i) => {
+    if (segment.start === piece.fold) return;
+    const [a, b] = [piece.points[i], piece.points[(i + 1) % piece.points.length]];
+    const c1 = segment.ctrl1 ?? a;
+    const c2 = segment.ctrl2 ?? b;
+    const at = (t: number, k: 'x' | 'y') => (1 - t) ** 3 * a[k] + 3 * (1 - t) ** 2 * t * c1[k] + 3 * (1 - t) * t ** 2 * c2[k] + t ** 3 * b[k];
+    for (let n = 0; n <= 200; n++) samples.push([at(n / 200, 'x'), -at(n / 200, 'y')]);
+  });
+  // The file has the piece at another place: the boxes of the two lines say how far.
+  const low = (points: Point[], k: 0 | 1) => points.reduce((m, p) => Math.min(m, p[k]), Infinity);
+  const [dx, dy] = [low(line, 0) - low(samples, 0), low(line, 1) - low(samples, 1)];
+  const edges = line.slice(0, closed ? line.length : -1).map((a, i) => [a, line[(i + 1) % line.length]] as const);
+  const off = ([x, y]: Point) =>
+    edges.reduce((best, [a, b]) => {
+      const [ex, ey] = [b[0] - a[0], b[1] - a[1]];
+      const t = Math.max(0, Math.min(1, ((x - a[0]) * ex + (y - a[1]) * ey) / (ex * ex + ey * ey || 1)));
+      return Math.min(best, Math.hypot(x - a[0] - ex * t, y - a[1] - ey * t));
+    }, Infinity);
+  return samples.reduce((worst, [x, y]) => Math.max(worst, off([x + dx, y + dy])), 0);
+}
 const texts = (block: Entity[]) => block.filter((e) => e.type === 'TEXT').map((e) => e.values.get(1)!);
 
 /** A project with a design of `template` at a size of the chart, from the real engine. */
@@ -134,6 +157,7 @@ describe('the DXF of a pattern', { timeout: 60_000 }, () => {
     it(`has each piece of the ${template} as the engine has it, at ${sizes.join(' ')}`, () => {
       const at = sizes.map((size) => ({ size, ...project(template, size) }));
       const { core, project: medium } = project(template);
+      let worst = 0;
       for (const flavor of ['aama', 'astm'] as DxfFlavor[]) {
         const all = patternDxf(core, medium, { flavor, allSizes: true }, sizes, date);
         const one = patternDxf(core, medium, { flavor, allSizes: false }, sizes, date);
@@ -165,6 +189,9 @@ describe('the DXF of a pattern', { timeout: 60_000 }, () => {
             const half = piece.onFold ? 2 : 1;
             expect(Math.abs(half * area(ring) - engine.area) / engine.area, `${name} area`).toBeLessThan(0.001);
             expect(Math.abs(half * length(ring, !piece.onFold) - engine.perimeter), `${name} length`).toBeLessThan(0.1);
+            const error = chordError(engine, ring, !piece.onFold);
+            worst = Math.max(worst, error);
+            expect(error, `${name} curve`).toBeLessThan(0.05);
             expect(of('4', 'POINT').length).toBe(core.patternData(null).pieces[i].variants[0].notches.length);
             for (const notch of of('4', 'POINT')) expect(boundary.points).toContainEqual(notch.points[0]);
             expect(of('7', 'LINE')).toHaveLength(1);
@@ -178,6 +205,7 @@ describe('the DXF of a pattern', { timeout: 60_000 }, () => {
           writeFileSync(join(outputs, `${template}-${flavor}.json`), JSON.stringify(expected, null, 1));
         }
       }
+      console.log(`${template}: the sew line is at most ${worst.toFixed(4)} mm from the engine's curves`);
     });
   }
 
