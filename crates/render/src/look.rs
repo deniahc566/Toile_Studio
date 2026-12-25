@@ -261,6 +261,15 @@ pub fn preset_look(key: &str) -> Option<FabricLook> {
             fuzz: 0.05,
             ..b
         },
+        // A fine warp knit of nylon and elastane: smooth, with a soft shine.
+        "swim-knit" => FabricLook {
+            weave: Knit,
+            period: mm(0.8),
+            relief: 0.3,
+            specular: 0.14,
+            power: 24.0,
+            ..b
+        },
         "cotton-pique" => FabricLook {
             weave: Pique,
             period: mm(2.6),
@@ -543,45 +552,9 @@ impl TextureMap {
 mod tests {
     use super::*;
 
-    const KEYS: [&str; 33] = [
-        "silk-organza",
-        "polyester-chiffon",
-        "cotton-voile",
-        "polyester-taffeta",
-        "polyester-georgette",
-        "silk-satin",
-        "polyester-crepe",
-        "viscose-challis",
-        "cotton-poplin",
-        "stretch-poplin",
-        "cotton-oxford",
-        "linen",
-        "cotton-jersey",
-        "cotton-spandex-jersey",
-        "cotton-pique",
-        "rib-knit",
-        "cotton-interlock",
-        "french-terry",
-        "fleece",
-        "scuba",
-        "wool-crepe",
-        "wool-suiting",
-        "wool-flannel",
-        "wool-coating",
-        "stretch-twill",
-        "cotton-twill",
-        "corduroy",
-        "velvet",
-        "denim",
-        "canvas",
-        "leather",
-        "faux-leather",
-        "quilted",
-    ];
-
     #[test]
     fn every_preset_has_a_look() {
-        for key in KEYS {
+        for key in toile_engine::PRESETS.iter().map(|p| p.key) {
             let look = preset_look(key).unwrap_or_else(|| panic!("{key}"));
             assert!(look.period > 0.0 && look.period < 0.005, "{key}");
             let thick = ["leather", "faux-leather", "wool-coating", "quilted"].contains(&key);

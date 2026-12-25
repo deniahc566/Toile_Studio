@@ -451,3 +451,41 @@ fn an_elastic_gathers_the_edge_it_is_on() {
     assert!(free > 0.18, "{free}");
     assert!(held > 0.135 && held < 0.16, "{held} of {free}");
 }
+
+#[test]
+fn an_elastic_never_makes_the_cloth_beside_it_softer() {
+    // v2 ticket 37: the elastic is sewn to the cloth, so along its edge the two pull together.
+    // Here the cloth (a canvas) is stiffer than the elastic's 500 N/m.
+    let mesh = rectangle(0.0, 200.0, 200.0, 20.0);
+    let canvas = Fabric::preset("canvas").unwrap();
+    assert!(canvas.stretch_weft > 500.0);
+    let stiffness = |elastic: bool| {
+        let mut piece = hanging(&mesh, canvas);
+        if elastic {
+            piece.elastic.push(ElasticBand {
+                path: vec![Point::new(0.0, 200.0), Point::new(200.0, 200.0)],
+                ratio: 0.8,
+                edge: true,
+            });
+        }
+        ClothSetup::build(&[piece])
+            .triangles
+            .iter()
+            .map(|t| {
+                let [a, b, c, d] = t.dm_inv;
+                let area = 0.5 / (a * d - b * c).abs();
+                [t.stiffness[0] / area, t.stiffness[1] / area]
+            })
+            .collect::<Vec<_>>()
+    };
+    let (plain, held) = (stiffness(false), stiffness(true));
+    let mut stiffer = 0;
+    for (p, h) in plain.iter().zip(&held) {
+        for k in 0..2 {
+            // Areas are of the rest shape, which the elastic shortens.
+            assert!(h[k] >= p[k] * 0.999, "{h:?} of {p:?}");
+        }
+        stiffer += usize::from(h[0] > p[0] + 400.0);
+    }
+    assert!(stiffer > 0, "no triangle holds the elastic");
+}

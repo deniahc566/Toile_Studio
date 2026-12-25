@@ -1049,8 +1049,8 @@ impl Builder {
             let area = 0.5 * det.abs();
             areas.push(area);
             // An elastic (v2 ticket 37) beside the triangle: along its edge the rest shape is the
-            // elastic's length, and the stiffness there is the elastic's. Area, mass and bending
-            // stay the cloth's.
+            // elastic's length, and the elastic's stiffness is added to the cloth's. Area, mass
+            // and bending stay the cloth's.
             let (mut e1, mut e2, mut det) = (e1, e2, det);
             let (mut warp, mut weft) = (fabric.stretch_warp as f64, fabric.stretch_weft as f64);
             let pattern = [i0, i1, i2].map(|i| mesh.positions[i as usize]);
@@ -1071,8 +1071,9 @@ impl Builder {
                 let shorten = |e: DVec2| e + t * ((ratio - 1.0) * e.dot(t));
                 (e1, e2) = (shorten(e1), shorten(e2));
                 det = e1.x * e2.y - e2.x * e1.y;
-                warp += (ELASTIC_STIFFNESS - warp) * t.x * t.x;
-                weft += (ELASTIC_STIFFNESS - weft) * t.y * t.y;
+                // Sewn to the cloth, the two pull together.
+                warp += ELASTIC_STIFFNESS * t.x * t.x;
+                weft += ELASTIC_STIFFNESS * t.y * t.y;
             }
             for i in [i0, i1, i2] {
                 masses[i as usize] += density * area / 3.0;
