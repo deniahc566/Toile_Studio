@@ -1736,7 +1736,7 @@ export const en = {
   'designValue.hemLength': 'Length of the skirt piece',
   'designEdge.sideSewn': 'Side seam',
   'designEdge.around': 'Sides and bottom',
-  'designEdge.pocketLine': 'Pocket marking',
+  'designEdge.pocketLine': 'Pocket line',
   'designEdge.slit': 'Slit',
   'designTrim.slitStitch': 'Topstitched slits',
   'details.chestPocket': 'Chest pocket',
