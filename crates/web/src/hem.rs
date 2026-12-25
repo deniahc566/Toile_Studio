@@ -39,6 +39,19 @@ pub(crate) fn thicken(piece: &Draped, drawn: &mut Drawn) {
             }
         }
     }
+    // The reversed layers of pressed pleats (v2 ticket 24) lie under others: their lip and
+    // seam line would stick out through the layer on top. They are those whose right side
+    // faces the middle of the piece.
+    if drawn.surface.pressed {
+        let sum: Vec3 = piece.positions.iter().map(|&p| Vec3::from(p)).sum();
+        let middle = sum / piece.positions.len().max(1) as f32;
+        border.retain(|&(a, b)| {
+            let [p, q] = [a, b].map(|v| Vec3::from(drawn.positions[v as usize]));
+            let [n, m] = [a, b].map(|v| Vec3::from(drawn.normals[v as usize]));
+            let out = (p + q) / 2.0 - middle;
+            Vec3::new(out.x, 0.0, out.z).dot(n + m) >= 0.0
+        });
+    }
     // Which drawn vertex stands for which mesh vertex.
     let mesh_of: HashMap<u32, usize> = drawn
         .indices
@@ -156,6 +169,58 @@ mod tests {
                 .sum();
             assert!(face.dot(normal) > 0.0, "{face} against {normal}");
         }
+    }
+
+    /// A pressed pleat's reversed layer has its right side toward the body: a lip "behind" it
+    /// would stick out through the layer on top, as a tab at the foot of each fold.
+    #[test]
+    fn a_reversed_layer_of_a_pressed_piece_gets_no_lip() {
+        // A strip of an upright cylinder about the y axis, seen from +z: two columns.
+        let around = |reversed: bool| {
+            let at = |a: f32, y: f32| [a.sin(), y, a.cos()];
+            let positions: Vec<[f32; 3]> = [0.0, 0.1]
+                .iter()
+                .flat_map(|&y| [-0.3, 0.0, 0.3].map(|a| at(a, y)))
+                .collect();
+            let sign = if reversed { -1.0 } else { 1.0 };
+            let normals = (positions.iter())
+                .map(|p| [p[0] * sign, 0.0, p[2] * sign])
+                .collect();
+            let mut indices = vec![0, 1, 4, 0, 4, 3, 1, 2, 5, 1, 5, 4];
+            if reversed {
+                indices.chunks_exact_mut(3).for_each(|t| t.swap(1, 2));
+            }
+            let mut piece = Draped::empty(PieceId(1));
+            piece.positions.clone_from(&positions);
+            piece.indices.clone_from(&indices);
+            piece.sewn = vec![false; 6];
+            let drawn = Drawn {
+                positions,
+                indices,
+                normals,
+                uvs: vec![[0.0; 4]; 6],
+                surface: Surface {
+                    pressed: true,
+                    ..Surface::default()
+                },
+            };
+            (piece, drawn)
+        };
+        let (piece, mut drawn) = around(true);
+        thicken(&piece, &mut drawn);
+        assert_eq!(drawn.positions.len(), 6, "no lip on the reversed layer");
+        let (piece, mut drawn) = around(false);
+        thicken(&piece, &mut drawn);
+        assert_eq!(
+            drawn.positions.len(),
+            6 + 24,
+            "the outer layer keeps its lip"
+        );
+        // Not pressed: a reversed face is a piece seen from its other side, as before.
+        let (piece, mut drawn) = around(true);
+        drawn.surface.pressed = false;
+        thicken(&piece, &mut drawn);
+        assert_eq!(drawn.positions.len(), 6 + 24);
     }
 
     #[test]

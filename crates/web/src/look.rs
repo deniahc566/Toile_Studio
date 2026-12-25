@@ -210,6 +210,7 @@ pub(crate) fn worn_surface(engine: &Engine, id: PieceId, worn: Option<&Worn>) ->
         print: print_of(engine, print),
         logos: piece_logos(engine, piece),
         stitches: piece_stitches(engine, id),
+        pressed: false,
     }
 }
 

@@ -5,7 +5,7 @@
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 
-use glam::DVec3;
+use glam::{DVec3, Vec3};
 use toile_avatar::scene::split_normals;
 use toile_engine::{DesignId, PieceId};
 use toile_render::{MeshData, PieceMesh, Still, Surface, TrimSource, framing};
@@ -28,6 +28,8 @@ pub(crate) struct Draped {
     creases: Vec<[u32; 2]>,
     /// The mesh's vertices on a sewn edge.
     pub(crate) sewn: Vec<bool>,
+    /// It has pressed pleats: layers that lie on each other (v2 ticket 24).
+    pressed: bool,
 }
 
 #[cfg(test)]
@@ -41,6 +43,7 @@ impl Draped {
             pattern: Vec::new(),
             creases: Vec::new(),
             sewn: Vec::new(),
+            pressed: false,
         }
     }
 }
@@ -82,6 +85,12 @@ pub(crate) fn draped_pieces(
                     .collect(),
                 creases: crate::export::local_creases(setup, &local),
                 sewn: slots.slots.iter().map(|s| sewn.contains(s)).collect(),
+                pressed: slots.slots.iter().any(|&s| {
+                    setup
+                        .lifts
+                        .get(s as usize)
+                        .is_some_and(|&l| l != Vec3::ZERO)
+                }),
             }
         })
         .collect()
@@ -114,7 +123,8 @@ pub(crate) fn drawn_pieces(
             split.extend(&mut positions);
             split.extend(&mut uvs);
             let entry = worn.iter().find(|w| w.piece == draped.piece);
-            let surface = crate::look::worn_surface(core, draped.piece, entry);
+            let mut surface = crate::look::worn_surface(core, draped.piece, entry);
+            surface.pressed = draped.pressed;
             Drawn {
                 positions,
                 indices: split.indices,

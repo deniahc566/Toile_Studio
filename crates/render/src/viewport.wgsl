@@ -52,6 +52,7 @@ struct Fit {
 // The look of a piece of cloth (v2 ticket 11, look.rs): its fabric's structure and shine, and an
 // image on it (a print, or a logo in the logo pass).
 struct Cloth {
+    // a: the share of the inside shade on a back face (less than 1 on pressed pleats).
     albedo: vec4<f32>,
     // A selected piece: rgb the selection color, a how much (0: not selected).
     highlight: vec4<f32>,
@@ -509,7 +510,7 @@ fn cloth_light(in: ClothOut, front: bool, image_color: vec4<f32>) -> vec3<f32> {
     let slub = noise(vec2<f32>(in.uv.x / (slub_length * 0.08), in.uv.y / slub_length)) - 0.5;
     // In a still, the back of a triangle is the inside of the garment (pieces are counterclockwise
     // seen from outside): darker, and its image faint.
-    let inside = select(frame.light.w, 0.0, front);
+    let inside = select(frame.light.w, 0.0, front) * cloth.albedo.a;
     // The fabric's color: lighter where the weft is on top, slubs.
     var fabric = cloth.albedo.rgb * max(1.0 + cloth.weave.w * pattern.y * 1.6 + cloth.fibre.x * slub, 0.0);
     fabric = mix(fabric, vec3<f32>(0.9), clamp(cloth.weave.w * (pattern.y + 0.5) * 0.35 * fade, 0.0, 1.0) * step(0.2, cloth.weave.w));

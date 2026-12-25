@@ -416,6 +416,9 @@ pub struct Surface {
     pub logos: Vec<TextureMap>,
     /// Topstitch on it (v2 ticket 17), over the logos.
     pub stitches: Vec<Stitching>,
+    /// Pressed pleats (v2 ticket 24): a back face seen through a fold is the same cloth folded
+    /// over, not the inside of the garment, so a still darkens it only a little.
+    pub pressed: bool,
 }
 
 /// Topstitch of one color on a surface (v2 ticket 17): thread lines on the pattern (mm, the `z, w`
@@ -437,6 +440,7 @@ impl Default for Surface {
             print: None,
             logos: Vec::new(),
             stitches: Vec::new(),
+            pressed: false,
         }
     }
 }
