@@ -791,9 +791,7 @@ impl Project {
                         continue;
                     }
                     // A piece sewn onto a line is not laid beside the other (v2 ticket 26).
-                    let inner = |s: &EdgeSpan| {
-                        self.piece(s.piece).is_some_and(|p| p.is_on_line(s))
-                    };
+                    let inner = |s: &EdgeSpan| self.piece(s.piece).is_some_and(|p| p.is_on_line(s));
                     if inner(&mine) || inner(&theirs) {
                         continue;
                     }

@@ -412,6 +412,14 @@ impl ClothSetup {
         for (index, seam) in seams.iter().enumerate() {
             globals.add_seam(index as u32, seam, pieces, &bases);
         }
+        for between in &folds.between {
+            globals.add_between(between, pieces, &bases);
+        }
+        for &(index, vertex, farther) in &folds.lifted {
+            if let Some(&Some(base)) = bases.get(index) {
+                globals.contacts[(base + vertex) as usize].distance += farther;
+            }
+        }
         let count = globals.positions.len();
 
         // 2. Colours, then slots by colour (and by global index within a colour).
@@ -860,6 +868,40 @@ impl Builder {
                 seam: index,
                 slots: side.iter().map(|&(v, _)| v).collect(),
                 along: fractions.iter().map(|f| (f * mean) as f32).collect(),
+            });
+        }
+    }
+
+    /// A contact of a vertex of one piece with a triangle of another (v2 ticket 26).
+    fn add_between(
+        &mut self,
+        between: &crate::lie::Between,
+        pieces: &[ClothPiece<'_>],
+        bases: &[Option<u32>],
+    ) {
+        let base = |i: usize| bases.get(i).copied().flatten();
+        let (Some(of), Some(on)) = (base(between.vertex_piece), base(between.triangle_piece))
+        else {
+            return;
+        };
+        let piece = &pieces[between.vertex_piece];
+        let contact = &between.contact;
+        let area: f64 = piece
+            .mesh
+            .triangles
+            .iter()
+            .filter(|t| t.contains(&contact.vertex))
+            .map(|t| {
+                let [a, b, c] = t.map(|v| piece.mesh.positions[v as usize]);
+                ((b.x - a.x) * (c.y - a.y) - (c.x - a.x) * (b.y - a.y)).abs() * 0.5e-6 / 3.0
+            })
+            .sum();
+        let k = Contact::new(&piece.fabric, area).stiffness * crate::lie::STIFFNESS;
+        if contact.offset != 0.0 && k > 0.0 {
+            let [a, b, c] = contact.triangle.map(|v| on + v);
+            self.hinges.push(Hinge {
+                v: [of + contact.vertex, a, b, c],
+                w: [contact.weights[0], contact.weights[1], contact.offset, -k],
             });
         }
     }

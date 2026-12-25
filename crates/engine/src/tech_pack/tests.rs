@@ -193,7 +193,11 @@ fn a_patch_pocket_is_sewn_on_and_in_the_seam_list() {
         "{pocket:?}"
     );
     let sewn = |side: &TechPackSide| side.piece.starts_with("patchPocket");
-    let on = pack.seams.iter().filter(|s| sewn(&s.a) || sewn(&s.b)).count();
+    let on = pack
+        .seams
+        .iter()
+        .filter(|s| sewn(&s.a) || sewn(&s.b))
+        .count();
     assert_eq!(on, 2, "{:?}", pack.seams);
     // The side seam stops at the slit, and the two hem ruffles are not sewn there.
     let edges: Vec<&str> = pack

@@ -695,7 +695,10 @@ impl Project {
         place.offset += crate::placement::OVER_MM;
         // Where the middle of the upper piece lies on the host.
         let shift = |p: Point, q: Point| Point::new(p.x - q.x, p.y - q.y);
-        let moved = shift(there.path().bounds().center(), here.path().bounds().center());
+        let moved = shift(
+            there.path().bounds().center(),
+            here.path().bounds().center(),
+        );
         let center = host.center();
         let at = Point::new(upper.center().x + moved.x, upper.center().y + moved.y);
         let id = upper.id();
@@ -1085,9 +1088,16 @@ mod tests {
                 delta: p(100.0, 0.0),
             })
             .unwrap();
-        for (point, to) in right.iter().zip([p(0.0, 0.0), p(30.0, 0.0), p(30.0, 20.0), p(0.0, 20.0)])
+        for (point, to) in
+            right
+                .iter()
+                .zip([p(0.0, 0.0), p(30.0, 0.0), p(30.0, 20.0), p(0.0, 20.0)])
         {
-            let at = engine.piece(piece_id(&engine, 1)).unwrap().point(*point).unwrap();
+            let at = engine
+                .piece(piece_id(&engine, 1))
+                .unwrap()
+                .point(*point)
+                .unwrap();
             engine
                 .apply(Command::MovePoints {
                     points: vec![*point],

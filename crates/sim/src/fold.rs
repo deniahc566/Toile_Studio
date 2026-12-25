@@ -291,6 +291,11 @@ pub struct Crease {
 pub struct Folds {
     pub creases: Vec<Crease>,
     pub contacts: Vec<(usize, LayerContact)>,
+    /// The contacts between pieces that lie on each other (v2 ticket 26, [`crate::lie`]).
+    pub between: Vec<crate::lie::Between>,
+    /// Vertices (piece, mesh vertex) that rest this much farther from the body, m: they lie on
+    /// another piece.
+    pub lifted: Vec<(usize, u32, f32)>,
 }
 
 /// A vertex of a layer and a triangle of the layer next to it (mesh vertex indices).

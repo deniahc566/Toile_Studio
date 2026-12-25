@@ -37,8 +37,8 @@
 use std::collections::BTreeMap;
 
 use toile_engine::{
-    EdgeSpan, Engine, Piece, PieceGeometry, PieceId, PointId, SeamId, SeamOrigin, SewnEdge, SewnSeam,
-    TakenIn,
+    EdgeSpan, Engine, Piece, PieceGeometry, PieceId, PointId, SeamId, SeamOrigin, SewnEdge,
+    SewnSeam, TakenIn,
 };
 
 use toile_engine::geometry::Point;
@@ -149,11 +149,7 @@ const SAME: f64 = 1e-6;
 
 /// The mesh vertices of a side along the inner line `line`, from its start to its end. `None` if
 /// the mesh has no vertex at an end (the line was cut short near the outline).
-fn line_vertices(
-    mesh: &Mesh,
-    line: usize,
-    edge: &SewnEdge,
-) -> Option<Vec<u32>> {
+fn line_vertices(mesh: &Mesh, line: usize, edge: &SewnEdge) -> Option<Vec<u32>> {
     let list = mesh.constraints.get(line)?;
     let run = edge.runs.first()?;
     let &(_, start, _) = run.segments.first()?;
@@ -394,13 +390,15 @@ fn line_edge_counts(piece: &Piece, fixed: &Fixed) -> Vec<Vec<Option<u32>>> {
     let counts: Vec<Vec<Option<u32>>> = lines
         .iter()
         .map(|full| {
-            piece.internal_line(full.line).map_or_else(Vec::new, |line| {
-                line.points()
-                    .iter()
-                    .take(line.curves().len())
-                    .map(|&start| fixed.get(&(id, start)).copied())
-                    .collect()
-            })
+            piece
+                .internal_line(full.line)
+                .map_or_else(Vec::new, |line| {
+                    line.points()
+                        .iter()
+                        .take(line.curves().len())
+                        .map(|&start| fixed.get(&(id, start)).copied())
+                        .collect()
+                })
         })
         .collect();
     match counts.iter().flatten().any(Option::is_some) {

@@ -887,9 +887,7 @@ impl Template {
             let line = self.marks[..mark]
                 .iter()
                 .filter(|m| (m.piece, m.copy) == (s.piece, s.copy))
-                .filter(|m| {
-                    !matches!(m.line, MarkLine::Edge { inset: None, .. })
-                })
+                .filter(|m| !matches!(m.line, MarkLine::Edge { inset: None, .. }))
                 .count();
             return DraftedSide {
                 piece: index,

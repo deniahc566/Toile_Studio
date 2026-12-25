@@ -427,7 +427,12 @@ fn a_side_on_an_inner_line_matches_the_edges_sewn_to_it() {
         &mut engine,
         &[(0.0, 0.0), (300.0, 0.0), (300.0, 400.0), (0.0, 400.0)],
     );
-    let u = [p(53.0, 71.0), p(53.0, 193.0), p(187.0, 193.0), p(187.0, 71.0)];
+    let u = [
+        p(53.0, 71.0),
+        p(53.0, 193.0),
+        p(187.0, 193.0),
+        p(187.0, 71.0),
+    ];
     engine
         .apply(Command::AddInternalLine {
             piece: host,

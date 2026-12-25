@@ -647,7 +647,9 @@ impl ViewportCanvas {
         debug_assert_eq!(pieces.len(), built_from.len());
         let seams = cloth_seams(&core, &pieces);
         unpin_sewn(&mut pieces, &seams);
-        let folds = add_folds(&core, &self.avatar, &mut pieces);
+        let mut folds = add_folds(&core, &self.avatar, &mut pieces);
+        // A pocket or a facing lies on the piece it is sewn to (v2 ticket 26).
+        toile_sim::lay(&core, &mut pieces, &seams, &mut folds);
         // The project's cloth collision off (ticket 46): the cloth collides with the body only,
         // and its layers do not move it.
         let collision = core.cloth_collision();

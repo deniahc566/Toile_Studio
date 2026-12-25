@@ -200,9 +200,8 @@ impl Project {
     /// The outline points that a seam sews to `point`, the end of one of its sides.
     fn sewn_corners(&self, point: PointId) -> Vec<PointId> {
         let mut out = Vec::new();
-        let inner = |s: &crate::seam::EdgeSpan| {
-            self.piece(s.piece).is_some_and(|p| p.is_on_line(s))
-        };
+        let inner =
+            |s: &crate::seam::EdgeSpan| self.piece(s.piece).is_some_and(|p| p.is_on_line(s));
         // Not a seam along an inner line: its ends are no corners (v2 ticket 26).
         for seam in self.seams.iter().filter(|s| !inner(&s.a) && !inner(&s.b)) {
             let b_start = seam.b_start();
@@ -272,7 +271,9 @@ impl Project {
         // The seams and trims of the piece that are on the new part now.
         let moved = |span: &mut EdgeSpan| {
             // An inner line that went to the new part (v2 ticket 26) has its new points there.
-            let inner = new.line_of_point(rename(&split.renamed, span.from)).is_some();
+            let inner = new
+                .line_of_point(rename(&split.renamed, span.from))
+                .is_some();
             if span.piece == id && (split.moved.contains(&span.from) || inner) {
                 let new_point = |p: PointId| rename(&split.renamed, p);
                 *span = EdgeSpan {
