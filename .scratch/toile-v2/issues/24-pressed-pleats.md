@@ -25,6 +25,7 @@
 - **Depths under 2 cm are not offered:** 1 and 1.5 cm gave long dark slits at the sides and holes at the hem.
 - **Silk satin does not hold:** the waistband folds down at the front under the weight of the pleats. The plain satin skirt is fine.
 - **Not with patch pockets** (5 386 vertices, not at rest after 1 500 frames, a seam 3.3 mm open) **or a hem ruffle** (the folds tear the drape above the ruffle). Each takes the other out of the list.
+- **An elastic waist chosen after the pleats:** the list still shows Box pleats as chosen, but the skirt is made without them (it rests; no creases). It should say so or clear the choice.
 - **With side slits** a slit can stand a little open near the hem and show the inside of the skirt.
 - **The Pleat tool is as it was** (folded at the top only). A pressed pleat's fold lines must cross their whole piece; a pleat on any edge of any piece without the added cloth does not promise that.
 - **How it reads:** the folds are thin lines. Clear on a light fabric, faint on denim and crepe in dark colors. There is no shade along them (it beaded the T-shirt's crease of ticket 23).
