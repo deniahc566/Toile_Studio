@@ -790,6 +790,13 @@ impl Project {
                     if mine.mirrored && piece.mirror().is_none() {
                         continue;
                     }
+                    // A piece sewn onto a line is not laid beside the other (v2 ticket 26).
+                    let inner = |s: &EdgeSpan| {
+                        self.piece(s.piece).is_some_and(|p| p.is_on_line(s))
+                    };
+                    if inner(&mine) || inner(&theirs) {
+                        continue;
+                    }
                     let touches = |span: &EdgeSpan| {
                         chosen(span.piece)
                             .filter(|&edge| {

@@ -472,7 +472,8 @@ fn a_file_of_version_20_opens_with_no_piece_traced() {
     let mut engine = new_engine();
     add(&mut engine, &[p(0.0, 0.0), p(30.0, 0.0), p(0.0, 40.0)]);
     let file = String::from_utf8(engine.save().unwrap()).unwrap();
-    let old = file.replace("\"version\": 21", "\"version\": 20");
+    let now = format!("\"version\": {}", crate::FILE_VERSION);
+    let old = file.replace(&now, "\"version\": 20");
     assert_ne!(old, file);
     let mut again = Engine::new();
     again.load(old.as_bytes()).unwrap();

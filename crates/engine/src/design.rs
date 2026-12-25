@@ -633,11 +633,24 @@ impl Project {
         self.seams.retain(|s| !old_seam_ids.contains(&s.id));
         let mut seam_ids = Vec::with_capacity(drafted.seams.len());
         for (k, seam) in drafted.seams.iter().enumerate() {
-            let span = |side: &crate::template::DraftedSide| EdgeSpan {
-                piece: new_ids[side.piece],
-                from: point_ids[side.piece][side.from],
-                to: point_ids[side.piece][side.to],
-                mirrored: side.mirrored,
+            // A side on a named line (v2 ticket 26): the whole line of the piece.
+            let line = |side: &crate::template::DraftedSide| {
+                let at = side.line?;
+                let piece = self.piece(new_ids[side.piece])?;
+                let points = piece.internal_lines().get(at)?.points();
+                Some((*points.first()?, *points.last()?))
+            };
+            let span = |side: &crate::template::DraftedSide| {
+                let (from, to) = line(side).unwrap_or_else(|| {
+                    let points = &point_ids[side.piece];
+                    (points[side.from], points[side.to])
+                });
+                EdgeSpan {
+                    piece: new_ids[side.piece],
+                    from,
+                    to,
+                    mirrored: side.mirrored,
+                }
             };
             let old = old_seams.get(k);
             let seam = Seam {
@@ -650,7 +663,10 @@ impl Project {
                 ease: seam.ease.map(|(min, max)| SeamEase { min, max }),
             };
             seam_ids.push(seam.id);
+            let (a, b) = (seam.a, seam.b);
             self.seams.push(seam);
+            // A piece sewn onto a line goes on the avatar over it (v2 ticket 26).
+            self.place_over(a, b);
         }
         self.check_seams()
             .map_err(|error| template_failed(&format!("seams: {error}")))?;

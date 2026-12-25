@@ -751,6 +751,17 @@ fn side(
     side: &DraftedSide,
 ) -> (TechPackSide, f64) {
     let piece = &drafted.pieces[side.piece];
+    // A named line inside the piece (v2 ticket 26).
+    if let Some(line) = side.line {
+        let length = piece.lines.get(line).map_or(0.0, |points| {
+            points.windows(2).map(|w| w[0].distance(w[1])).sum()
+        });
+        let of = TechPackSide {
+            piece: pieces.name(&piece.key),
+            edges: Vec::new(),
+        };
+        return (of, length);
+    }
     let n = piece.points.len();
     let mut segments = Vec::new();
     let mut i = side.from;

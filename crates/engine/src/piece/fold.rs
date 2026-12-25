@@ -684,6 +684,7 @@ impl Piece {
                 .map(|real| {
                     let point = ids.point();
                     piece.points.insert(point, mirror.point(self.points[real]));
+                    images.insert(*real, point);
                     point
                 })
                 .collect();

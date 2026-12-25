@@ -5,6 +5,11 @@
 //! to the point `to`. A span can go over the end of the outline list (it walks around the closed
 //! outline); `from == to` is not a span. A span refers to points by ID, so it follows the edits:
 //!
+//! A side can also be a span of one inner line of a piece (v2 ticket 26): `from` and `to` are
+//! then two points of that line, `from` before `to` in the line's order, and a segment is one of
+//! the line's. So a pocket's edges are sewn onto a line of the front. A piece sewn so lies on the
+//! other the same way up: `AddSeam` matches the ends that are alike.
+//!
 //! - Moving points and changing curves: the span follows; its length changes.
 //! - A point added inside a span (`InsertPoint`): the span has one more segment.
 //! - A point inside a span deleted: the span keeps its two ends.
@@ -338,22 +343,39 @@ impl Piece {
         Some((0..count).map(|i| (start + i) % n).collect())
     }
 
-    /// The segments from the point `from` to the point `to` (by start point), in outline order.
+    /// Where the span from `from` to `to` is on an inner line (v2 ticket 26): the two points are
+    /// of one line, `from` before `to`. The line's points between them, `from` and not `to`.
+    fn line_span(&self, from: PointId, to: PointId) -> Option<&[PointId]> {
+        let points = self.line_of_point(from)?.points();
+        let at = |id| points.iter().position(|&p| p == id);
+        let (start, end) = (at(from)?, at(to)?);
+        (start < end).then(|| &points[start..end])
+    }
+
+    /// True if a side on this piece is on an inner line, not on the outline.
+    pub fn is_on_line(&self, span: &EdgeSpan) -> bool {
+        span.piece == self.id() && self.line_of_point(span.from).is_some()
+    }
+
+    /// The segments from the point `from` to the point `to` (by start point), in outline order
+    /// (on an inner line, in the line's order).
     pub fn span_segments(&self, from: PointId, to: PointId) -> Option<Vec<PointId>> {
+        if self.line_of_point(from).is_some() {
+            return self.line_span(from, to).map(<[PointId]>::to_vec);
+        }
         let outline = self.outline();
         self.span_indices(from, to)
             .map(|indices| indices.iter().map(|&i| outline[i].start).collect())
     }
 
-    /// The geometry of the outline from `from` to `to`, or `None` if it is not a span.
+    /// The geometry of the outline (or of an inner line) from `from` to `to`, or `None` if it is
+    /// not a span.
     pub fn span(&self, from: PointId, to: PointId) -> Option<SpanGeometry> {
-        let indices = self.span_indices(from, to)?;
-        let outline = self.outline();
-        let segments: Vec<(PointId, Point, Segment)> = indices
-            .iter()
-            .map(|&i| {
-                let start = outline[i].start;
-                let (from, segment) = self.segment(start).expect("an outline segment");
+        let segments: Vec<(PointId, Point, Segment)> = self
+            .span_segments(from, to)?
+            .into_iter()
+            .map(|start| {
+                let (from, segment) = self.segment(start).expect("a segment");
                 (start, from, segment)
             })
             .collect();
@@ -574,12 +596,14 @@ impl Project {
         b: EdgeSpan,
         ids: &mut IdSource,
     ) -> Result<&'static str, CommandError> {
+        let a = self.along_line(a);
+        let b = self.along_line(b);
         let (piece_a, indices_a) = self.resolve(&a)?;
         let (piece_b, indices_b) = self.resolve(&b)?;
         // The fold segment is inside the full piece: not an edge (ticket 09).
         if [(piece_a, &indices_a), (piece_b, &indices_b)]
             .iter()
-            .any(|(piece, indices)| piece.fold_index().is_some_and(|i| indices.contains(&i)))
+            .any(|(piece, segments)| piece.fold().is_some_and(|f| segments.contains(&f)))
         {
             return Err(CommandError::SeamOnFold);
         }
@@ -595,7 +619,13 @@ impl Project {
         if !(sews(piece_a, &a) && sews(piece_b, &b)) {
             return Err(CommandError::SeamOnDart);
         }
-        let reversed = piece_a.turns_clockwise(&a) != piece_b.turns_clockwise(&b);
+        let lies_on = piece_a.is_on_line(&a) || piece_b.is_on_line(&b);
+        let reversed = match lies_on.then(|| same_way(piece_a, &a, piece_b, &b)) {
+            // A piece sewn onto a line lies on the other the same way up (v2 ticket 26): the
+            // ends that are alike go together.
+            Some(Some(same)) => same,
+            _ => piece_a.turns_clockwise(&a) != piece_b.turns_clockwise(&b),
+        };
         let seam = Seam {
             id: ids.seam(),
             number: self.next_seam_number(),
@@ -614,17 +644,76 @@ impl Project {
             return Err(CommandError::AlreadySewn(existing.number));
         }
         self.seams.push(seam);
+        if lies_on {
+            self.place_over(a, b);
+        }
         Ok("undo.sewEdges")
+    }
+
+    /// A side on an inner line runs along the line, whichever end was picked first.
+    fn along_line(&self, span: EdgeSpan) -> EdgeSpan {
+        let backward = self.piece(span.piece).is_some_and(|piece| {
+            piece.line_of_point(span.from).is_some_and(|line| {
+                let at = |id| line.points().iter().position(|&p| p == id);
+                matches!((at(span.from), at(span.to)), (Some(i), Some(j)) if i > j)
+            })
+        });
+        match backward {
+            true => EdgeSpan {
+                from: span.to,
+                to: span.from,
+                ..span
+            },
+            false => span,
+        }
+    }
+
+    /// Where one side is on an inner line of a placed piece and the other piece is not placed:
+    /// the other one goes on the avatar, just outside, where it is sewn (v2 ticket 26).
+    pub(crate) fn place_over(&mut self, a: EdgeSpan, b: EdgeSpan) {
+        let on_line = |span: &EdgeSpan| {
+            self.piece(span.piece)
+                .is_some_and(|piece| piece.is_on_line(span))
+        };
+        let (line, edge) = match (on_line(&a), on_line(&b)) {
+            (false, true) => (b, a),
+            (true, false) => (a, b),
+            _ => return,
+        };
+        let (Some(host), Some(upper)) = (self.piece(line.piece), self.piece(edge.piece)) else {
+            return;
+        };
+        if upper.placement().is_some() || host.id() == upper.id() {
+            return;
+        }
+        let Some(mut place) = host.placement().cloned() else {
+            return;
+        };
+        let (Some(there), Some(here)) = (host.edge(&line), upper.edge(&edge)) else {
+            return;
+        };
+        place.offset += crate::placement::OVER_MM;
+        // Where the middle of the upper piece lies on the host.
+        let shift = |p: Point, q: Point| Point::new(p.x - q.x, p.y - q.y);
+        let moved = shift(there.path().bounds().center(), here.path().bounds().center());
+        let center = host.center();
+        let at = Point::new(upper.center().x + moved.x, upper.center().y + moved.y);
+        let id = upper.id();
+        if let Some(index) = self.position(|p| p.id() == id) {
+            let piece = std::sync::Arc::make_mut(&mut self.pieces[index]);
+            piece.set_placement(Some(place));
+            crate::reshape::keep_place(piece, center, at);
+        }
     }
 
     /// The piece of a span and the outline indices of its segments (the real segments, also for
     /// a mirrored side).
-    fn resolve(&self, span: &EdgeSpan) -> Result<(&Piece, Vec<usize>), CommandError> {
+    fn resolve(&self, span: &EdgeSpan) -> Result<(&Piece, Vec<PointId>), CommandError> {
         let piece = self
             .piece(span.piece)
             .ok_or(CommandError::PieceNotFound(span.piece))?;
         for point in [span.from, span.to] {
-            if piece.segment_index(point).is_none() {
+            if piece.segment_index(point).is_none() && piece.line_of_point(point).is_none() {
                 return Err(if piece.point(point).is_some() {
                     CommandError::SpanNotValid
                 } else {
@@ -632,13 +721,13 @@ impl Project {
                 });
             }
         }
-        let indices = piece
-            .span_indices(span.from, span.to)
+        let segments = piece
+            .span_segments(span.from, span.to)
             .ok_or(CommandError::SpanNotValid)?;
         if span.mirrored && piece.mirror().is_none() {
             return Err(CommandError::NoMirroredHalf);
         }
-        Ok((piece, indices))
+        Ok((piece, segments))
     }
 
     /// True if the piece is in the project and folded (it has a mirrored half).
@@ -800,10 +889,23 @@ impl Project {
 
 /// True if two sides with these outline indices overlap: on one piece and one half, with a
 /// segment in common. A drawn side and a mirrored side are different edges of the full piece.
-fn overlap(a: &EdgeSpan, indices_a: &[usize], b: &EdgeSpan, indices_b: &[usize]) -> bool {
+fn overlap(a: &EdgeSpan, segments_a: &[PointId], b: &EdgeSpan, segments_b: &[PointId]) -> bool {
     a.piece == b.piece
         && a.mirrored == b.mirrored
-        && indices_a.iter().any(|i| indices_b.contains(i))
+        && segments_a.iter().any(|s| segments_b.contains(s))
+}
+
+/// Whether side B runs the same way as side A (from `b.from`), by the lines from the start to the
+/// end of each: for two pieces that lie on each other. `None` where a side ends where it starts.
+fn same_way(piece_a: &Piece, a: &EdgeSpan, piece_b: &Piece, b: &EdgeSpan) -> Option<bool> {
+    let chord = |piece: &Piece, span: &EdgeSpan| {
+        let side = piece.edge(span)?;
+        let (from, to) = (side.at_length(0.0).0, side.at_length(side.length).0);
+        Some((to.x - from.x, to.y - from.y, side.length))
+    };
+    let ((ax, ay, al), (bx, by, bl)) = (chord(piece_a, a)?, chord(piece_b, b)?);
+    let dot = ax * bx + ay * by;
+    (dot.abs() > 0.01 * al * bl).then_some(dot > 0.0)
 }
 
 #[cfg(test)]
@@ -958,6 +1060,98 @@ mod tests {
             ease: None,
         };
         assert_eq!(seam.color(), 0);
+    }
+
+    /// v2 ticket 26: a side can be a span of an inner line: a pocket's sides and bottom on the U
+    /// drawn on the front.
+    #[test]
+    fn sew_edges_to_an_inner_line() {
+        let (mut engine, left, right) = engine();
+        // A U in the left piece, 30 wide and 20 deep, open at the top, drawn left to right.
+        let host = piece_id(&engine, 0);
+        engine
+            .apply(Command::AddInternalLine {
+                piece: host,
+                points: vec![p(20.0, 10.0), p(20.0, 30.0), p(50.0, 30.0), p(50.0, 10.0)],
+            })
+            .unwrap();
+        let line: Vec<PointId> = engine.piece(host).unwrap().internal_lines()[0]
+            .points()
+            .to_vec();
+        // The pocket: a 30 × 20 rectangle; its right, bottom and left sides.
+        engine
+            .apply(Command::MovePoints {
+                points: right.to_vec(),
+                delta: p(100.0, 0.0),
+            })
+            .unwrap();
+        for (point, to) in right.iter().zip([p(0.0, 0.0), p(30.0, 0.0), p(30.0, 20.0), p(0.0, 20.0)])
+        {
+            let at = engine.piece(piece_id(&engine, 1)).unwrap().point(*point).unwrap();
+            engine
+                .apply(Command::MovePoints {
+                    points: vec![*point],
+                    delta: p(to.x + 200.0 - at.x, to.y - at.y),
+                })
+                .unwrap();
+        }
+        let side = span(&engine, 1, right[1], right[0]);
+        // The points of the line in either order: a side runs along the line.
+        let command = Command::AddSeam {
+            a: side,
+            b: span(&engine, 0, line[3], line[0]),
+        };
+        let snapshot = apply_and_check_undo(&mut engine, command, "undo.sewEdges");
+        let [seam] = seams(&snapshot) else {
+            panic!("one seam")
+        };
+        assert_eq!((seam.a.length, seam.b.length), (70.0, 70.0));
+        assert_eq!(seam.b.segments, line[..3]);
+        assert_eq!((seam.b.from, seam.b.to), (line[0], line[3]));
+        // The pocket lies on the piece the same way up: its right side goes to the right end of
+        // the line. It starts at its top right corner, so B runs from its end.
+        assert!(!seam.reversed);
+        assert_eq!(engine.seams()[0].b_start(), line[3]);
+        // Saved and loaded in the form of any seam.
+        let bytes = engine.save().unwrap();
+        let file: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(
+            file["project"]["seams"][0]["b"],
+            json!({ "piece": host.0, "from": line[0].0, "to": line[3].0 })
+        );
+        let mut copy = Engine::new();
+        copy.load(&bytes).unwrap();
+        assert_eq!(copy.seams(), engine.seams());
+        // A point added on the line stays in the side; an end point deleted removes the seam.
+        let added = engine
+            .apply(Command::InsertPoint {
+                segment: line[1],
+                t: 0.5,
+            })
+            .unwrap();
+        assert_eq!(seams(&added)[0].b.segments.len(), 4);
+        let removed = engine
+            .apply(Command::DeletePoints {
+                points: vec![line[0]],
+            })
+            .unwrap();
+        assert!(seams(&removed).is_empty());
+        // Two sides on one line overlap; a point of the outline and one of a line are no span.
+        engine.apply(Command::Undo).unwrap();
+        assert_eq!(
+            engine.apply(Command::AddSeam {
+                a: span(&engine, 0, line[0], line[2]),
+                b: span(&engine, 0, line[1], line[3]),
+            }),
+            Err(CommandError::SidesOverlap)
+        );
+        assert_eq!(
+            engine.apply(Command::AddSeam {
+                a: span(&engine, 0, left[0], line[1]),
+                b: side,
+            }),
+            Err(CommandError::SpanNotValid)
+        );
     }
 
     #[test]
@@ -1798,5 +1992,74 @@ mod tests {
         let mut copy = Engine::new();
         copy.load(&bytes).unwrap();
         assert_eq!(copy.seams(), engine.seams());
+    }
+
+    /// A version 22 file (v2 ticket 26): a rectangle sewn along its bottom to a line drawn in
+    /// another one.
+    const VERSION_22: &str = r#"{
+  "format": "toile",
+  "version": 22,
+  "nextId": 16,
+  "project": {
+    "name": "Sewn onto a line",
+    "pieces": [
+      {
+        "id": 1,
+        "name": "Front",
+        "points": {
+          "2": { "x": 0.0, "y": 0.0 },
+          "3": { "x": 100.0, "y": 0.0 },
+          "4": { "x": 100.0, "y": 100.0 },
+          "5": { "x": 0.0, "y": 100.0 },
+          "13": { "x": 20.0, "y": 50.0 },
+          "14": { "x": 60.0, "y": 50.0 }
+        },
+        "outline": [
+          { "start": 2, "curve": { "type": "line" } },
+          { "start": 3, "curve": { "type": "line" } },
+          { "start": 4, "curve": { "type": "line" } },
+          { "start": 5, "curve": { "type": "line" } }
+        ],
+        "internalLines": [{ "id": 12, "points": [13, 14], "curves": [{ "type": "line" }] }]
+      },
+      {
+        "id": 6,
+        "name": "Flap",
+        "points": {
+          "7": { "x": 200.0, "y": 0.0 },
+          "8": { "x": 240.0, "y": 0.0 },
+          "9": { "x": 240.0, "y": 30.0 },
+          "10": { "x": 200.0, "y": 30.0 }
+        },
+        "outline": [
+          { "start": 7, "curve": { "type": "line" } },
+          { "start": 8, "curve": { "type": "line" } },
+          { "start": 9, "curve": { "type": "line" } },
+          { "start": 10, "curve": { "type": "line" } }
+        ]
+      }
+    ],
+    "seams": [
+      {
+        "id": 15,
+        "number": 1,
+        "a": { "piece": 6, "from": 9, "to": 10 },
+        "b": { "piece": 1, "from": 13, "to": 14 },
+        "reversed": false
+      }
+    ]
+  }
+}"#;
+
+    #[test]
+    fn the_version_22_file_opens_with_its_seam_on_a_line() {
+        let mut engine = Engine::new();
+        let snapshot = engine.load(VERSION_22.as_bytes()).unwrap();
+        let seam = &seams(&snapshot)[0];
+        assert_eq!((seam.a.length, seam.b.length), (40.0, 40.0));
+        assert_eq!(seam.b.segments, [PointId(13)]);
+        let saved: serde_json::Value = serde_json::from_slice(&engine.save().unwrap()).unwrap();
+        let file: serde_json::Value = serde_json::from_str(VERSION_22).unwrap();
+        assert_eq!(saved["project"]["seams"], file["project"]["seams"]);
     }
 }

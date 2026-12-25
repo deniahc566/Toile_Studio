@@ -690,7 +690,7 @@ impl View<'_> {
             let sides = [seam.a, seam.b];
             if !sides
                 .iter()
-                .all(|s| drawn.contains(pieces[s.piece].piece.as_str()))
+                .all(|s| s.line.is_none() && drawn.contains(pieces[s.piece].piece.as_str()))
             {
                 continue;
             }
