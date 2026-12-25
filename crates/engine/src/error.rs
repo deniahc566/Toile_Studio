@@ -137,6 +137,8 @@ pub enum CommandError {
     PatternOverlaps,
     /// An inner line that the change would break.
     LineInTheWay,
+    /// A change that would break a seam or stitches on an inner line (v2 ticket 26).
+    SewnLine,
     /// A new place for a dart that is on a dart, a pleat or the fold.
     DartPlace,
     /// The part of a dart to move leaves a dart of less than 1 mm.
@@ -269,6 +271,7 @@ pub const KEYS: &[&str] = &[
     "error.joinDart",
     "error.patternOverlaps",
     "error.lineInTheWay",
+    "error.sewnLine",
     "error.dartPlace",
     "error.dartShare",
     "error.slashLines",
@@ -441,6 +444,7 @@ impl CommandError {
             Self::JoinDart => Message::new("error.joinDart"),
             Self::PatternOverlaps => Message::new("error.patternOverlaps"),
             Self::LineInTheWay => Message::new("error.lineInTheWay"),
+            Self::SewnLine => Message::new("error.sewnLine"),
             Self::DartPlace => Message::new("error.dartPlace"),
             Self::DartShare => Message::new("error.dartShare"),
             Self::SlashLines => Message::new("error.slashLines"),

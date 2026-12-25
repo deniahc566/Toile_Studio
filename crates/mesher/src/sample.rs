@@ -50,12 +50,15 @@ pub fn sample_segment(from: Point, segment: &Segment, count: u32) -> Vec<Point> 
     points
 }
 
-/// The points of an open path (an internal line) at about `h` apart: each segment with
-/// [`auto_edge_count`], the ends of each segment kept.
-pub fn sample_path(path: &Path, h: f64) -> Vec<Point> {
+/// The points of an open path (an internal line) at about `h` apart: each segment with its count
+/// of `edges`, else [`auto_edge_count`], the ends of each segment kept.
+pub fn sample_path(path: &Path, h: f64, edges: &[Option<u32>]) -> Vec<Point> {
     let mut points = vec![path.start];
-    for (from, segment) in path.segments_from() {
-        let count = auto_edge_count(from, &segment, h);
+    for (i, (from, segment)) in path.segments_from().enumerate() {
+        let count = match edges.get(i).copied().flatten() {
+            Some(count) => count.clamp(1, MAX_SEGMENT_EDGES),
+            None => auto_edge_count(from, &segment, h),
+        };
         let samples = sample_segment(from, &segment, count);
         points.extend_from_slice(&samples[1..]);
     }
@@ -151,7 +154,7 @@ mod tests {
             ],
             closed: false,
         };
-        let points = sample_path(&path, 10.0);
+        let points = sample_path(&path, 10.0, &[]);
         assert_eq!(points.len(), 8);
         assert!(points.contains(&p(40.0, 0.0)));
         assert_eq!(points.last(), Some(&p(40.0, 30.0)));

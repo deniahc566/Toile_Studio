@@ -16,22 +16,22 @@
     {"name": "PkB", "x": 4.5, "y": "pocketDrop + pocketHeight", "source": {"ref": "assumed", "note": "the bottom of the pocket, at the side next to the centre"}},
     {"name": "PkE", "x": "4.5 + pocketWidth", "y": "pocketDrop", "source": {"ref": "assumed", "note": "the top of the pocket, at the side next to the armhole"}},
     {"name": "PkD", "x": "4.5 + pocketWidth", "y": "pocketDrop + pocketHeight", "source": {"ref": "assumed", "note": "the bottom of the pocket, at the side next to the armhole"}},
-    {"name": "PkF", "x": "4.8", "y": "pocketDrop", "source": {"ref": "assumed", "note": "the stitching at the top of the pocket"}},
-    {"name": "PkG", "x": "4.2 + pocketWidth", "y": "pocketDrop", "source": {"ref": "assumed", "note": "the stitching at the top of the pocket"}},
-    {"name": "PkH", "x": "4.8", "y": "pocketDrop + 2", "source": {"ref": "assumed", "note": "the stitching at the top of the pocket"}},
-    {"name": "PkI", "x": "4.2 + pocketWidth", "y": "pocketDrop + 2", "source": {"ref": "assumed", "note": "the stitching at the top of the pocket"}},
     {"name": "PqA", "x": 0, "y": 0, "source": {"ref": "assumed", "note": "the pocket piece, its top corner"}},
     {"name": "PqB", "x": "pocketWidth", "y": 0, "source": {"ref": "helenscloset", "note": "the pocket, 10 x 10 cm (assumed; the source's knit pocket is smaller)"}},
     {"name": "PqC", "x": "pocketWidth", "y": "pocketHeight", "source": {"ref": "assumed", "note": "the side of the pocket"}},
     {"name": "PqD", "x": 0, "y": "pocketHeight", "source": {"ref": "assumed", "note": "the side of the pocket"}}
   ],
   "pieces": [
-    {"key": "chestPocket", "source": {"ref": "helenscloset", "note": "a patch pocket, sewn onto the left front along its sides and bottom; its top is turned in"}, "outline": ["PqA", "PqB", "PqC", "PqD"], "edges": {"top": ["PqA", "PqB"], "right": ["PqB", "PqC"], "bottom": ["PqC", "PqD"], "left": ["PqD", "PqA"]}, "allowance": 1, "edgeAllowances": {"top": 3}}
+    {"key": "chestPocket", "source": {"ref": "helenscloset", "note": "a patch pocket, sewn onto the left front along its sides and bottom; its top is turned in"}, "outline": ["PqA", "PqB", "PqC", "PqD"], "edges": {"around": ["PqB", "PqA"], "top": ["PqA", "PqB"], "right": ["PqB", "PqC"], "bottom": ["PqC", "PqD"], "left": ["PqD", "PqA"]}, "allowance": 1, "edgeAllowances": {"top": 3}}
+  ],
+  "seams": [
+    {"a": "chestPocket.around", "b": {"edge": "front.pocketLine", "reverse": true}}
+  ],
+  "trims": [
+    {"key": "pocketStitch", "kind": "topstitch", "start": true, "on": ["chestPocket.around"], "offset": 0.2, "rows": 1, "source": {"ref": "assumed", "note": "the stitching that sews the pocket on, at its edge"}},
+    {"key": "pocketHem", "kind": "topstitch", "start": true, "on": ["chestPocket.top"], "offset": 2, "rows": 1, "source": {"ref": "assumed", "note": "the stitching of the hem at the top of the pocket"}}
   ],
   "marks": [
-    {"on": "front", "through": ["PkA", "PkB", "PkD", "PkE"]},
-    {"on": "front", "through": ["PkF", "PkG"]},
-    {"on": "front", "through": ["PkH", "PkI"]}
-  ],
-  "stitchMarks": "one"
+    {"on": "front", "name": "pocketLine", "through": ["PkA", "PkB", "PkD", "PkE"]}
+  ]
 }

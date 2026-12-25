@@ -363,7 +363,7 @@ describe('SewTool', () => {
   });
 
   it('tells the person what to click', () => {
-    expect(sewHint(NO_SEW)).toBe('Click or tap an edge for side A, or click two points of an outline.');
+    expect(sewHint(NO_SEW)).toBe('Click or tap an edge or line for side A, or click two of its points.');
     expect(sewHint({ ...NO_SEW, point: true })).toBe('Click or tap the last point of side A. Select Cancel (Esc) to stop.');
     expect(sewHint({ side: 'b', point: true, length: 100, segments: 1, tag: 'S1', undo: null, redo: null })).toBe(
       'Click or tap the last point of side B. Select Cancel (Esc) to stop.',

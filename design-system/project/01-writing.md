@@ -495,6 +495,16 @@ No Vietnamese source was checked: the user should review them.
 | pocket mouth; pocket bag | miệng túi; lót túi | the trade words; no source checked |
 | knife pleat; box pleat; pleat depth; fold line | xếp ly một chiều; ly hộp; sâu ly; đường ly | the trade words; no source checked |
 
+### Terms added for v2 ticket 26: sewing onto a line (2026-12-25)
+
+No Vietnamese source was checked: the user should review them.
+
+| English | Tiếng Việt | Source |
+|---|---|---|
+| sew an edge onto an inner line (of another piece) | may một cạnh lên đường nội vi (của chi tiết khác) | "đường nội vi" is the app's term for an internal line |
+| topstitched pocket; stitched pocket top | diễu túi; diễu miệng túi | "diễu" is ticket 17's term |
+| pocket line (where a pocket goes) | đường định vị túi | plain words |
+
 ### Terms added for v2 ticket 28: cut and join pieces (2026-12-24)
 
 No Vietnamese source was checked: the user should review them.

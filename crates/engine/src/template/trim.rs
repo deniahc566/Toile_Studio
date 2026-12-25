@@ -163,7 +163,7 @@ pub(super) fn parse(
                         "\"piece.edge\" or { \"edge\": …, \"mirrored\": … }",
                     ));
                 }
-                Ok((super::side(edge, pieces, &format!("{at}.on"))?, half))
+                Ok((super::side(edge, pieces, &[], &format!("{at}.on"))?, half))
             })
             .collect::<Result<Vec<_>, _>>()?;
         source(fields.optional("source"), &format!("{at}.source"))?;

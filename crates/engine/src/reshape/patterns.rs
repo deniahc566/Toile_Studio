@@ -432,7 +432,10 @@ impl Project {
         }
         side.move_by(Motion::shift(Point::new(aside, 0.0)));
 
-        let moved: Vec<PointId> = side.outline().iter().map(|s| s.start).collect();
+        // With the points of the inner lines that the side has (v2 ticket 26).
+        let moved: Vec<PointId> = (side.outline().iter().map(|s| s.start))
+            .chain((side.internal_lines().iter()).flat_map(|l| l.points().iter().copied()))
+            .collect();
         self.for_spans(id, &mut |span| {
             if moved.contains(&span.from) && !span.mirrored {
                 span.piece = new_id;

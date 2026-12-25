@@ -350,7 +350,7 @@ impl SewState {
                 let Some(owner) = engine.piece(piece) else {
                     return SewClick::Ignored;
                 };
-                let Some(end) = owner.segment_end(segment) else {
+                let Some(end) = end_of(owner, segment) else {
                     return SewClick::Ignored;
                 };
                 // Side A grows on its own half only: the other half is another edge.
@@ -421,7 +421,7 @@ impl SewState {
                 mirrored,
             }) if !in_a(piece, segment, mirrored) => {
                 if let Some(owner) = engine.piece(piece)
-                    && let Some(end) = owner.segment_end(segment)
+                    && let Some(end) = end_of(owner, segment)
                 {
                     let span = EdgeSpan::new(piece, segment, end);
                     let span = if mirrored { span.mirror() } else { span };
@@ -465,16 +465,21 @@ fn color_of(number: u32) -> usize {
     (number.saturating_sub(1) % SEAM_COLORS) as usize
 }
 
-fn point_index(engine: &Engine, piece: PieceId, point: PointId) -> Option<PointId> {
-    engine
-        .piece(piece)?
-        .outline()
-        .iter()
-        .find(|s| s.start == point)
-        .map(|s| s.start)
+/// The end of the segment from `start`, on the outline or on an inner line (v2 ticket 26).
+fn end_of(piece: &Piece, start: PointId) -> Option<PointId> {
+    piece.segment_end(start).or_else(|| {
+        let (line, at) = piece.index_in_line(start)?;
+        line.points().get(at + 1).copied()
+    })
 }
 
-/// The outline between two points of one piece, the shorter way (by length); on a folded piece,
+/// A point of the outline or of an inner line of a piece.
+fn point_index(engine: &Engine, piece: PieceId, point: PointId) -> Option<PointId> {
+    engine.piece(piece)?.point(point).map(|_| point)
+}
+
+/// The outline between two points of one piece, the shorter way (by length), or the part of an
+/// inner line between two of its points; on a folded piece,
 /// the way that does not go over the fold line, on the half of the points (ticket 36: a fold end
 /// is on both halves). `None` if the points are on different halves (the side would go over the
 /// fold line) or there is no such way.
@@ -759,8 +764,8 @@ impl PatternCanvas {
 }
 
 impl PatternCanvas {
-    /// The outline point or the outline segment under (x, y) CSS px: a point within the
-    /// tolerance wins. Internal lines (ticket 08) are not edges: the tool does not see them.
+    /// The outline point or the outline segment under (x, y) CSS px, else the point or the
+    /// segment of an inner line there (v2 ticket 26); a point within the tolerance wins.
     fn pick_at(&self, engine: &Engine, x: f64, y: f64, tolerance: f64) -> Option<Pick> {
         let at = self.view.to_mm([x, y]);
         if !at.is_finite() {
@@ -774,10 +779,28 @@ impl PatternCanvas {
                 mirrored: hit.mirrored,
             });
         }
-        engine.outline_at(at, tolerance).map(|hit| Pick::Segment {
+        if let Some(hit) = engine.outline_at(at, tolerance) {
+            return Some(Pick::Segment {
+                piece: hit.piece,
+                segment: hit.segment,
+                mirrored: hit.mirrored,
+            });
+        }
+        // No outline is near: what is near is on an inner line.
+        if let Some(hit) = engine.point_at(at, tolerance) {
+            return Some(Pick::Point {
+                piece: hit.piece,
+                point: hit.point,
+                mirrored: hit.mirrored,
+            });
+        }
+        engine.segment_at(at, tolerance).map(|hit| Pick::Segment {
             piece: hit.piece,
             segment: hit.segment,
-            mirrored: hit.mirrored,
+            mirrored: engine
+                .piece(hit.piece)
+                .and_then(Piece::mirror)
+                .is_some_and(|mirror| mirror.side(at) > 0.0),
         })
     }
 }
@@ -1177,5 +1200,44 @@ mod tests {
         assert!(sew.cancel());
         assert_eq!((sew.side_a, sew.undo_step()), (None, None));
         assert!(!sew.cancel());
+    }
+
+    /// v2 ticket 26: the tool sews an edge of one piece onto a part of an inner line of another.
+    #[test]
+    fn an_edge_and_a_line_inside_a_piece_make_a_seam() {
+        let (mut engine, [a, b], [_, at_b]) = engine();
+        let corner = engine.piece(b).unwrap().point(at_b[0]).unwrap();
+        let points = [20.0, 40.0, 60.0].map(|x| p(corner.x + x, corner.y + 30.0));
+        engine
+            .apply(Command::AddInternalLine {
+                piece: b,
+                points: points.to_vec(),
+            })
+            .unwrap();
+        let line = engine.piece(b).unwrap().internal_lines()[0]
+            .points()
+            .to_vec();
+        let edge = engine.piece(a).unwrap().outline()[0].start;
+        let mut sew = SewState::default();
+        assert!(matches!(
+            sew.click(&engine, segment(a, edge), false),
+            SewClick::SideA
+        ));
+        // Two points of the line, in either order, give the part between them in line order.
+        assert!(matches!(
+            sew.click(&engine, point(b, line[2]), false),
+            SewClick::Point
+        ));
+        let (_, side_b) = sewn(sew.click(&engine, point(b, line[0]), false));
+        assert_eq!((side_b.from, side_b.to), (line[0], line[2]));
+        // A segment of the line, grown by the next one.
+        sew.cancel();
+        sew.click(&engine, segment(b, line[0]), false);
+        assert!(matches!(
+            sew.click(&engine, segment(b, line[1]), false),
+            SewClick::Extended
+        ));
+        let (side_a, _) = sewn(sew.click(&engine, segment(a, edge), false));
+        assert_eq!((side_a.from, side_a.to), (line[0], line[2]));
     }
 }
