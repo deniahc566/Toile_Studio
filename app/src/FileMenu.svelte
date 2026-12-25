@@ -8,6 +8,7 @@ App.svelte has the keys (Mod+N, Mod+O); `dialogOpen` is bindable for Mod+O.
 <script lang="ts">
   import Box from '@lucide/svelte/icons/box';
   import FilePlus from '@lucide/svelte/icons/file-plus';
+  import DraftingCompass from '@lucide/svelte/icons/drafting-compass';
   import FileText from '@lucide/svelte/icons/file-text';
   import FileUp from '@lucide/svelte/icons/file-up';
   import FolderOpen from '@lucide/svelte/icons/folder-open';
@@ -22,6 +23,7 @@ App.svelte has the keys (Mod+N, Mod+O); `dialogOpen` is bindable for Mod+O.
   import type { ProjectSession } from './projects.svelte.js';
   import { modShortcutLabel } from './shortcuts.js';
   import { errorText, t } from './i18n/i18n.svelte.js';
+  import type DxfExportDialog from './studio/DxfExportDialog.svelte';
   import PatternExportDialog from './studio/PatternExportDialog.svelte';
   import type { ViewportView } from './viewport/viewport-view.svelte.js';
 
@@ -67,6 +69,21 @@ App.svelte has the keys (Mod+N, Mod+O); `dialogOpen` is bindable for Mod+O.
     if (bytes && project) void exportFile(bytes, project.name);
   }
 
+  /** The DXF's dialog (and its writer), once the item asked for it. */
+  let DxfSheet = $state.raw<typeof DxfExportDialog | null>(null);
+  let dxfOpen = $state(false);
+
+  async function openDxf() {
+    try {
+      DxfSheet ??= (await import('./studio/DxfExportDialog.svelte')).default;
+    } catch (error) {
+      console.error(error);
+      toast(errorText(error, 'dxfExport.failed'), { tone: 'danger' });
+      return;
+    }
+    dxfOpen = true;
+  }
+
   async function exportGltf(avatar: boolean) {
     if (!viewport || !project) return;
     await exportGltfFile(viewport, project.name, avatar, (error) => toast(errorText(error, 'file.exportGltfFailed'), { tone: 'danger' }));
@@ -95,6 +112,7 @@ App.svelte has the keys (Mod+N, Mod+O); `dialogOpen` is bindable for Mod+O.
   <MenuSeparator />
   <MenuItem label={t('file.exportProject')} icon={Share} disabled={!ready || !project} onSelect={exportProject} />
   <MenuItem label={t('file.exportPattern')} icon={FileText} disabled={!ready || !project} onSelect={() => (patternOpen = true)} />
+  <MenuItem label={t('file.exportDxf')} icon={DraftingCompass} disabled={!ready || !project} onSelect={openDxf} />
   <MenuItem label={t('file.exportGltf')} icon={Box} disabled={!ready || !canExportGltf} onSelect={() => void exportGltf(false)} />
   <MenuItem label={t('file.exportGltfAvatar')} icon={Box} disabled={!ready || !canExportGltf} onSelect={() => void exportGltf(true)} />
 </Menu>
@@ -104,3 +122,6 @@ App.svelte has the keys (Mod+N, Mod+O); `dialogOpen` is bindable for Mod+O.
 
 <OpenProjectDialog bind:open={dialogOpen} {projects} onOpenFile={openFile} />
 <PatternExportDialog bind:open={patternOpen} {engine} />
+{#if DxfSheet}
+  <DxfSheet bind:open={dxfOpen} {engine} />
+{/if}

@@ -493,3 +493,13 @@ No Vietnamese source was checked: the user should review them.
 | rotate | xoay | plain words |
 | mirror left to right, top to bottom | lật đối xứng trái phải, trên dưới | plain words |
 | on the fold, to unfold | xếp đôi vải, mở xếp đôi | the words of the app |
+
+### Terms added for v2 ticket 31: the pattern DXF (2026-12-25)
+
+No Vietnamese source was checked: the user should review them. DXF, AAMA and ASTM D6673 are format names and stay.
+
+| English | Tiếng Việt | Source |
+|---|---|---|
+| Export pattern (DXF); Make DXF | Xuất rập (DXF); Tạo DXF | as the pattern PDF |
+| standard (AAMA or ASTM) | tiêu chuẩn | common word |
+| pattern software | phần mềm rập | plain words |
