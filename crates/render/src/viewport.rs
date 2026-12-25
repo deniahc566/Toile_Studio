@@ -184,9 +184,6 @@ impl MaterialUniform {
     }
 }
 
-/// The share of the inside shade on a back face of a pressed piece (v2 ticket 24).
-const PRESSED_INSIDE: f32 = 0.3;
-
 /// The look of a piece of cloth (v2 ticket 11): `Cloth` in the shader.
 #[repr(C)]
 #[derive(Debug, Clone, Copy, PartialEq, Pod, Zeroable)]
@@ -760,8 +757,8 @@ impl ViewportRenderer {
         label: &str,
     ) -> SurfaceDraw {
         let mut color = surface.color.unwrap_or(palette.cloth);
-        // Its alpha: the share of a still's inside shade that a back face gets.
-        color[3] = if surface.pressed { PRESSED_INSIDE } else { 1.0 };
+        // The shader takes the pressed pleats as the alpha.
+        color[3] = f32::from(u8::from(surface.pressed));
         let texture = |map: Option<&TextureMap>| map.and_then(|m| self.textures.get(&m.image));
         let print = texture(surface.print.as_ref());
         let base = ClothUniform::new(

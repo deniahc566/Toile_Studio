@@ -48,6 +48,13 @@ impl Draped {
     }
 }
 
+/// The mean of the pieces' vertices: the middle of the garment.
+pub(crate) fn middle_of(pieces: &[Draped]) -> Vec3 {
+    let all = pieces.iter().flat_map(|p| &p.positions);
+    let sum: Vec3 = all.clone().map(|&p| Vec3::from(p)).sum();
+    sum / all.count().max(1) as f32
+}
+
 pub(crate) fn draped_pieces(
     engine: &toile_engine::Engine,
     setup: &ClothSetup,

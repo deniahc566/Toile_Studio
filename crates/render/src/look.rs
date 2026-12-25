@@ -416,8 +416,8 @@ pub struct Surface {
     pub logos: Vec<TextureMap>,
     /// Topstitch on it (v2 ticket 17), over the logos.
     pub stitches: Vec<Stitching>,
-    /// Pressed pleats (v2 ticket 24): a back face seen through a fold is the same cloth folded
-    /// over, not the inside of the garment, so a still darkens it only a little.
+    /// It has pressed pleats (v2 ticket 24): a still lights the slots between their layers, and
+    /// draws no lip behind the layers that lie under.
     pub pressed: bool,
 }
 

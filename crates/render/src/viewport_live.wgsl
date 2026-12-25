@@ -4,6 +4,9 @@
 fn sample_light(world: vec3<f32>, n: vec3<f32>) {
 }
 
+// Set on cloth with pressed pleats; only a still reads it (studio.wgsl).
+var<private> bounce: f32 = 0.0;
+
 fn key_visibility() -> f32 {
     return 1.0;
 }
