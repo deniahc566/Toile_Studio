@@ -702,6 +702,7 @@ fn flat(piece: PieceId, mesh: &Mesh, offset: f64, fabric: Fabric) -> ClothPiece<
         pins: Vec::new(),
         gravity_start: Some(0.0),
         layer: 0,
+        interfacing: Vec::new(),
     }
 }
 

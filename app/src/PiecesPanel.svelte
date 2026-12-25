@@ -24,6 +24,7 @@ piece. The name is a command (renamePiece); the sizes come from the engine snaps
   import PieceActions from './reshape/PieceActions.svelte';
   import PieceMenuItems from './reshape/PieceMenuItems.svelte';
   import FoldPiece from './fold/FoldPiece.svelte';
+  import InterfacingField from './interfacing/InterfacingField.svelte';
   import { commonFabric, fabricTypeHeading, pieceFabricLook, presetFamilies, presetName } from './fabric/fabric.js';
   import { t } from './i18n/i18n.svelte.js';
   import { defaultFabricPreset, fabricPresets, maxLayer, type FabricPreset } from './generated/toile_web.js';
@@ -162,6 +163,7 @@ piece. The name is a command (renamePiece); the sizes come from the engine snaps
         <span class="value tl-mono" data-testid="piece-perimeter">{formatLength(piece.perimeter)}</span>
       </Prop>
       <AllowanceField {editor} pieces={[piece]} />
+      <InterfacingField {editor} pieces={[piece]} />
       <FoldPiece {editor} {piece} />
       <PieceActions {editor} />
       <div class="tl-section__actions">
@@ -172,6 +174,7 @@ piece. The name is a command (renamePiece); the sizes come from the engine snaps
     <InspectorSection title={t('piece.title')}>
       <p class="empty">{t('pieces.selected', { count: editor.selected.length })}</p>
       <AllowanceField {editor} pieces={editor.selectedPieces} />
+      <InterfacingField {editor} pieces={editor.selectedPieces} />
       <PieceActions {editor} />
       <div class="tl-section__actions">
         <Button variant="quiet-danger" icon={Trash2} onclick={() => editor.deleteSelected()}>{t('undo.deletePieces')}</Button>

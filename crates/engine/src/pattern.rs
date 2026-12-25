@@ -71,6 +71,28 @@ pub struct PatternPiece {
     pub on_fold: bool,
     /// One drawing for each size (at least one); the sizes grow outward, in the order asked.
     pub variants: Vec<PatternVariant>,
+    /// The interfacing of the whole piece and of strips along its edges (v2 ticket 27); the
+    /// strips' inner sides are among the drawings' `lines`.
+    pub interfacing: Option<crate::interfacing::Weight>,
+    pub strips: Vec<PatternStrip>,
+}
+
+/// An interfaced strip of a piece: its width (mm) and weight.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+pub struct PatternStrip {
+    pub width: f64,
+    pub weight: crate::interfacing::Weight,
+}
+
+/// The strips of a piece, for its labels.
+pub(crate) fn strips_of(piece: &Piece) -> Vec<PatternStrip> {
+    piece
+        .interfaced_edges()
+        .map(|s| PatternStrip {
+            width: s.width,
+            weight: s.weight,
+        })
+        .collect()
 }
 
 /// The drawing of a piece at one size. Lists of points are `[x0, y0, x1, y1, …]`, mm, x to the
@@ -192,7 +214,13 @@ impl Engine {
             }
             let mut groups: Vec<PatternPiece> = Vec::new();
             for (label, size) in &at_sizes {
-                for (index, group) in draft(recipe, size, &mut ids)?.into_iter().enumerate() {
+                // The interfacing is the project's pieces': the user may have changed it.
+                let own = |key: &str| {
+                    (design.pieces.iter())
+                        .find(|p| p.key.as_deref() == Some(key))
+                        .and_then(|p| project.piece(p.piece))
+                };
+                for (index, group) in draft(recipe, size, &mut ids, &own)?.into_iter().enumerate() {
                     let mut variant = group.variant;
                     variant.size = label.clone();
                     match groups.get_mut(index) {
@@ -219,6 +247,8 @@ impl Engine {
                                 mirrored: group.mirrored,
                                 on_fold: group.on_fold,
                                 variants: vec![variant],
+                                interfacing: group.interfacing,
+                                strips: group.strips,
                             });
                         }
                     }
@@ -266,6 +296,8 @@ impl Engine {
                 mirrored: false,
                 on_fold: piece.fold().is_some(),
                 variants,
+                interfacing: piece.interfacing(),
+                strips: strips_of(piece),
             });
         }
         Ok(Pattern {
@@ -284,13 +316,16 @@ struct Group {
     mirrored: bool,
     on_fold: bool,
     variant: PatternVariant,
+    interfacing: Option<crate::interfacing::Weight>,
+    strips: Vec<PatternStrip>,
 }
 
 /// The pieces of a design's template for a size, as throwaway pieces.
-fn draft(
+fn draft<'a>(
     recipe: &Recipe,
     size: &DesignSize,
     ids: &mut IdSource,
+    own: &dyn Fn(&str) -> Option<&'a Piece>,
 ) -> Result<Vec<Group>, PatternError> {
     let measurements = size.measurements().map_err(PatternError::Command)?;
     let drafted =
@@ -304,8 +339,11 @@ fn draft(
                 group.copies.push(dp.key.clone());
             }
             None => {
-                let (piece, _) = Piece::drafted(ids.piece(), dp.key.clone(), dp, ids)
+                let (mut piece, _) = Piece::drafted(ids.piece(), dp.key.clone(), dp, ids)
                     .map_err(PatternError::Command)?;
+                if let Some(own) = own(&dp.key) {
+                    piece.keep_interfacing(own);
+                }
                 let mut variant =
                     variant_of(&piece, None).map_err(|error| PatternError::Cutting {
                         piece: dp.key.clone(),
@@ -320,6 +358,8 @@ fn draft(
                     mirrored: false,
                     on_fold: piece.fold().is_some(),
                     variant,
+                    interfacing: piece.interfacing(),
+                    strips: strips_of(&piece),
                 });
             }
         }
@@ -436,6 +476,10 @@ fn variant_of(piece: &Piece, size: Option<String>) -> Result<PatternVariant, All
             .filter(|pleat| !pleat.mirrored)
             .flat_map(|pleat| pleat.lines)
             .map(|line| vec![line.from.x, line.from.y, line.to.x, line.to.y]),
+    );
+    lines.extend(
+        (piece.strip_inner_lines(OUTLINE_TOLERANCE).iter())
+            .map(|line| line.iter().flat_map(|p| [p.x, p.y]).collect()),
     );
     Ok(PatternVariant {
         size,

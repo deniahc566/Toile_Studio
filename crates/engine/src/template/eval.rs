@@ -146,6 +146,10 @@ pub struct DraftedPiece {
     /// The seam allowance of the piece, mm, and of single segments (by index).
     pub allowance: f64,
     pub segment_allowances: Vec<(usize, f64)>,
+    /// The interfacing of the whole piece and of single segments: segment, width (mm), weight
+    /// (v2 ticket 27).
+    pub interfacing: Option<crate::interfacing::Weight>,
+    pub strips: Vec<(usize, f64, crate::interfacing::Weight)>,
     /// Notches: a segment's index and the fraction of its arc length.
     pub notches: Vec<(usize, f64)>,
     /// The grain angle, degrees (as `Command::SetGrainAngle`).
@@ -686,6 +690,24 @@ impl Template {
                 segment_allowances.push((index, width * 10.0));
             }
         }
+        let mut strips = Vec::new();
+        for (edge, width, weight) in &piece.strips {
+            let edge = &piece.edges[*edge];
+            let at_width = format!("{at}.interfacedEdges.{}", edge.name);
+            let width = state.eval(width, &at_width)? * 10.0;
+            let range = crate::interfacing::MIN_STRIP_WIDTH..=crate::interfacing::MAX_STRIP_WIDTH;
+            if !range.contains(&width) {
+                return Err(error(
+                    at_width,
+                    TemplateErrorKind::Invalid(format!(
+                        "an interfaced strip is from 0.5 to 30 cm wide (it is {width:.0} mm)"
+                    )),
+                ));
+            }
+            for index in span(edge.from, edge.to, n) {
+                strips.push((index, width, *weight));
+            }
+        }
         let mut notches = Vec::new();
         for (k, notch) in piece.notches.iter().enumerate() {
             let at_notch = format!("{at}.notches[{k}].at");
@@ -755,6 +777,8 @@ impl Template {
             pleats,
             allowance: piece.allowance * 10.0,
             segment_allowances,
+            interfacing: piece.interfacing,
+            strips,
             notches,
             lines: Vec::new(),
             grain: piece.grain,
@@ -1419,6 +1443,9 @@ fn mirror_piece(piece: &mut DraftedPiece) {
     piece.curves = curves;
     piece.fold = piece.fold.map(|f| n - 1 - f);
     for (segment, _) in &mut piece.segment_allowances {
+        *segment = n - 1 - *segment;
+    }
+    for (segment, _, _) in &mut piece.strips {
         *segment = n - 1 - *segment;
     }
     for (segment, fraction) in &mut piece.notches {

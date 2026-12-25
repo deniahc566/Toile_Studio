@@ -27,7 +27,7 @@ use std::sync::Arc;
 use bytemuck::{Pod, Zeroable};
 use glam::{DVec2, Vec2, Vec3};
 use toile_engine::geometry::Point;
-use toile_engine::{Engine, Mirror, Piece, PieceId, placed_positions};
+use toile_engine::{Added, Engine, Mirror, Piece, PieceId, placed_positions};
 use toile_mesher::Mesh;
 
 use crate::body::{Body, CONTACT_STIFFNESS, SKIN_OFFSET};
@@ -232,6 +232,9 @@ pub struct ClothPiece<'a> {
     /// Its layer (ticket 46, `Piece::layer`): where it overlaps a piece of a lower layer, it stays
     /// outside it, on the side away from the body. 0 by default.
     pub layer: u32,
+    /// What its interfacing adds to each triangle of the mesh (v2 ticket 27,
+    /// [`crate::interfacing`]); empty: none.
+    pub interfacing: Vec<Added>,
 }
 
 impl<'a> ClothPiece<'a> {
@@ -295,6 +298,7 @@ impl<'a> ClothPiece<'a> {
             pins,
             gravity_start: None,
             layer: piece.layer(),
+            interfacing: crate::stiffen::interfacing(piece, mesh),
         }
     }
 }
@@ -948,6 +952,25 @@ impl Builder {
             _ => Vec::new(),
         };
         let frame_of_triangle = |t: usize| if mirrored[t] { &frame_m } else { &frame };
+        // v2 ticket 27: what the interfacing adds to a triangle. Without one, zeros, and every
+        // number below is as it was.
+        let added = |t: usize| {
+            piece.interfacing.get(t).copied().unwrap_or(Added {
+                bend: 0.0,
+                density: 0.0,
+                stretch: 0.0,
+                shear: 0.0,
+            })
+        };
+        // The fabric as it bends in a triangle.
+        let bending = |t: usize| {
+            let add = (added(t).bend * 1.0e-6) as f32;
+            Fabric {
+                bend_warp: fabric.bend_warp + add,
+                bend_weft: fabric.bend_weft + add,
+                ..*fabric
+            }
+        };
 
         self.positions.extend_from_slice(&piece.positions);
         self.pattern
@@ -973,8 +996,9 @@ impl Builder {
             let det = e1.x * e2.y - e2.x * e1.y;
             let area = 0.5 * det.abs();
             areas.push(area);
+            let add = added(t);
             for i in [i0, i1, i2] {
-                masses[i as usize] += density * area / 3.0;
+                masses[i as usize] += (density + add.density * 1.0e-3) * area / 3.0;
                 vertex_areas[i as usize] += area / 3.0;
             }
             let (dm_inv, k) = if area > 1.0e-14 {
@@ -982,9 +1006,9 @@ impl Builder {
                 (
                     dm_inv.map(|v| v as f32),
                     [
-                        (area * fabric.stretch_warp as f64) as f32,
-                        (area * fabric.stretch_weft as f64) as f32,
-                        (area * fabric.shear as f64) as f32,
+                        (area * (fabric.stretch_warp as f64 + add.stretch)) as f32,
+                        (area * (fabric.stretch_weft as f64 + add.stretch)) as f32,
+                        (area * (fabric.shear as f64 + add.shear)) as f32,
                         0.0,
                     ],
                 )
@@ -1032,9 +1056,9 @@ impl Builder {
             // On the fold of a folded piece (one triangle on each half): the mean of the two.
             let bend = |t: usize| {
                 let frame = frame_of_triangle(t);
-                bend_stiffness(fabric, frame[e1 as usize] - frame[e0 as usize])
+                bend_stiffness(&bending(t), frame[e1 as usize] - frame[e0 as usize])
             };
-            let stiffness = if mirrored[t0] == mirrored[t1] {
+            let stiffness = if mirrored[t0] == mirrored[t1] && added(t0).bend == added(t1).bend {
                 bend(t0)
             } else {
                 0.5 * (bend(t0) + bend(t1))

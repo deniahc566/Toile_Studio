@@ -212,6 +212,21 @@ pub enum Command {
     /// Turn the project's cloth collision on or off (ticket 46, `layer.rs`): on, the cloth
     /// collides with itself and with its other pieces; off, only with the avatar.
     SetClothCollision { on: bool },
+    /// v2 ticket 27 (`interfacing.rs`): the interfacing of whole pieces, or none. One undo step.
+    SetInterfacing {
+        pieces: Vec<PieceId>,
+        #[serde(default)]
+        weight: Option<crate::interfacing::Weight>,
+    },
+    /// v2 ticket 27: an interfaced strip `width` mm wide along an outline segment (by its start
+    /// point), or (`weight: None`) no strip there.
+    SetEdgeInterfacing {
+        segment: PointId,
+        #[serde(default)]
+        width: f64,
+        #[serde(default)]
+        weight: Option<crate::interfacing::Weight>,
+    },
 
     // Seam allowance (ticket 07). See `allowance.rs`.
     /// The seam allowance of pieces, mm (0 to 100; 0: none). One undo step for all the pieces.

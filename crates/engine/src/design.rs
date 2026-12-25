@@ -625,6 +625,7 @@ impl Project {
                     piece.set_fabric(old.fabric());
                     piece.set_mesh_edge_length(old.mesh_edge_length());
                     piece.set_layer(old.layer());
+                    piece.keep_interfacing(old);
                     piece.set_print(old.print());
                     piece.keep_dart_ids(old);
                 }

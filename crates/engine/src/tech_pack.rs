@@ -160,6 +160,9 @@ pub struct TechPackPiece {
     pub darts: usize,
     /// The seam allowance of each edge, mm, in the order of the outline. The fold has none.
     pub edges: Vec<TechPackEdge>,
+    /// The interfacing of the piece and of strips along its edges (v2 ticket 27).
+    pub interfacing: Option<crate::interfacing::Weight>,
+    pub strips: Vec<crate::pattern::PatternStrip>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -666,6 +669,10 @@ fn piece_list(
                 // A piece on the fold has the darts of its half twice.
                 darts: dp.darts.len() * if dp.fold.is_some() { 2 } else { 1 },
                 edges: edges_of(merged, dp),
+                interfacing: pieces.get(&dp.key).and_then(Piece::interfacing),
+                strips: pieces
+                    .get(&dp.key)
+                    .map_or_else(Vec::new, crate::pattern::strips_of),
             }),
         }
     }

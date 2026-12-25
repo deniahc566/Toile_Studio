@@ -153,7 +153,8 @@
 //! a design's `body` and the document's `shown`; its fixture tests are in `collection/tests.rs`),
 //! 20 (v2 ticket 23: `foldAngle` of an internal line), 21 (v2 ticket 30: `tracedFrom` of a
 //! piece), 22 (v2 ticket 26: a seam side may be a span of an inner line, its two points; its
-//! fixture test is in `seam.rs`).
+//! fixture test is in `seam.rs`), 24 (v2 ticket 27: `interfacing` and `interfacedEdges` of a
+//! piece, default none; its fixture test is in `interfacing/tests.rs`).
 //!
 //! Later, the bytes can also be compressed: `load` can look at the first bytes (`{` is JSON).
 
@@ -173,7 +174,7 @@ use crate::{Engine, Snapshot};
 /// The `format` field of every project file.
 pub const FILE_FORMAT: &str = "toile";
 /// The version of the project file that this engine writes. It opens this version and older ones.
-pub const FILE_VERSION: u32 = 23;
+pub const FILE_VERSION: u32 = 24;
 /// The largest project file that the engine opens, in bytes.
 pub const MAX_FILE_BYTES: usize = 64 * 1024 * 1024;
 /// The largest ID in a file: IDs are numbers in JavaScript too (`Number.MAX_SAFE_INTEGER`).
@@ -244,6 +245,7 @@ const MIGRATIONS: &[Migration] = &[
     no_change,
     // 22 → 23 (v2 ticket 26): a seam side on an inner line has the form of any side.
     no_change,
+    no_change, // 23 → 24
 ];
 const _: () = assert!(
     MIGRATIONS.len() + 1 == FILE_VERSION as usize,
@@ -1368,7 +1370,7 @@ mod tests {
             file,
             json!({
                 "format": "toile",
-                "version": 23,
+                "version": FILE_VERSION,
                 "nextId": 5,
                 "project": {
                     "name": "Untitled",
@@ -1400,7 +1402,9 @@ mod tests {
         );
         let text = String::from_utf8(engine.save().unwrap()).unwrap();
         assert!(
-            text.starts_with("{\n  \"format\": \"toile\",\n  \"version\": 23,"),
+            text.starts_with(&format!(
+                "{{\n  \"format\": \"toile\",\n  \"version\": {FILE_VERSION},"
+            )),
             "readable: {text}"
         );
     }
@@ -1570,7 +1574,7 @@ mod tests {
             .unwrap();
         let bytes = source.save().unwrap();
         let file: Value = serde_json::from_slice(&bytes).unwrap();
-        assert_eq!(file["version"], json!(23));
+        assert_eq!(file["version"], json!(FILE_VERSION));
         assert_eq!(
             file["project"]["pieces"][0]["internalLines"][0]["foldAngle"],
             json!(-135.5)

@@ -1,5 +1,6 @@
 // What a tech pack says, in the language in use (v2 ticket 13): the engine's data (`TechPack`) as a
 // list of blocks, which `pdf.ts` lays out on pages. Pure.
+import { WEIGHT_WORD } from '../interfacing/interfacing.js';
 import type { MessageValues } from '@toile/ui';
 import type { FlatView, TechPack, TechPackMeasure, TechPackPiece, TechPackSide } from '../generated/toile_web.js';
 import type { MessageKey } from '../i18n/i18n.svelte.js';
@@ -224,6 +225,8 @@ export function techPackDoc(input: DocInput): TechPackDoc {
         piece.onFold ? t('techPack.onFold') : '',
         piece.mirrored ? t('techPack.mirrored') : '',
         piece.darts > 0 ? t('techPack.darts', { count: piece.darts }) : '',
+        piece.interfacing ? t('pdf.interfacing', { weight: t(WEIGHT_WORD[piece.interfacing]) }) : '',
+        ...piece.strips.map((s) => t('pdf.interfacingStrip', { width: Math.round(s.width), weight: t(WEIGHT_WORD[s.weight]) })),
       ];
       return [pieceNames(piece), String(piece.cut), fabricName(pack.fabrics[piece.fabric]?.name ?? null), how.filter(Boolean).join(' · ') || '–', allowances(piece, texts)];
     }),

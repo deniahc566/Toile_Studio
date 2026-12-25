@@ -565,3 +565,13 @@ No Vietnamese source was checked: the user should review them.
 | base size | cỡ gốc | plain words |
 | show all sizes (nest) | xem chồng các cỡ | plain words for the nest |
 | grade by hand | nhảy mẫu bằng tay | plain words |
+
+### Terms added for v2 ticket 27: interfacing and lining (2026-12-25)
+
+"Interfacing" and "lining" are technical names (the -ing forms are allowed). "keo dựng" and "lót" are the words of the ticket; no other Vietnamese source was checked: the user should review them.
+
+| English | Tiếng Việt | Source |
+|---|---|---|
+| interfacing | keo dựng | the ticket's word |
+| light, medium, firm (interfacing) | mỏng, vừa, cứng | plain words |
+| edge interfacing, strip | keo dựng dọc cạnh, dải keo dựng | plain words |

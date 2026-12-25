@@ -127,6 +127,7 @@ pub fn piece(
         pins,
         gravity_start: None,
         layer: 0,
+        interfacing: Vec::new(),
     }
 }
 

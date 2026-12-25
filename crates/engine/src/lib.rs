@@ -36,6 +36,7 @@ mod history;
 mod hit;
 mod id;
 mod image;
+mod interfacing;
 mod layer;
 pub mod line_draft;
 mod mannequin;
@@ -91,6 +92,7 @@ pub use image::{
     Image, ImageBytes, ImageError, ImageFormat, ImageInfo, MAX_IMAGE_BYTES, MAX_IMAGE_SIDE,
     MAX_PROJECT_IMAGE_BYTES,
 };
+pub use interfacing::{Added, MAX_STRIP_WIDTH, MIN_STRIP_WIDTH, Strip, Weight};
 pub use layer::MAX_LAYER;
 pub use mannequin::check_mannequin;
 pub use marks::{NotchHit, OutlineHit, RunHit};
@@ -103,7 +105,7 @@ pub use grade::{GradingSnapshot, MAX_SIZES, OWN_SIZE, SizeEntry, SizeGap};
 pub use mesh_edge::{DEFAULT_MESH_EDGE_LENGTH, MAX_MESH_EDGE_LENGTH, MIN_MESH_EDGE_LENGTH};
 pub use message::Message;
 pub use offset::{AllowanceError, MITER_LIMIT};
-pub use pattern::{Pattern, PatternError, PatternFold, PatternPiece, PatternVariant};
+pub use pattern::{Pattern, PatternError, PatternFold, PatternPiece, PatternStrip, PatternVariant};
 pub use piece::{
     AUTOMATIC_LENGTH, Allowance, Curve, DART_ANGLE, DART_LENGTH, DART_WIDTH, Dart, DartShape,
     DartSize, EDGE_MARGIN, EdgeLine, FullDart, FullLine, FullNotch, FullPleat, FullSegment,
@@ -1451,6 +1453,7 @@ mod tests {
             CommandError::DartValueNotValid(DartValue::Angle),
             CommandError::SeamOnDart,
             CommandError::LayerNotValid,
+            CommandError::InterfacingWidthNotValid,
             CommandError::DesignNotFound(DesignId(1)),
             CommandError::BodyNotFound("Lan".into()),
             CommandError::TemplateNotFound("coat".into()),

@@ -95,6 +95,11 @@ pub struct PieceSnapshot {
     pub fabric: Option<crate::id::FabricId>,
     /// Its layer (ticket 46): 0 to 9, 0 by default.
     pub layer: u32,
+    /// The interfacing of the whole piece and of strips along its edges (v2 ticket 27).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub interfacing: Option<crate::interfacing::Weight>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub interfaced_edges: Vec<crate::interfacing::Strip>,
     /// The darts and the pleats (ticket 47), in the order they were added.
     pub darts: Vec<crate::darts::DartSnapshot>,
     pub pleats: Vec<crate::darts::PleatSnapshot>,

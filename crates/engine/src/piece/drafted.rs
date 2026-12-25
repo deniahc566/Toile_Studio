@@ -74,6 +74,8 @@ impl Piece {
             layer: drafted.layer,
             print: None,
             traced_from: Vec::new(),
+            interfacing: drafted.interfacing,
+            interfaced_edges: Vec::new(),
             steps: Default::default(),
             bends: Default::default(),
         };
@@ -94,6 +96,14 @@ impl Piece {
                 Pleat::new(ids.pleat(), pleat.kind, points, pleat.length, pleat.reverse)
             })
             .collect();
+        for &(segment, width, weight) in &drafted.strips {
+            let n = point_ids.len();
+            piece.set_strip(
+                point_ids[segment],
+                point_ids[(segment + 1) % n],
+                Some((width, weight)),
+            );
+        }
         piece.set_allowance_width(drafted.allowance);
         for &(segment, width) in &drafted.segment_allowances {
             piece.set_segment_allowance(point_ids[segment], Some(width));

@@ -46,6 +46,9 @@ export interface PatternPiece {
   onFold: boolean;
   /** One drawing per size, the sizes growing outward; each size of a graded design is anchored at (0, 0) (the fold line or the middle of the grainline, and the top). */
   variants: PatternVariant[];
+  /** The interfacing of the piece and of strips along its edges (v2 ticket 27). */
+  interfacing: Weight | null;
+  strips: { width: number; weight: Weight }[];
 }
 
 /** What patternData gives. */

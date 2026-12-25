@@ -259,6 +259,10 @@ export type Command =
   /** Put pieces on a layer (ticket 46; 0 to 9): where pieces of the cloth overlap, a piece of a higher layer stays outside one of a lower layer. One undo step. */
   | { type: "setPieceLayer"; pieces: PieceId[]; layer: number }
   | { type: "setClothCollision"; on: boolean }
+  /** The interfacing of whole pieces (v2 ticket 27), or null: none. One undo step. */
+  | { type: "setInterfacing"; pieces: PieceId[]; weight?: Weight | null }
+  /** An interfaced strip `width` mm (5 to 300) wide along an outline segment (by its start point), or (weight null) none. One undo step. */
+  | { type: "setEdgeInterfacing"; segment: PointId; width?: number; weight?: Weight | null }
   /** Add a design from a built-in template (v2 ticket 01; designTemplates()): its pieces and seams, placed on the avatar, with the template's fabric, drafted for `size` with `options` (the others: their defaults). The mannequin gets the size's measurements. One undo step. */
   | { type: "addDesign"; template: string; size: DesignSize; options?: Record<string, OptionValue>; names: DesignNames }
   /** Put a design on screen (v2 ticket 12): the 3D view, the cloth, the pattern view, the toolbar, the panels and the exports have this design. Not an undo step. */
@@ -574,10 +578,23 @@ export interface PieceSnapshot {
   pleats: PleatSnapshot[];
   /** Its layer in the cloth (ticket 46): 0 to 9, 0 by default. */
   layer: number;
+  /** The interfacing of the whole piece (v2 ticket 27), and strips along its edges. */
+  interfacing?: Weight;
+  interfacedEdges?: InterfacedEdge[];
   /** Its print (v2 ticket 11), or null. */
   print: PrintId | null;
   /** The pieces that this one was traced from (v2 ticket 30); it does not follow them. */
   tracedFrom?: string[];
+}
+
+export type Weight = "light" | "medium" | "firm";
+
+/** An interfaced strip (v2 ticket 27): from the outline point `from` to `to`, `width` mm into the piece. */
+export interface InterfacedEdge {
+  from: PointId;
+  to: PointId;
+  width: number;
+  weight: Weight;
 }
 
 /** A dart (ticket 47): three outline points in a row (its legs meet at the apex) and its numbers, mm and degrees. Its edge runs from the outline point before the dart to the point after it. */

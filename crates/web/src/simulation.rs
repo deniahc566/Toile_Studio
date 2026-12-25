@@ -45,6 +45,7 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::Arc;
+use toile_engine::{Strip, Weight};
 
 use glam::DVec2;
 use js_sys::{Float32Array, Promise};
@@ -217,6 +218,8 @@ struct Built {
     warp: toile_engine::geometry::Point,
     /// Ticket 46.
     layer: u32,
+    /// v2 ticket 27: a change of it changes the cloth's stiffness.
+    interfacing: (Option<Weight>, Vec<Strip>),
     /// The internal lines with a fold angle (v2 ticket 23). Another angle drapes the cloth again
     /// from its start: a flat fold starts folded, which a drape in another shape cannot go on to.
     folds: Vec<(InternalLineId, f64)>,
@@ -254,6 +257,7 @@ impl Built {
             && self.fabric == other.fabric
             && self.warp == other.warp
             && self.layer == other.layer
+            && self.interfacing == other.interfacing
     }
 
     /// True if the cloth goes on from its state with this piece in place of `before`: the piece and
@@ -554,6 +558,10 @@ fn current_pieces(engine: &Engine) -> (Vec<Built>, usize, usize) {
                 fabric,
                 warp: piece.grainline().warp(),
                 layer: piece.layer(),
+                interfacing: (
+                    piece.interfacing(),
+                    piece.interfaced_edges().copied().collect(),
+                ),
                 folds: folds_of(piece),
             });
         } else if cache.state(id) == Some(MeshState::Failed) {
@@ -1316,6 +1324,7 @@ mod tests {
                 .properties(),
             warp: Point::new(0.0, 1.0),
             layer: 0,
+            interfacing: (None, Vec::new()),
             folds: Vec::new(),
         }
     }
