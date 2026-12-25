@@ -129,6 +129,36 @@ impl Project {
             Command::DuplicatePieces { pieces } => self.duplicate_pieces(&pieces, ids),
             Command::RotatePieces { pieces, angle } => self.rotate_pieces(&pieces, angle),
             Command::MirrorPieces { pieces, axis } => self.mirror_pieces(&pieces, axis),
+            Command::MoveDart {
+                piece,
+                dart,
+                at,
+                share,
+            } => {
+                self.move_dart(piece, dart, at, share, ids)?;
+                Ok(Some("undo.transferDart"))
+            }
+            Command::SlashSpread {
+                piece,
+                mut lines,
+                count,
+                across,
+                flip,
+                amounts,
+                parallel,
+                smooth,
+            } => {
+                if lines.is_empty() {
+                    let piece = &self.pieces[self.index_of(piece)?];
+                    lines = piece.even_lines(count, across, flip);
+                }
+                self.slash_spread(piece, lines, &amounts, parallel, smooth, ids)?;
+                Ok(Some("undo.slashSpread"))
+            }
+            Command::PrincessSeam { piece, at } => {
+                self.princess_seam(piece, at, ids)?;
+                Ok(Some("undo.princessSeam"))
+            }
             other => unreachable!("not a command of pieces: {other:?}"),
         }
     }
@@ -1012,6 +1042,8 @@ impl Project {
             points.extend(map);
             self.pieces.push(Arc::new(copy));
         }
+        copies.points = points;
+        let points = &copies.points;
         let copied = |span: &EdgeSpan| {
             Some(EdgeSpan {
                 piece: *copies.pieces.get(&span.piece)?,
@@ -1233,6 +1265,8 @@ pub(crate) struct Copies {
     /// Each copied seam and its copy.
     pub(crate) seams: Vec<(SeamId, SeamId)>,
     pub(crate) trims: Vec<TrimId>,
+    /// Each copied point and its copy.
+    pub(crate) points: BTreeMap<PointId, PointId>,
 }
 
 struct MergedSeam {
@@ -1505,5 +1539,8 @@ fn joined_spec(
     }
 }
 
+#[cfg(test)]
+mod pattern_tests;
+mod patterns;
 #[cfg(test)]
 mod tests;

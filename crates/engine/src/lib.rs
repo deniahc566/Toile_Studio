@@ -244,6 +244,11 @@ impl Engine {
         self.project.as_ref().map_or(0, |p| p.lost_seams)
     }
 
+    /// The largest distance that smoothing moved the outline in the last slash and spread, mm.
+    pub fn smoothed_move(&self) -> f64 {
+        self.project.as_ref().map_or(0.0, |p| p.smoothed)
+    }
+
     /// Increases by one for each command that changes the state. A view that caches drawing
     /// data compares it.
     pub fn revision(&self) -> u64 {
@@ -1458,6 +1463,15 @@ mod tests {
             CommandError::JoinDoesNotFit(4.0),
             CommandError::JoinOverlap,
             CommandError::JoinDart,
+            CommandError::PatternOverlaps,
+            CommandError::LineInTheWay,
+            CommandError::DartPlace,
+            CommandError::SlashLines,
+            CommandError::SlashNumbers,
+            CommandError::SlashFold,
+            CommandError::PrincessNoDart,
+            CommandError::PrincessDarts,
+            CommandError::PrincessPlace,
         ];
         // Each error key once, and the measurement error with its own keys.
         assert_eq!(errors.len(), error::KEYS.len() + 1);

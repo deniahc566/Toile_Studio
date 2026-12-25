@@ -87,6 +87,9 @@ impl fmt::Display for Message {
 pub const UNDO_LABELS: &[&str] = &[
     // Cut, join, duplicate, rotate and mirror (v2 ticket 28).
     "undo.cutPiece",
+    "undo.transferDart",
+    "undo.slashSpread",
+    "undo.princessSeam",
     "undo.joinPieces",
     "undo.duplicatePiece",
     "undo.duplicatePieces",
