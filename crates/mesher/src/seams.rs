@@ -37,9 +37,11 @@
 use std::collections::BTreeMap;
 
 use toile_engine::{
-    EdgeSpan, Engine, PieceGeometry, PieceId, PointId, SeamId, SeamOrigin, SewnEdge, SewnSeam,
+    EdgeSpan, Engine, Piece, PieceGeometry, PieceId, PointId, SeamId, SeamOrigin, SewnEdge, SewnSeam,
     TakenIn,
 };
+
+use toile_engine::geometry::Point;
 
 use crate::sample::{MAX_SEGMENT_EDGES, auto_edge_count};
 use crate::{Mesh, MeshInput};
@@ -72,7 +74,7 @@ pub fn mesh_inputs_scaled(
     kept: &mut SeamCounts,
     scale: f64,
 ) -> Vec<(PieceId, MeshInput)> {
-    let mut counts = seam_edge_counts_scaled(engine, kept, scale);
+    let (mut counts, fixed) = seam_edge_counts_scaled(engine, kept, scale);
     engine
         .pieces()
         .map(|piece| {
@@ -81,6 +83,7 @@ pub fn mesh_inputs_scaled(
             if let Some(edges) = counts.remove(&piece.id()) {
                 input.segment_edges = edges;
             }
+            input.line_edges = line_edge_counts(piece, &fixed);
             (piece.id(), input)
         })
         .collect()
@@ -121,6 +124,48 @@ pub fn edge_segments(
     Some(runs)
 }
 
+/// The inner line of the geometry that a side is on (v2 ticket 26), an index into
+/// [`PieceGeometry::internal_lines`] (and the mesh's constraints), or `None` for a side on the
+/// outline. A line on the fold of a piece is its own image, so a mirrored side on it finds it too.
+fn line_of(geometry: &PieceGeometry, span: &EdgeSpan, edge: &SewnEdge) -> Option<usize> {
+    let &(start, from, _) = edge.runs.first()?.segments.first()?;
+    if geometry.segments.iter().any(|s| s.segment == start) {
+        return None;
+    }
+    let has = |mirrored: bool| {
+        geometry.internal_lines.iter().position(|line| {
+            line.mirrored == mirrored
+                && line
+                    .path
+                    .segments_from()
+                    .any(|(at, _)| at.distance(from) < SAME)
+        })
+    };
+    has(span.mirrored).or_else(|| has(false))
+}
+
+/// Two positions of the pattern are one, mm.
+const SAME: f64 = 1e-6;
+
+/// The mesh vertices of a side along the inner line `line`, from its start to its end. `None` if
+/// the mesh has no vertex at an end (the line was cut short near the outline).
+fn line_vertices(
+    mesh: &Mesh,
+    line: usize,
+    edge: &SewnEdge,
+) -> Option<Vec<u32>> {
+    let list = mesh.constraints.get(line)?;
+    let run = edge.runs.first()?;
+    let &(_, start, _) = run.segments.first()?;
+    let &(_, _, segment) = run.segments.last()?;
+    let at = |p: Point| {
+        list.iter()
+            .position(|&v| mesh.positions[v as usize].distance(p) < SAME)
+    };
+    let (i, j) = (at(start)?, at(segment.end())?);
+    (i < j).then(|| list[i..=j].to_vec())
+}
+
 /// The mesh vertices of a seam side, from its start to its end: from `span.from` to `span.to`,
 /// or on the mirrored half from the image of `from` to the image of `to` ([`side_runs`], one
 /// after the other: over a dart, the vertex where the edge comes back follows the one where it
@@ -142,6 +187,9 @@ pub fn side_runs(
     span: &EdgeSpan,
     edge: &SewnEdge,
 ) -> Option<Vec<Vec<u32>>> {
+    if let Some(line) = line_of(geometry, span, edge) {
+        return Some(vec![line_vertices(mesh, line, edge)?]);
+    }
     let mut runs = edge_segments(geometry, span, edge)?
         .iter()
         .map(|run| run_vertices(mesh, run))
@@ -198,7 +246,7 @@ pub fn seam_edge_counts_keeping(
     engine: &Engine,
     kept: &mut SeamCounts,
 ) -> BTreeMap<PieceId, Vec<Option<u32>>> {
-    seam_edge_counts_scaled(engine, kept, 1.0)
+    seam_edge_counts_scaled(engine, kept, 1.0).0
 }
 
 /// [`seam_edge_counts_keeping`] at the pieces' mesh edge lengths times `scale` (see
@@ -207,20 +255,34 @@ fn seam_edge_counts_scaled(
     engine: &Engine,
     kept: &mut SeamCounts,
     scale: f64,
-) -> BTreeMap<PieceId, Vec<Option<u32>>> {
+) -> (BTreeMap<PieceId, Vec<Option<u32>>>, Fixed) {
     let previous = std::mem::take(kept);
     // The geometry and the taken-in segments of each piece, once.
     let mut pieces: BTreeMap<PieceId, (PieceGeometry, TakenIn)> = BTreeMap::new();
-    let mut fixed: BTreeMap<(PieceId, PointId), u32> = BTreeMap::new();
+    let mut fixed = Fixed::new();
     let mut side = |seam: &SewnSeam, span: &EdgeSpan| -> Option<Side> {
         let piece = engine.piece(span.piece)?;
         let (geometry, taken) = pieces
             .entry(span.piece)
             .or_insert_with(|| (piece.geometry(), piece.taken_in()));
         let edge = seam.edge(piece, span, taken)?;
+        let h = piece.mesh_edge_length() * scale;
+        // A side on an inner line (v2 ticket 26): its own segments.
+        if piece.is_on_line(span) {
+            let run = edge.runs.first()?;
+            return Some(Side {
+                piece: span.piece,
+                segments: run.segments.iter().map(|s| s.0).collect(),
+                lengths: run.lengths.clone(),
+                automatic: run
+                    .segments
+                    .iter()
+                    .map(|&(_, from, segment)| auto_edge_count(from, &segment, h))
+                    .collect(),
+            });
+        }
         let full: Vec<usize> = edge_segments(geometry, span, &edge)?.concat();
         let all: Vec<_> = geometry.outline.segments_from().collect();
-        let h = piece.mesh_edge_length() * scale;
         let (lengths, automatic) = full
             .iter()
             .map(|&k| {
@@ -305,6 +367,10 @@ fn seam_edge_counts_scaled(
     let mut counts: BTreeMap<PieceId, Vec<Option<u32>>> = BTreeMap::new();
     for (&(piece, real), &n) in &fixed {
         let geometry = &pieces[&piece].0;
+        // A segment of an inner line has no count on the outline ([`line_edge_counts`]).
+        if !geometry.segments.iter().any(|s| s.segment == real) {
+            continue;
+        }
         let edges = counts
             .entry(piece)
             .or_insert_with(|| vec![None; geometry.segments.len()]);
@@ -314,7 +380,33 @@ fn seam_edge_counts_scaled(
             }
         }
     }
-    counts
+    (counts, fixed)
+}
+
+/// The edge count that the seams give each segment (by its start point) they sew.
+type Fixed = BTreeMap<(PieceId, PointId), u32>;
+
+/// The counts along the piece's inner lines ([`MeshInput::line_edges`], v2 ticket 26): empty if
+/// no seam sews one.
+fn line_edge_counts(piece: &Piece, fixed: &Fixed) -> Vec<Vec<Option<u32>>> {
+    let id = piece.id();
+    let lines = piece.geometry().internal_lines;
+    let counts: Vec<Vec<Option<u32>>> = lines
+        .iter()
+        .map(|full| {
+            piece.internal_line(full.line).map_or_else(Vec::new, |line| {
+                line.points()
+                    .iter()
+                    .take(line.curves().len())
+                    .map(|&start| fixed.get(&(id, start)).copied())
+                    .collect()
+            })
+        })
+        .collect();
+    match counts.iter().flatten().any(Option::is_some) {
+        true => counts,
+        false => Vec::new(),
+    }
 }
 
 /// True if a seam can keep `last` edges where a fresh mesh would give it `fresh`.

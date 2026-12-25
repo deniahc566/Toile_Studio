@@ -142,7 +142,7 @@ pub fn mesh(input: &MeshInput) -> Result<Mesh, MeshError> {
         boundary.extend_from_slice(&samples[..samples.len() - 1]);
     }
     let mut constraints = Vec::with_capacity(input.internal_lines.len());
-    for path in &input.internal_lines {
+    for (l, path) in input.internal_lines.iter().enumerate() {
         let length = path.length();
         if !length.is_finite() {
             return Err(MeshError::Input("an internal line is not a number".into()));
@@ -150,7 +150,8 @@ pub fn mesh(input: &MeshInput) -> Result<Mesh, MeshError> {
         if length / h > MAX_VERTICES as f64 {
             return Err(MeshError::TooLarge);
         }
-        constraints.push(sample_path(path, h));
+        let edges = input.line_edges.get(l).map_or(&[][..], Vec::as_slice);
+        constraints.push(sample_path(path, h, edges));
     }
     triangulate(Polygons {
         boundary: &boundary,

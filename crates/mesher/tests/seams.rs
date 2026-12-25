@@ -413,3 +413,55 @@ fn while_the_pattern_is_edited_a_seam_keeps_its_count_so_only_the_edited_piece_i
     assert_eq!(far, mesh_inputs(&engine));
     assert_ne!(key(&far, back_id), key(&first, back_id));
 }
+
+/// v2 ticket 26: a side on an inner line is meshed as the side sewn to it, vertex for vertex.
+#[test]
+fn a_side_on_an_inner_line_matches_the_edges_sewn_to_it() {
+    let mut engine = Engine::new();
+    engine
+        .apply(Command::NewProject {
+            name: "Untitled".into(),
+        })
+        .unwrap();
+    let (host, _) = add_piece(
+        &mut engine,
+        &[(0.0, 0.0), (300.0, 0.0), (300.0, 400.0), (0.0, 400.0)],
+    );
+    let u = [p(53.0, 71.0), p(53.0, 193.0), p(187.0, 193.0), p(187.0, 71.0)];
+    engine
+        .apply(Command::AddInternalLine {
+            piece: host,
+            points: u.to_vec(),
+        })
+        .unwrap();
+    let line = engine.piece(host).unwrap().internal_lines()[0]
+        .points()
+        .to_vec();
+    let (pocket, at) = add_piece(
+        &mut engine,
+        &[(400.0, 0.0), (534.0, 0.0), (534.0, 122.0), (400.0, 122.0)],
+    );
+    // A finer mesh on the pocket: the seam takes its count.
+    engine
+        .apply(Command::SetMeshEdgeLength {
+            pieces: vec![pocket],
+            length: 13.0,
+        })
+        .unwrap();
+    engine
+        .apply(Command::AddSeam {
+            a: EdgeSpan::new(pocket, at[1], at[0]),
+            b: EdgeSpan::new(host, line[0], line[3]),
+        })
+        .unwrap();
+    let meshes = meshes(&engine);
+    let seam = engine.seams()[0].clone();
+    check_matching(&engine, &meshes, &seam, 1e-6);
+    let on_line = side(&engine, &meshes, &seam.b);
+    assert_eq!(on_line.first(), Some(&u[0]));
+    assert_eq!(on_line.last(), Some(&u[3]));
+    // 390 mm at the pocket's 13 mm, not at the host's 20 mm.
+    assert!(on_line.len() >= 28, "{}", on_line.len());
+    // The vertices lie on the line of the host, corners kept.
+    assert!(on_line.contains(&u[1]) && on_line.contains(&u[2]));
+}

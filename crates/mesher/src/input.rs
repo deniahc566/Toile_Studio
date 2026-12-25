@@ -23,6 +23,9 @@ pub struct MeshInput {
     /// gives its two sides the same number, so they have matching vertices. Missing entries are
     /// `None`.
     pub segment_edges: Vec<Option<u32>>,
+    /// The same along each segment of each internal line (by line, then segment), for the lines
+    /// that a seam sews (v2 ticket 26). Missing entries are `None`.
+    pub line_edges: Vec<Vec<Option<u32>>>,
 }
 
 impl MeshInput {
@@ -33,6 +36,7 @@ impl MeshInput {
             internal_lines: Vec::new(),
             edge_length,
             segment_edges: Vec::new(),
+            line_edges: Vec::new(),
         }
     }
 
@@ -79,7 +83,7 @@ impl MeshInput {
     /// `[1, edge length, segment count, line count]`, then per outline segment
     /// `kind (0 line, 1 cubic), from.x, from.y, ctrl1.x, ctrl1.y, ctrl2.x, ctrl2.y, edges (0 =
     /// automatic)`, then per internal line `segment count, start.x, start.y` and per segment
-    /// `kind, ctrl1.x, ctrl1.y, ctrl2.x, ctrl2.y, to.x, to.y`. Control points are absolute (0 for
+    /// `kind, ctrl1.x, ctrl1.y, ctrl2.x, ctrl2.y, to.x, to.y, edges`. Control points are absolute (0 for
     /// a line).
     pub fn to_numbers(&self) -> Vec<f64> {
         let mut out = vec![
@@ -102,12 +106,14 @@ impl MeshInput {
                 f64::from(edges),
             ]);
         }
-        for path in &self.internal_lines {
+        for (l, path) in self.internal_lines.iter().enumerate() {
             out.extend([path.segments.len() as f64, path.start.x, path.start.y]);
-            for segment in &path.segments {
+            for (i, segment) in path.segments.iter().enumerate() {
                 let (kind, c1, c2) = controls(segment);
                 let to = segment.end();
+                let edges = self.line_edges.get(l).and_then(|line| *line.get(i)?);
                 out.extend([kind, c1.x, c1.y, c2.x, c2.y, to.x, to.y]);
+                out.push(f64::from(edges.unwrap_or(0)));
             }
         }
         out
@@ -156,22 +162,27 @@ impl MeshInput {
             outline.push((from, segment(kind, c1, c2, to)?));
         }
         let mut internal_lines = Vec::with_capacity(lines);
+        let mut line_edges = Vec::with_capacity(lines);
         for _ in 0..lines {
-            let length = count(next()?, left / 7)?;
+            let length = count(next()?, left / 8)?;
             let start = Point::new(next()?, next()?);
             let mut path = Path {
                 start,
                 segments: Vec::with_capacity(length),
                 closed: false,
             };
+            let mut edges = Vec::with_capacity(length);
             for _ in 0..length {
                 let kind = next()?;
                 let c1 = Point::new(next()?, next()?);
                 let c2 = Point::new(next()?, next()?);
                 let to = Point::new(next()?, next()?);
                 path.segments.push(segment(kind, c1, c2, to)?);
+                let n = count(next()?, MAX_SEGMENT_EDGES as usize)? as u32;
+                edges.push((n > 0).then_some(n));
             }
             internal_lines.push(path);
+            line_edges.push(edges);
         }
         if at != numbers.len() {
             return Err("numbers after the mesh input".into());
@@ -179,17 +190,21 @@ impl MeshInput {
         if segment_edges.iter().all(Option::is_none) {
             segment_edges.clear();
         }
+        if line_edges.iter().flatten().all(Option::is_none) {
+            line_edges.clear();
+        }
         Ok(Self {
             outline,
             internal_lines,
             edge_length,
             segment_edges,
+            line_edges,
         })
     }
 }
 
 /// The first number of [`MeshInput::to_numbers`]: the version of the layout.
-const FORMAT: f64 = 1.0;
+const FORMAT: f64 = 2.0;
 
 fn controls(segment: &Segment) -> (f64, Point, Point) {
     match *segment {
@@ -243,7 +258,7 @@ mod tests {
     fn numbers_go_and_come_back() {
         let input = sample();
         let numbers = input.to_numbers();
-        assert_eq!(numbers.len(), 4 + 3 * 8 + 3 + 7);
+        assert_eq!(numbers.len(), 4 + 3 * 8 + 3 + 8);
         assert_eq!(MeshInput::from_numbers(&numbers), Ok(input));
         let plain = MeshInput::new(sample().outline, 20.0);
         assert_eq!(MeshInput::from_numbers(&plain.to_numbers()), Ok(plain));
@@ -271,7 +286,7 @@ mod tests {
             assert!(MeshInput::from_numbers(&numbers[..end]).is_err(), "{end}");
         }
         for (i, bad) in [
-            (0, 2.0),
+            (0, 1.0),
             (2, 1e9),
             (2, 2.5),
             (4, 7.0),
