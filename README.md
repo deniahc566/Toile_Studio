@@ -1259,7 +1259,7 @@ Export › Export mockup images and Export › Export 360° video, in the design
 
 - **Light** (`crates/render/src/studio.rs`, `studio.wgsl`): each picture is the mean of many samples of the view's own draws (64 for an image, 24 for a video frame). Each sample has one direction of a soft key light and one of the light from all around, each with a 2048 px shadow map, and the camera moved by a part of a pixel. The mean has soft shadows, darkening where cloth lies on cloth or on skin, a shadow on the floor and smooth edges, with no effect of its own for any of them. Three set-ups: soft box, window, dramatic. A shiny fabric also mirrors the room.
 - **Finer cloth** (`crates/web/src/fine.rs`, `app/src/mockup/fine.ts`): the pieces are meshed again with half their edge length (10 mm for 20 mm), carry the drape over, and settle in a cloth of their own for up to 3 s of its time. The design, its meshes and the view's cloth are not touched. Without WebGPU it runs in a cloth worker of its own.
-- **Edges** (`crates/web/src/hem.rs`): an edge that is not sewn gets a rounded lip 2.6 mm thick; at a seam the two pieces turn in a little.
+- **Edges** (`crates/web/src/hem.rs`): an edge that is not sewn gets a rounded lip 2.6 mm thick; at a seam each side gets a 1.7 mm strip that turns into it, which reads as the seam line.
 - **Draw** one sample: `ViewportRenderer::studio_begin`, `studio_step`; JavaScript: `studioDrape`, `renderFinal`, `startFine`, `stepFine`, `keepFine`, `dropFine`.
 - **The browser check:** `ONLY="v2 ticket 32"`. Screenshots and the measured numbers are in the ticket's Result.
 

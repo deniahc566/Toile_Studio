@@ -534,7 +534,13 @@ impl Studio {
             0.0,
         );
         frame.set_view_projection(DMat4::from_translation(jitter) * camera.view_projection());
-        frame.set_light(key_dir, light.key, crate::still::INSIDE_SHADE);
+        // The inside of the garment is in the shadow maps' shade: a ghost mannequin's is darker too.
+        let inside = if still.avatar {
+            0.2
+        } else {
+            crate::still::INSIDE_SHADE
+        };
+        frame.set_light(key_dir, light.key, inside);
         queue.write_buffer(&self.frames[0].0, 0, bytemuck::bytes_of(&frame));
         for (slot, proj) in [(1, key_proj), (2, sky_proj)] {
             frame.set_view_projection(proj);

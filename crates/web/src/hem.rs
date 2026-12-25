@@ -12,12 +12,14 @@ use crate::drape_stills::{Draped, Drawn};
 const THICK: f32 = 0.0026;
 /// How far the turned part reaches back inside, m.
 const RETURN: f32 = 0.009;
-/// How much the normals at a sewn edge lean into the seam.
-const INTO_SEAM: f32 = 0.55;
-/// How far the vertices of a seam are pressed in, m.
-const PRESSED: f32 = 0.0009;
+/// The width of a seam's line on each of its sides, m.
+const SEAM: f32 = 0.0017;
+/// How much the normal at a sewn edge leans into the seam.
+const INTO_SEAM: f32 = 1.6;
+/// How far the seam's strip lies above the cloth, m.
+const RAISED: f32 = 0.0002;
 
-/// Adds the edges' thickness and the seams' fold to `drawn`, made from `piece`.
+/// Adds the edges' thickness and the seams' lines to `drawn`, made from `piece`.
 pub(crate) fn thicken(piece: &Draped, drawn: &mut Drawn) {
     // The drawing has the fold lines' vertices twice: an edge of the mesh is between places.
     let at = |v: u32| piece.indices[v as usize] as usize;
@@ -90,13 +92,34 @@ pub(crate) fn thicken(piece: &Draped, drawn: &mut Drawn) {
             drawn.indices.extend([to[k], from[k + 1], to[k + 1]]);
         }
     }
-    for (&v, &o) in &out {
-        if sewn(v) {
-            let n = vec(drawn.normals[v as usize]);
-            drawn.normals[v as usize] = (n + o * INTO_SEAM).normalize_or_zero().to_array();
-            drawn.positions[v as usize] =
-                (vec(drawn.positions[v as usize]) - n * PRESSED).to_array();
+    // A sewn edge: a narrow strip, just above the cloth, whose normal turns into the seam at the
+    // edge: a fine line of light and shade on each side, as wide as the strip.
+    let mut seam_rows: HashMap<u32, [u32; 2]> = HashMap::new();
+    for &(a, b) in &border {
+        if !(sewn(a) && sewn(b)) {
+            continue;
         }
+        let mut row = |v: u32| {
+            *seam_rows.entry(v).or_insert_with(|| {
+                let p = vec(drawn.positions[v as usize]);
+                let n = vec(drawn.normals[v as usize]);
+                let o = out[&v];
+                let uv = drawn.uvs[v as usize];
+                let mut add = |place: Vec3, normal: Vec3| {
+                    drawn.positions.push(place.to_array());
+                    drawn.normals.push(normal.normalize_or_zero().to_array());
+                    drawn.uvs.push(uv);
+                    drawn.positions.len() as u32 - 1
+                };
+                [
+                    add(p + n * RAISED, n + o * INTO_SEAM),
+                    add(p - o * SEAM + n * RAISED, n),
+                ]
+            })
+        };
+        let (from, to) = (row(a), row(b));
+        drawn.indices.extend([to[0], from[1], from[0]]);
+        drawn.indices.extend([to[0], to[1], from[1]]);
     }
 }
 
@@ -153,17 +176,19 @@ mod tests {
     }
 
     #[test]
-    fn a_sewn_edge_turns_into_the_seam_without_a_lip() {
+    fn a_sewn_edge_gets_a_line_without_a_lip() {
         let (piece, mut drawn) = square([true; 4]);
         thicken(&piece, &mut drawn);
-        assert_eq!(drawn.positions.len(), 4);
-        assert!(
-            drawn
-                .positions
-                .iter()
-                .all(|p| (p[2] + PRESSED).abs() < 1.0e-6)
-        );
-        // The normal at the first corner leans out of the piece.
-        assert!(drawn.normals[0][0] < 0.0 && drawn.normals[0][1] < 0.0);
+        // Two rows of each border vertex, one strip along each edge.
+        assert_eq!(drawn.positions.len(), 4 + 8);
+        assert_eq!(drawn.indices.len(), 6 + 4 * 6);
+        for t in drawn.indices[6..].chunks_exact(3) {
+            let [a, b, c] = [0, 1, 2].map(|k| Vec3::from(drawn.positions[t[k] as usize]));
+            assert!((b - a).cross(c - a).z > 0.0, "it faces the right side");
+        }
+        // The cloth itself is as it was; the strip's edge leans out of the piece.
+        assert_eq!(drawn.normals[0], [0.0, 0.0, 1.0]);
+        assert!(drawn.positions[..4].iter().all(|p| p[2] == 0.0));
+        assert!(drawn.normals[4][0] < 0.0 || drawn.normals[4][1] < 0.0);
     }
 }
