@@ -853,3 +853,78 @@ folded_collars! {
     the_peter_pan_collar_on_the_t_shirt_is_seen: "t-shirt", "collar-peter-pan", 7;
     the_peter_pan_collar_on_the_shift_dress_is_seen: "shift-dress", "collar-peter-pan", 7;
 }
+
+/// Mean strain of the fit map (%) of the body pieces within 3 cm of the chest's height, and of
+/// the sleeves round the upper arm.
+fn chest_and_biceps(engine: &Engine, solver: &CpuSolver) -> [f32; 2] {
+    let avatar = Avatar::new(engine.mannequin());
+    let setup = solver.setup();
+    let strain = toile_sim::strain::slot_strains(setup, &solver.x);
+    let chest = avatar.point("torso-front").unwrap().position.y;
+    let arms = ["arm-left", "arm-right"].map(|key| avatar.point(key).unwrap());
+    let mut sums = [(0.0f32, 0u32); 2];
+    for piece in &setup.pieces {
+        let name = engine.piece(piece.piece).unwrap().name().to_lowercase();
+        if engine.worn(piece.piece).is_some() || name.contains("cuff") {
+            continue;
+        }
+        for &slot in &piece.slots {
+            let x = solver.x[slot as usize];
+            let part = if name.contains("sleeve") {
+                arms.iter()
+                    .any(|a| {
+                        let away = x - a.position;
+                        away.dot(a.cylinder.axis).abs() < 0.04 && away.length() < 0.14
+                    })
+                    .then_some(1)
+            } else {
+                ((x.y - chest).abs() < 0.03).then_some(0)
+            };
+            if let Some(part) = part {
+                sums[part].0 += strain[slot as usize].max(0.0);
+                sums[part].1 += 1;
+            }
+        }
+    }
+    sums.map(|(sum, count)| sum / count as f32)
+}
+
+/// Toile is for judging fit: the eased cloth of v2 ticket 39 must not make a shirt that is too
+/// small look as if it fits. A fitted shirt two sizes too small (S on the body of L) reads more
+/// strain than one of the body's size, and about what the fabric's own stiffness read before the
+/// ticket (women, cotton poplin: chest 1.9 %, upper arm 1.4 %; fitting: 0.1 % and 0.2 %).
+#[test]
+fn a_shirt_two_sizes_too_small_reads_as_too_small() {
+    let body = chart("vn-women", "L").measurements().unwrap();
+    let read = |size: &str| {
+        let mut engine = design(
+            "shirt",
+            chart("vn-women", size),
+            &[("fit", choice("fitted"))],
+        );
+        engine
+            .apply(Command::SetMannequin { mannequin: body })
+            .unwrap();
+        let avatar = Avatar::new(body);
+        let pieces = mesh_inputs(&engine)
+            .into_iter()
+            .filter(|(id, input)| {
+                let mesh = mesh(input).unwrap();
+                ClothPiece::placed_in(&engine, *id, &mesh, 1, &avatar).is_some()
+            })
+            .count();
+        let solver = rests(&engine, body, pieces, &format!("shirt {size} on L"));
+        chest_and_biceps(&engine, &solver)
+    };
+    let (small, fits) = (read("S"), read("L"));
+    println!("chest and upper arm strain, %: S on L {small:?}, L on L {fits:?}");
+    assert!(
+        fits[0] < 0.8 && fits[1] < 0.8,
+        "the fitting shirt: {fits:?}"
+    );
+    assert!(
+        small[0] > 1.3 && small[1] > 1.1,
+        "the small shirt reads as fitting: {small:?}"
+    );
+    assert!(small[0] > 3.0 * fits[0] && small[1] > 3.0 * fits[1]);
+}
