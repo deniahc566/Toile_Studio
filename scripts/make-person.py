@@ -1430,7 +1430,7 @@ def person(base, kind, spec, out):
 
     with open(out / f"{kind}.person", "wb") as f:
         f.write(b"TPSN")
-        f.write(struct.pack("<II", 4, 0 if kind == "female" else 1))
+        f.write(struct.pack("<II", 5, 0 if kind == "female" else 1))
         # The sections, the arm's radius and the scale: make-person measures them.
         frame = [
             *landmarks,
@@ -1441,8 +1441,10 @@ def person(base, kind, spec, out):
             0.0,
             0.0,
             1.0,
+            1.0,  # the lower leg's factor: make-person sets it
+            0.0,  # how far out the thigh is: the same
         ]
-        assert len(frame) == 51
+        assert len(frame) == 53
         f.write(struct.pack("<I", len(frame)))
         f.write(np.asarray(frame, "<f4").tobytes())
         f.write(struct.pack("<III", len(used), len(unique), len(inverse)))
@@ -1530,8 +1532,8 @@ def dress(kind, work, out):
     """Paints the base layer (a sleeveless top and shorts to mid-thigh) on the skin atlas, from
     the places of the fitted body, so that its edges are smooth lines: <kind>-skin.webp."""
     data = (out / f"{kind}.person").read_bytes()
-    frame = np.frombuffer(data, "<f4", 51, 16).astype(float)
-    at = 16 + 4 * 51
+    frame = np.frombuffer(data, "<f4", 53, 16).astype(float)
+    at = 16 + 4 * 53
     nv, nr, ni = struct.unpack_from("<III", data, at)
     at += 12
     positions = np.frombuffer(data, "<i2", 3 * nv, at).reshape(-1, 3).astype(float) * 1e-4

@@ -267,6 +267,8 @@ const THIGH_SHARE: [f64; 2] = [0.485, 0.640];
 /// Below the crotch each leg stays at least this far from the body's middle, metres of the base
 /// body: a fuller thigh moves out, so that there is room for cloth between the legs.
 const LEG_GAP: f64 = 0.0135;
+/// Where on the thigh [`Landmarks::thigh_out`] is taken.
+const THIGH_OUT: f64 = 0.55;
 /// Where the truncated cone from the hip joint ends and the thigh's sections take over.
 const HIP_CONE_END: f64 = 0.80;
 /// The fillet between the legs and the torso, metres (of the base body).
@@ -398,6 +400,11 @@ pub(crate) struct Landmarks {
     /// The upper arm's radius at the shoulder, and the thigh's at its top.
     pub arm_radius: f64,
     pub thigh_radius: f64,
+    /// The factor of the leg from the knee down.
+    pub lower_leg: f64,
+    /// How far out from the line of the joints the thigh's middle is, above the knee (a full
+    /// thigh moves out to leave room between the legs).
+    pub thigh_out: f64,
 }
 
 /// The joints and axes of the left arm of the unit body (made once per shape).
@@ -575,6 +582,13 @@ impl Shape {
         self.leg(self.base_point(q)) * self.lipschitz * self.scale
     }
 
+    /// The middle of the left leg's section at height `y`, metres: the thigh's front, the knee
+    /// and the calf lie before or behind the straight line between the joints.
+    pub fn leg_middle(&self, y: f64) -> DVec3 {
+        let [x, z, ..] = self.leg_section(self.base_y(y / self.scale));
+        DVec3::new(x * self.scale, y, z * self.scale)
+    }
+
     /// The height of the line where the tape takes `measurement`, metres: the bust, waist, hip,
     /// under-bust, neck or thigh line; for the others, the top of the head.
     pub fn line_y(&self, measurement: Measurement) -> f64 {
@@ -654,6 +668,12 @@ impl Shape {
             ],
             arm_radius: self.arm.radii[0],
             thigh_radius: self.thigh_top_radius(),
+            lower_leg: self.lower_leg_factor(),
+            thigh_out: {
+                let (hip, knee) = (self.hip_joint_unit(), KNEE);
+                let t = (hip.y - THIGH_OUT) / (hip.y - knee.y);
+                self.leg_section(THIGH_OUT)[0] - hip.lerp(knee, t).x
+            },
         }
     }
 
@@ -973,6 +993,13 @@ impl Shape {
         smooth_min(top, lower, 0.025)
     }
 
+    /// The factor of the leg from the knee down on the unit body (see [`THIGH_SHARE`]): 1 for
+    /// the base body.
+    fn lower_leg_factor(&self) -> f64 {
+        let (m, default) = (self.measurements, self.base.default);
+        (m.thigh / default.thigh * m.height / default.height).sqrt() / self.scale
+    }
+
     /// The middle (x, z) and the half width and depth of the left leg's section at the base
     /// body's height `y`: Catmull-Rom through [`LEG_ROWS`], with the thigh's and the hip's
     /// factors.
@@ -986,9 +1013,7 @@ impl Shape {
         // any more: the thigh's factor would grow to make up for it, and with it the sphere at
         // the hip joint, which would then stand out of the hip's girth.
         let top = self.factors.thigh * (0.5 + 0.5 * hip_factor.max(0.8));
-        let (m, default) = (self.measurements, self.base.default);
-        let lower = (m.thigh / default.thigh * m.height / default.height).sqrt() / self.scale
-            * self.base.leg;
+        let lower = self.lower_leg_factor() * self.base.leg;
         let factor = lower + (top * self.base.thigh - lower) * upper;
         let (rx, rz) = (rx * factor, rz * factor);
         let cx = cx * (1.0 + upper * (hip_factor - 1.0));
