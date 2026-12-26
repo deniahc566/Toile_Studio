@@ -1512,6 +1512,7 @@ export const vi: Record<MessageKey, string> = {
   'designValue.kneeDrop': 'Hạ gối',
   'designValue.ankleDrop': 'Dài quần',
   'designValue.midDrop': 'Hạ trên gối',
+  'designValue.backDrop': 'Hạ đỉnh đũng thân sau',
   'designValue.backRise': 'Nâng eo sau',
   'designValue.elasticRatio': 'Tỉ lệ chun cạp',
   'template.a-line-skirt': 'Chân váy chữ A',
