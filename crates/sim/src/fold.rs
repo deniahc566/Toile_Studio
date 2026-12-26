@@ -314,6 +314,9 @@ pub struct Crease {
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Folds {
     pub creases: Vec<Crease>,
+    /// The mesh edges between two halves of a turned line, creased as the line is. They are no
+    /// lines of their own to draw: the halves already tell the two sides apart there.
+    pub bridges: Vec<Crease>,
     pub contacts: Vec<(usize, LayerContact)>,
     /// Per piece that has layers to show: how far each of its mesh vertices is drawn out from
     /// where the solver has it, m ([`DRAWN_GAP`]).
@@ -325,9 +328,9 @@ pub struct Folds {
     pub lifted: Vec<(usize, u32, f32)>,
     /// The creases along seams with a fold angle (v2 ticket 25, [`crate::lie`]).
     pub turns: Vec<SeamCrease>,
-    /// True for a cloth that goes on from a drape (the finer cloth of a picture): the contacts of
-    /// a turned hem are as firm as any other. Set it before the pieces' folds are added.
-    pub firm: bool,
+    /// Where the vertices (piece, mesh vertex) of a turned part lie once it is turned, mm in the
+    /// pattern: mirrored over its fold ([`crate::ClothSetup::lies`]).
+    pub lies: Vec<(usize, u32, [f32; 2])>,
 }
 
 /// A crease across a seam: on the edge `edge` of one piece of the cloth, with the vertex beside it

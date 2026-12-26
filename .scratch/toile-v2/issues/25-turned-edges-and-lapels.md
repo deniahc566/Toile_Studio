@@ -25,9 +25,24 @@
 
 **What was learned for a later try.** The lapel itself works as cloth: the front folded along a straight roll line, started folded with contacts. The collar cannot be sewn over the top of the lapel in the drape (contacts act between a piece and itself only), so it was laid on the finished garment by rows from that line (not ticket 21's columns). A next try needs contacts between two pieces, or a smoother drape of the shirt's upper back first.
 
-**Measured** (release, CPU; `tests/turned.rs`): turned sleeve (T-shirt S and M, dress M) and skirt (M, XL): at rest at frame 186 to 234, seams closed, nothing through. GPU against CPU 0 m (turned sleeve on the shirt and the T-shirt, turned skirt; in the browser). Shirt, T-shirt, skirt, dress and a Peter Pan shirt without the new features: the same positions bit for bit as before the ticket. The finer cloth of a final picture: with the soft contacts a turned skirt hem crumpled (1 % of the vertices went more than 260 mm from the drape), with firm ones 22 mm (`the_finer_cloth_keeps_a_turned_hem`).
+**Measured** (release, CPU; `tests/turned.rs`): turned sleeve (T-shirt S and M, dress M) and skirt (M, XL): at rest at frame 186 to 234, seams closed, nothing through. GPU against CPU 0 m (turned sleeve on the shirt and the T-shirt, turned skirt; in the browser). Shirt, T-shirt, skirt, dress and a Peter Pan shirt without the new features: the same positions bit for bit as before the ticket. The finer cloth of a final picture keeps a turned skirt hem and a turned sleeve where they are (`the_finer_cloth_keeps_a_turned_hem`).
 
 **After the merge** with ticket 34: 1 056 Rust tests (10 ignored) and 641 app tests pass; browser checks of tickets 25 and 34 and "Export mockup" pass; a T-shirt and a skirt rest bit for bit as on main after 90 frames; first load 3 293 979 bytes after gzip (limit 3 309 000).
+
+**Faults found after release, fixed** (release, CPU).
+- The finer cloth of a final picture could crumple a turned skirt (size M on ticket 38's legs: 1 % of the vertices went more than 206 mm). Cause: the front is cut on the fold, so its fold line comes in two halves 1 mm apart at the center front, and the mesh edge between them was an ordinary bending edge folded flat, far stiffer than the cloth round it. It is creased now (it is no line of its own in the drawing, so the two sides keep their own normals). The firm contacts that the finer cloth had for a turned hem did not mend this, they only moved it; they are taken out, and it has the drape's soft contacts.
+- With the cloth collision on (off by default), a turned sleeve left its underarm seam open: 20 mm on S, 34 mm on M, 75 mm on XL (T-shirt, 200 frames). Cause: the collision judged neighbours by the flat pattern, so the turned part and what it lies on pushed each other apart where the seam closes. It judges by the folded place now (`ClothSetup::lies`), with the seams' own lines where they are in the pattern.
+
+Measured after the fixes on the turned skirt and the turned sleeve (T-shirt, dress), sizes S, M, XL and a made-to-measure plus body, the drape and then 120 frames of the finer cloth. Seams after the drape at most 2.5 mm open.
+
+| Cloth collision | Largest step in the first 5 frames (skirt / T-shirt / dress) | 99 % of vertices within (skirt / T-shirt / dress) |
+|---|---|---|
+| off | 4 / 10 / 11 mm | 14 / 23 / 24 mm |
+| on | 7 / 14 / 11 mm | 11 / 24 / 75 mm |
+
+The 75 mm is the dress of size M alone (S 15, XL 35, plus 14): its whole skirt, which has no turned part, swings forward when the finer cloth takes over, without crumpling (the same with the finer cloth's collision off). With the sleeve collided as before this fix it moved 12 mm; why the sleeve changes where the skirt comes to rest is not known.
+
+A T-shirt, a skirt and a dress without a turned hem are bit for bit as before (drape and finer cloth, collision on and off). Final picture of the M skirt (on ticket 38's branch): it keeps its shape, the hem is even.
 
 **Pictures** (`.scratch/toile-v2/pictures/25/`, final quality, WebGL2): `turned-sleeve-skirt.jpg` (front, side, back).
 
