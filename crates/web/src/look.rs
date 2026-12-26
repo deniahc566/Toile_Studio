@@ -263,6 +263,7 @@ pub(crate) fn worn_surface(engine: &Engine, id: PieceId, worn: Option<&Worn>) ->
         stitches: piece_stitches(engine, id),
         pressed: false,
         shades: Vec::new(),
+        faced: engine.faced(id).map(|line| line.map(|v| v as f32)),
     }
 }
 

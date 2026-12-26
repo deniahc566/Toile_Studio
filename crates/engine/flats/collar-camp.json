@@ -8,11 +8,12 @@
   "open": {
     "front": [
       {"type": "line", "fill": true, "mirror": true, "behind": true, "path": [[0, "backNeckDepth"], {"edge": ["back.neckline", "backYoke.neckline"]}, ["N.x", 0], [0, 0]]},
-      {"type": "line", "fill": true, "mirror": true, "path": [["-overlap", "breakDepth"], ["N.x * 1.2", "frontNeckDepth + 4"], ["N.x", "frontNeckDepth + 2.8"], ["0.75 * N.x", "0.5 * frontNeckDepth"], ["-overlap", "breakDepth"]]},
-      {"type": "line", "fill": true, "mirror": true, "path": [["0.75 * N.x", "0.5 * frontNeckDepth"], ["N.x - 0.4", "-0.6"], ["N.x + 0.5 * collarWidth", "0.15 * collarWidth"], ["N.x + 0.6 * collarWidth", "frontNeckDepth + 0.5"], ["N.x * 1.05", "frontNeckDepth"], ["0.75 * N.x", "0.5 * frontNeckDepth"]]}
+      {"type": "line", "fill": true, "mirror": true, "path": [["-overlap", "breakDepth"], ["N.x * 1.25", "frontNeckDepth + 5.5"], ["N.x + 0.3", "frontNeckDepth + 1.5"], ["0.75 * N.x", "0.5 * frontNeckDepth"], ["-overlap", "breakDepth"]]},
+      {"type": "line", "fill": true, "mirror": true, "path": [["0.75 * N.x", "0.5 * frontNeckDepth"], ["N.x - 0.4", "-0.6"], ["N.x + 0.8 * collarWidth", "0.25 * collarWidth"], ["N.x + collarWidth", "frontNeckDepth + 1.3"], ["N.x + 0.3", "frontNeckDepth + 1.5"], ["0.75 * N.x", "0.5 * frontNeckDepth"]]}
     ]
   },
   "shows": ["campCollar"],
+  "hidden": ["lapelFacing"],
   "measures": [
     {"name": "collarWidth", "view": "back", "kind": "straight", "from": "campCollar:La", "to": "campCollar:Lb", "line": [[0, "backNeckDepth"], [0, "backNeckDepth + 0.8 * collarWidth"]]}
   ]

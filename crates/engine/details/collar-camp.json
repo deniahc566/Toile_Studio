@@ -37,7 +37,8 @@
    "piece": "front",
    "edge": "opening",
    "through": [
-    "Bk"
+    "Bk",
+    "Lt"
    ],
    "edges": {
     "opening": [
@@ -46,6 +47,10 @@
     ],
     "lapelEdge": [
      "Bk",
+     "Lt"
+    ],
+    "lapelTip": [
+     "Lt",
      "Eo"
     ]
    },
@@ -57,9 +62,9 @@
  "options": [
   {
    "name": "collarWidth",
-   "min": 4,
+   "min": 6,
    "max": 8,
-   "default": 6.5,
+   "default": 7,
    "step": 0.5,
    "handle": {
     "edge": "campCollar.outer",
@@ -84,6 +89,14 @@
      "ref": "assumed",
      "note": "the collar is sewn from the center back to where the lapel begins"
     }
+   },
+   {
+    "name": "lapelNotch",
+    "value": 6,
+    "source": {
+     "ref": "assumed",
+     "note": "how far the collar goes on along the top of the lapel, to the notch"
+    }
    }
   ],
   "points": [
@@ -106,6 +119,42 @@
     }
    },
    {
+    "name": "Lt",
+    "x": "-overlap - 2",
+    "y": "frontNeckDepth + 0.3",
+    "source": {
+     "ref": "assumed",
+     "note": "the tip of the lapel, about 7 cm out from the roll line"
+    }
+   },
+   {
+    "name": "Fs",
+    "x": "N.x + 0.25 * (S.x - N.x)",
+    "y": "N.y + 0.25 * (S.y - N.y)",
+    "source": {
+     "ref": "assumed",
+     "note": "the facing's end on the shoulder"
+    }
+   },
+   {
+    "name": "Fm",
+    "x": "placketWidth + 4",
+    "y": "breakDepth + 8",
+    "source": {
+     "ref": "assumed",
+     "note": "the inner edge of the facing, under the lapel"
+    }
+   },
+   {
+    "name": "Fb",
+    "x": "-overlap",
+    "y": "breakDepth + 8",
+    "source": {
+     "ref": "assumed",
+     "note": "the facing ends under the break point"
+    }
+   },
+   {
     "name": "La",
     "x": 0,
     "y": 0,
@@ -124,18 +173,27 @@
     }
    },
    {
-    "name": "Lf",
+    "name": "Lr",
     "x": "collarNeck",
     "y": 0,
     "source": {
      "ref": "assumed",
-     "note": "the front end of the neck edge"
+     "note": "where the neck edge meets the roll line"
+    }
+   },
+   {
+    "name": "Lf",
+    "x": "collarNeck + lapelNotch",
+    "y": 0,
+    "source": {
+     "ref": "assumed",
+     "note": "the notch: the front end of the neck edge, on the top of the lapel"
     }
    },
    {
     "name": "Lp",
-    "x": "collarNeck + 3.5",
-    "y": "collarWidth",
+    "x": "collarNeck + lapelNotch + 2.5",
+    "y": "collarWidth - 0.5",
     "source": {
      "ref": "assumed",
      "note": "the point of the collar"
@@ -153,12 +211,51 @@
   ],
   "pieces": [
    {
+    "key": "lapelFacing",
+    "source": {
+     "ref": "assumed",
+     "note": "the facing behind the lapel, cut in the shell fabric, one for each front"
+    },
+    "outline": [
+     "N",
+     "Fs",
+     "Fm",
+     "Fb",
+     "Bk",
+     "Lt",
+     "Eo",
+     "Cf",
+     {
+      "point": "Rl",
+      "curve": {
+       "start": -40,
+       "end": "shoulderAngle - 90",
+       "source": {
+        "ref": "assumed",
+        "note": "as the neckline of the front"
+       }
+      }
+     }
+    ],
+    "allowance": 1,
+    "copies": [
+     {
+      "key": "lapelFacingLeft"
+     },
+     {
+      "key": "lapelFacingRight",
+      "mirror": true
+     }
+    ]
+   },
+   {
     "key": "campCollar",
     "cut": 2,
     "layer": 2,
     "worn": {
      "slope": 165,
      "open": 0.35,
+     "lies": true,
      "source": {
       "ref": "assumed",
       "note": "a camp collar lies flat from the neckline; it is interfaced, so the drape does not fold it"
@@ -171,6 +268,7 @@
     "outline": [
      "La",
      "Cn",
+     "Lr",
      "Lf",
      "Lp",
      "Lb"
@@ -182,6 +280,10 @@
      ],
      "frontNeck": [
       "Cn",
+      "Lr"
+     ],
+     "lapelNeck": [
+      "Lr",
       "Lf"
      ],
      "front": [
@@ -233,6 +335,23 @@
    }
   ],
   "trims": [
+   {
+    "key": "lapelStitch",
+    "kind": "topstitch",
+    "on": [
+     "frontLeft.lapelEdge",
+     "frontLeft.lapelTip",
+     "frontRight.lapelEdge",
+     "frontRight.lapelTip"
+    ],
+    "start": true,
+    "offset": 0.6,
+    "rows": 1,
+    "source": {
+     "ref": "assumed",
+     "note": "the edge of the lapel, stitched 6 mm in, as the collar's"
+    }
+   },
    {
     "key": "collarStitch",
     "kind": "topstitch",

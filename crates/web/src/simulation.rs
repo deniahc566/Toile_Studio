@@ -237,8 +237,16 @@ fn pressed_of(piece: &Piece) -> Vec<PleatId> {
 /// The fold lines of the cloth's pieces (v2 ticket 23): their creases, and the folded start of the
 /// flat folds that go across their piece. Not on a collar: it is held in its own shape round the
 /// neck (v2 ticket 21), which a folded start would put back flat.
-fn add_folds(core: &toile_engine::Engine, avatar: &Avatar, pieces: &mut [ClothPiece<'_>]) -> Folds {
-    let mut folds = Folds::default();
+fn add_folds(
+    core: &toile_engine::Engine,
+    avatar: &Avatar,
+    pieces: &mut [ClothPiece<'_>],
+    firm: bool,
+) -> Folds {
+    let mut folds = Folds {
+        firm,
+        ..Folds::default()
+    };
     for (index, cloth) in pieces.iter_mut().enumerate() {
         if core.worn(cloth.piece).is_none()
             && let Some(piece) = core.piece(cloth.piece)
@@ -415,10 +423,11 @@ impl ViewportCanvas {
         &self,
         core: &toile_engine::Engine,
         mut pieces: Vec<ClothPiece<'_>>,
+        firm: bool,
     ) -> (ClothSetup, usize) {
         let seams = cloth_seams(core, &pieces);
         unpin_sewn(&mut pieces, &seams);
-        let mut folds = add_folds(core, &self.avatar, &mut pieces);
+        let mut folds = add_folds(core, &self.avatar, &mut pieces, firm);
         // A pocket or a facing lies on the piece it is sewn to (v2 ticket 26).
         toile_sim::lay(core, &mut pieces, &seams, &mut folds);
         let mut setup = ClothSetup::folded(&pieces, &seams, &folds)
@@ -464,7 +473,8 @@ impl ViewportCanvas {
                 self.cloth_piece(core, built, mesh, u64::MAX - i as u64)
             })
             .collect();
-        let (setup, _) = self.setup_of(core, pieces);
+        // It goes on from the drape: a turned hem is held firmly in it (v2 ticket 25).
+        let (setup, _) = self.setup_of(core, pieces, true);
         let (mut state, _) = carry_state(drape.0, drape.1, &setup, &[]);
         setup.put_back(&mut state);
         Ok((setup, state))
@@ -773,7 +783,7 @@ impl ViewportCanvas {
         // The project's cloth collision off (ticket 46): the cloth collides with the body only,
         // and its layers do not move it.
         let collision = core.cloth_collision();
-        let (setup, seams) = self.setup_of(core, pieces);
+        let (setup, seams) = self.setup_of(core, pieces, false);
         drop(meshes);
 
         self.clear_cloth();
@@ -1424,7 +1434,7 @@ mod tests {
             let cloth = ClothPiece::placed_in(&core, id, &mesh, 1, &avatar).unwrap();
             let start = cloth.positions.clone();
             let mut pieces = [cloth];
-            let folds = add_folds(&core, &avatar, &mut pieces);
+            let folds = add_folds(&core, &avatar, &mut pieces, false);
             assert_eq!(folds.creases.is_empty(), worn, "{name}");
             if worn {
                 assert_eq!(pieces[0].positions, start, "{name}");

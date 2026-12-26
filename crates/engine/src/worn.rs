@@ -92,6 +92,9 @@ pub enum CollarKind {
     Folded,
     /// No stand: the pieces sewn to the garment hang themselves (a flat collar).
     Flat,
+    /// A flat collar that ends beside the lapels (v2 ticket 25, a camp collar, `"lies"`): it
+    /// lies on the finished garment, shoulders and lapels, as it is drafted.
+    Lies,
 }
 
 /// The collar that a worn piece is part of: the worn pieces of its design.
@@ -291,6 +294,12 @@ impl Engine {
             .and_then(|p| found_worn(p.key.as_deref()?)?.get("open")?.as_f64())
             .filter(|open| (0.0..0.9).contains(open))
             .unwrap_or(0.0);
+        let lies = design
+            .pieces
+            .iter()
+            .find(|p| p.piece == piece)
+            .and_then(|p| found_worn(p.key.as_deref()?)?.get("lies")?.as_bool())
+            .unwrap_or(false);
         let lowest = pieces.iter().map(|(p, _)| p.layer()).min()?;
         let hangs = |slope: f64| slope > 90.0;
         let (lowest, slopes): (Vec<&Piece>, Vec<f64>) = pieces
@@ -303,7 +312,9 @@ impl Engine {
                 layer: found.layer(),
                 hangs: hangs(of_piece),
                 open,
-                collar: if slopes.into_iter().all(hangs) {
+                collar: if lies {
+                    CollarKind::Lies
+                } else if slopes.into_iter().all(hangs) {
                     CollarKind::Flat
                 } else {
                     CollarKind::Folded
@@ -334,7 +345,7 @@ impl Engine {
         let placement = self.piece(piece)?.placement()?;
         match self.neck(piece, placement, avatar) {
             Some(neck) => {
-                let flat = neck.worn.collar == CollarKind::Flat;
+                let flat = neck.worn.collar != CollarKind::Folded;
                 let ring = Ring::shared(
                     avatar,
                     neck.around,
@@ -531,7 +542,7 @@ impl Neck {
     ) -> Vec<Vec3> {
         let shape = avatar.shape();
         let hangs = self.worn.hangs;
-        let flat = self.worn.collar == CollarKind::Flat;
+        let flat = self.worn.collar != CollarKind::Folded;
         let edge = &self.edge;
         let total = length(edge);
         // How much the edge turns per mm: an arc of a flat collar gets longer farther from it.

@@ -219,8 +219,8 @@ one, arrows move, Delete or Backspace deletes the selected seams, Esc clears the
         {#key turned.id}
           <FoldAngle
             angle={turned.fold}
-            label="seam.turn"
-            sideLabel="seam.turnSide"
+            label={'seam.turn'}
+            sideLabel={'seam.turnSide'}
             sides={SIDES}
             id="seam-turn-side"
             onchange={(angle) => seams.setFold(turned.id, angle)}

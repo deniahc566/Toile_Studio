@@ -8,12 +8,12 @@ use std::sync::Arc;
 
 use toile_avatar::Avatar;
 use toile_engine::{Command, DesignNames, DesignSize, Engine};
-use toile_mesher::{mesh, mesh_inputs};
+use toile_mesher::{SeamCounts, mesh, mesh_inputs, mesh_inputs_scaled};
 use toile_sim::fold::{self, Folds};
 use toile_sim::sew::seam_gaps;
 use toile_sim::{
     Body, ClothPiece, ClothSetup, CollarLeaf, CpuSolver, Fabric, SimParams, add_piece_folds,
-    cloth_seams, gpu::RestWatch, lay, unpin_sewn,
+    carry_state, cloth_seams, gpu::RestWatch, lay, unpin_sewn,
 };
 
 fn design(template: &str, size: &str, details: &[(&str, &str)]) -> Engine {
@@ -83,11 +83,12 @@ fn the_layers_of_a_turned_hem_are_held_softly_and_no_others() {
     assert!(soft == 0 && hard > 0, "{soft} soft, {hard} hard");
 }
 
-/// The cloth of the design at rest, as `crates/web/src/simulation.rs` builds it.
-fn drape(engine: &Engine, name: &str) -> (CpuSolver, Option<usize>) {
+/// The cloth of the design as `crates/web/src/simulation.rs` builds it, meshed with `scale` times
+/// its edge length; `firm` for the finer cloth of a picture.
+fn built(engine: &Engine, scale: f64, firm: bool) -> ClothSetup {
     let avatar = Avatar::new(engine.mannequin());
     let body = Arc::new(Body::of_shape(avatar.shape()));
-    let meshes: Vec<_> = mesh_inputs(engine)
+    let meshes: Vec<_> = mesh_inputs_scaled(engine, &mut SeamCounts::default(), scale)
         .into_iter()
         .map(|(id, input)| (id, mesh(&input).unwrap()))
         .collect();
@@ -101,7 +102,10 @@ fn drape(engine: &Engine, name: &str) -> (CpuSolver, Option<usize>) {
         .collect();
     let seams = cloth_seams(engine, &pieces);
     unpin_sewn(&mut pieces, &seams);
-    let mut folds = Folds::default();
+    let mut folds = Folds {
+        firm,
+        ..Folds::default()
+    };
     for (index, cloth) in pieces.iter_mut().enumerate() {
         if engine.worn(cloth.piece).is_none() {
             add_piece_folds(
@@ -114,10 +118,14 @@ fn drape(engine: &Engine, name: &str) -> (CpuSolver, Option<usize>) {
         }
     }
     lay(engine, &mut pieces, &seams, &mut folds);
-    let setup = ClothSetup::folded(&pieces, &seams, &folds)
+    ClothSetup::folded(&pieces, &seams, &folds)
         .with_held(|piece| engine.worn(piece).is_some())
-        .with_body(body);
-    let mut solver = CpuSolver::new(setup, SimParams::INTERACTIVE);
+        .with_body(body)
+}
+
+/// The cloth of the design at rest.
+fn drape(engine: &Engine, name: &str) -> (CpuSolver, Option<usize>) {
+    let mut solver = CpuSolver::new(built(engine, 1.0, false), SimParams::INTERACTIVE);
     // The app's rest rule (v2 ticket 19): it looks at how far the cloth goes.
     let mut watch = RestWatch::default();
     let frame_time = solver.params().frame_time;
@@ -220,4 +228,31 @@ fn a_camp_collar_and_its_lapels_lie_on_the_shirt() {
         let details = [("neckline", "collar-camp"), ("armhole", "sleeve-short")];
         check(&design("shirt", size, &details), &format!("camp-{size}"), 0);
     }
+}
+
+/// The finer cloth of a final picture goes on from the drape: its turned hem stays where it is.
+#[test]
+fn the_finer_cloth_keeps_a_turned_hem() {
+    let engine = design("a-line-skirt", "M", &[("hem", "hem-turned-skirt")]);
+    let (solver, _) = drape(&engine, "fine-skirt");
+    let finer = built(&engine, 0.5, true);
+    let (mut state, _) = carry_state(solver.setup(), &solver.state(), &finer, &[]);
+    finer.put_back(&mut state);
+    let from = state.positions.clone();
+    let mut fine = CpuSolver::new(finer, SimParams::INTERACTIVE);
+    fine.set_state(&state);
+    for _ in 0..120 {
+        fine.frame();
+    }
+    let mut far: Vec<f32> = from
+        .iter()
+        .zip(&fine.x)
+        .map(|(a, b)| a.distance(*b))
+        .collect();
+    far.sort_by(f32::total_cmp);
+    let most = far[far.len() * 99 / 100] * 1e3;
+    assert!(
+        most < 40.0,
+        "1 % of the finer cloth went more than {most} mm"
+    );
 }

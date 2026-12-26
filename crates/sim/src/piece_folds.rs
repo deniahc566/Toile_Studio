@@ -174,7 +174,7 @@ pub fn add_piece_folds(
             let under = contact.triangle.iter().map(|&v| side(v)).sum::<f64>() / 3.0;
             side(contact.vertex) * under < 0.0
         });
-        if across {
+        if across && !folds.firm {
             contact.strength *= crate::lie::STIFFNESS;
         }
         folds.contacts.push((index, contact));

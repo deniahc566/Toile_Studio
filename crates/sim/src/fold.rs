@@ -325,6 +325,9 @@ pub struct Folds {
     pub lifted: Vec<(usize, u32, f32)>,
     /// The creases along seams with a fold angle (v2 ticket 25, [`crate::lie`]).
     pub turns: Vec<SeamCrease>,
+    /// True for a cloth that goes on from a drape (the finer cloth of a picture): the contacts of
+    /// a turned hem are as firm as any other. Set it before the pieces' folds are added.
+    pub firm: bool,
 }
 
 /// A crease across a seam: on the edge `edge` of one piece of the cloth, with the vertex beside it

@@ -55,8 +55,8 @@ bias "/" (a positive angle turns clockwise on the screen). The engine keeps it i
     <InspectorSection title={t('foldAngle.title')}>
       <FoldAngle
         angle={fold}
-        label="foldAngle.label"
-        sideLabel="foldAngle.side"
+        label={'foldAngle.label'}
+        sideLabel={'foldAngle.side'}
         sides={SIDES}
         id="fold-side"
         onchange={(angle) => editor.setFoldAngle(angle)}
