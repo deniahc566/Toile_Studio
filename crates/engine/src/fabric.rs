@@ -1260,10 +1260,10 @@ mod tests {
         );
     }
 
-    /// A version 25 file (v2 ticket 37): a knit that gets stiffer past 45 % of stretch.
-    const VERSION_25: &str = r##"{
+    /// A version 27 file (v2 ticket 37): a knit that gets stiffer past 45 % of stretch.
+    const VERSION_27: &str = r##"{
   "format": "toile",
-  "version": 25,
+  "version": 27,
   "nextId": 7,
   "project": {
     "name": "Quilt",
@@ -1307,9 +1307,9 @@ mod tests {
 }"##;
 
     #[test]
-    fn the_version_25_file_opens_with_its_stretch_limit() {
+    fn the_version_27_file_opens_with_its_stretch_limit() {
         let mut engine = Engine::new();
-        let snapshot = engine.load(VERSION_25.as_bytes()).unwrap();
+        let snapshot = engine.load(VERSION_27.as_bytes()).unwrap();
         assert_eq!(fabrics(&snapshot)[0].properties.stretch_limit, 45.0);
         // A fabric without one is written as before.
         let none = crate::preset("cotton-poplin").unwrap().properties();

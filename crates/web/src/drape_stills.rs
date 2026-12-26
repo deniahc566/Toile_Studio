@@ -5,7 +5,7 @@
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 
-use glam::DVec3;
+use glam::{DVec3, Vec3};
 use toile_avatar::scene::split_normals;
 use toile_engine::{DesignId, PieceId};
 use toile_render::{MeshData, PieceMesh, Still, Surface, TrimSource, framing};
@@ -28,6 +28,8 @@ pub(crate) struct Draped {
     creases: Vec<[u32; 2]>,
     /// The mesh's vertices on a sewn edge.
     pub(crate) sewn: Vec<bool>,
+    /// It has pressed pleats: layers that lie on each other (v2 ticket 24).
+    pressed: bool,
 }
 
 #[cfg(test)]
@@ -41,8 +43,16 @@ impl Draped {
             pattern: Vec::new(),
             creases: Vec::new(),
             sewn: Vec::new(),
+            pressed: false,
         }
     }
+}
+
+/// The mean of the pieces' vertices: the middle of the garment.
+pub(crate) fn middle_of(pieces: &[Draped]) -> Vec3 {
+    let all = pieces.iter().flat_map(|p| &p.positions);
+    let sum: Vec3 = all.clone().map(|&p| Vec3::from(p)).sum();
+    sum / all.count().max(1) as f32
 }
 
 pub(crate) fn draped_pieces(
@@ -55,6 +65,8 @@ pub(crate) fn draped_pieces(
         .iter()
         .flat_map(|s| s.slots().iter().copied())
         .collect();
+    // As the view draws it (v2 ticket 24).
+    let drawn = setup.drawn(&state.positions);
     setup
         .pieces
         .iter()
@@ -67,7 +79,7 @@ pub(crate) fn draped_pieces(
                 positions: slots
                     .slots
                     .iter()
-                    .map(|&s| state.positions[s as usize].to_array())
+                    .map(|&s| drawn[s as usize].to_array())
                     .collect(),
                 indices: setup.triangles[range]
                     .iter()
@@ -80,6 +92,12 @@ pub(crate) fn draped_pieces(
                     .collect(),
                 creases: crate::export::local_creases(setup, &local),
                 sewn: slots.slots.iter().map(|s| sewn.contains(s)).collect(),
+                pressed: slots.slots.iter().any(|&s| {
+                    setup
+                        .lifts
+                        .get(s as usize)
+                        .is_some_and(|&l| l != Vec3::ZERO)
+                }),
             }
         })
         .collect()
@@ -112,7 +130,8 @@ pub(crate) fn drawn_pieces(
             split.extend(&mut positions);
             split.extend(&mut uvs);
             let entry = worn.iter().find(|w| w.piece == draped.piece);
-            let surface = crate::look::worn_surface(core, draped.piece, entry);
+            let mut surface = crate::look::worn_surface(core, draped.piece, entry);
+            surface.pressed = draped.pressed;
             Drawn {
                 positions,
                 indices: split.indices,
@@ -289,5 +308,63 @@ impl ViewportCanvas {
         );
         self.drop_drape();
         Ok(read)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use glam::Vec3;
+    use toile_engine::{Command, DesignNames, DesignSize};
+    use toile_sim::{PieceSlots, Triangle};
+
+    use super::*;
+    use crate::drapes::trimmed;
+
+    /// v2 ticket 24: a kept drape of pressed pleats (a mockup, a final picture) is drawn with its
+    /// layers apart, as the view draws the cloth; without that the layers flicker through.
+    #[test]
+    fn a_kept_drape_is_drawn_with_the_layers_of_its_pleats_apart() {
+        let mut core = toile_engine::Engine::new();
+        core.apply(Command::NewProject { name: "P".into() })
+            .unwrap();
+        core.apply(Command::AddDesign {
+            template: "a-line-skirt".into(),
+            size: DesignSize::Chart {
+                chart: "vn-women".into(),
+                size: "M".into(),
+            },
+            options: Default::default(),
+            names: DesignNames {
+                design: "Skirt".into(),
+                fabric: "Fabric".into(),
+                pieces: Default::default(),
+            },
+        })
+        .unwrap();
+        let piece = core.pieces().next().unwrap().id();
+        let lift = Vec3::new(0.0, 0.0, 0.003);
+        let setup = ClothSetup {
+            positions: vec![Vec3::ZERO, Vec3::X, Vec3::Y],
+            pattern: vec![[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]],
+            triangles: vec![Triangle {
+                v: [0, 1, 2, 0],
+                dm_inv: [0.0; 4],
+                stiffness: [0.0; 4],
+            }],
+            pieces: vec![PieceSlots {
+                piece,
+                slots: vec![0, 1, 2],
+                triangles: 0..1,
+                generation: 0,
+                layer: 0,
+            }],
+            lifts: vec![lift, Vec3::ZERO, Vec3::ZERO],
+            ..ClothSetup::default()
+        };
+        let kept = trimmed(&setup);
+        let state = ClothState::first(&kept);
+        let drawn = draped_pieces(&core, &kept, &state);
+        assert_eq!(drawn[0].positions[0], lift.to_array());
+        assert_eq!(drawn[0].positions[1], Vec3::X.to_array());
     }
 }

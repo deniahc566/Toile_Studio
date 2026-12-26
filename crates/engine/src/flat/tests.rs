@@ -154,6 +154,60 @@ fn every_template_and_every_offered_detail_has_a_flat() {
     }
 }
 
+/// v2 ticket 24: pressed pleats are closed in the flat. The sewn skirt is as wide at the waist
+/// as the plain one, a little wider below (the pleats' ease), and each box has its two folds.
+#[test]
+fn a_skirt_with_box_pleats_is_drawn_with_its_pleats_closed() {
+    let base = template("a-line-skirt").unwrap();
+    let case = |details: &[&str]| {
+        let mut case = combinations(base, "M").swap_remove(0);
+        case.recipe.details = details
+            .iter()
+            .map(|id| AppliedDetail {
+                id: (*id).to_owned(),
+                options: BTreeMap::new(),
+            })
+            .collect();
+        case.recipe.options = BTreeMap::new();
+        draw(&case).unwrap()
+    };
+    let (_, plain, plain_measures) = case(&[]);
+    let (_, pleated, measures) = case(&["pleats-box-skirt"]);
+    let value = |measures: &[FlatMeasure], name: &str| {
+        measures.iter().find(|m| m.name == name).unwrap().value
+    };
+    let waist = |m| value(m, "waistWidth");
+    assert!(
+        (waist(&measures) - waist(&plain_measures)).abs() < 0.11,
+        "{} and {}",
+        waist(&measures),
+        waist(&plain_measures)
+    );
+    for name in ["hipWidth", "hemWidth"] {
+        let ease = value(&measures, name) - value(&plain_measures, name);
+        assert!((-0.1..=4.1).contains(&ease), "{name}: {ease}");
+    }
+    // The long straight lines: the folds. Two boxes on each quarter, two folds each.
+    for (plain, pleated) in plain.iter().zip(&pleated) {
+        let lines = |view: &FlatView| {
+            view.shapes
+                .iter()
+                .filter(|s| s.stroke == Some("detail") && !s.dash && is_long_drop(&s.d))
+                .count()
+        };
+        assert_eq!(lines(pleated) - lines(plain), 8, "{}", pleated.view);
+    }
+}
+
+/// True for a path of one straight line that goes down 30 cm or more.
+fn is_long_drop(d: &str) -> bool {
+    let n: Vec<f64> = d
+        .split(|c: char| !(c.is_ascii_digit() || c == '.' || c == '-'))
+        .filter_map(|t| t.parse().ok())
+        .collect();
+    d.matches('L').count() == 1 && n.len() == 4 && n[3] - n[1] > 30.0
+}
+
 #[test]
 fn every_built_in_flat_parses() {
     for (id, _) in BUILT_IN {

@@ -129,6 +129,11 @@ impl ViewportCanvas {
             .cloth
             .as_ref()
             .map(|cloth| cloth.read_positions(&self.gpu));
+        // As drawn (v2 ticket 24).
+        // The setup without its body: what draws the lifts.
+        let setup = (self.sim.cloth.as_ref())
+            .map(|cloth| crate::drapes::trimmed(cloth.setup()))
+            .unwrap_or_default();
         let palette_avatar = self.palette.avatar;
         Ok(wasm_bindgen_futures::future_to_promise(async move {
             let cloth: Vec<[f32; 3]> = match read {
@@ -136,8 +141,9 @@ impl ViewportCanvas {
                     let bytes = read
                         .await
                         .map_err(|e| JsError::new(&format!("Cannot read the cloth: {e}")))?;
-                    toile_sim::gpu::vec3_positions(&bytes)
-                        .iter()
+                    setup
+                        .drawn(&toile_sim::gpu::vec3_positions(&bytes))
+                        .into_iter()
                         .map(|p| p.to_array())
                         .collect()
                 }

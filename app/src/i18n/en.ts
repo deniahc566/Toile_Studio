@@ -299,6 +299,7 @@ export const en = {
   'details.remove': 'Remove',
   'details.removeFrom': 'Remove the detail from: {group}',
   'details.none': 'None',
+  'details.softForPleats': 'Box pleats do not hold in silk satin or cotton jersey: the waistband folds down. Use a firmer fabric.',
   'library.fabricsNote': 'The 3D view shows the weave and the sheen of each fabric. To change the fabric, use Fabric in the toolbar.',
   'library.printsSelect': 'Select a piece in the 3D view or the pattern. Then upload a print or a logo for it.',
   'toolbar.optionsOf': 'Options:',
@@ -772,6 +773,7 @@ export const en = {
   'pleat.depthLabel': 'Pleat depth',
   'pleat.length': 'Fold lines',
   'pleat.lengthLabel': 'Fold line length',
+  'pleat.pressed': 'Pressed to the hem',
   'pleat.flip': 'Flip direction',
   'darts.title': 'Darts and pleats',
   'darts.selected': '{count} darts and pleats are selected.',
@@ -1936,6 +1938,13 @@ export const en = {
   'designValue.frontPleatLine': 'Open front waist',
   'designValue.backPleatLine': 'Open back waist',
   'designValue.pleatLine': 'Fold line length',
+  'designValue.pleatEase': 'Ease over the hips',
+  'designValue.pleatFirst': 'First pleat from the center',
+  'designValue.pleatPitch': 'From one pleat to the next',
+  'designValue.pleat1': 'Start of pleat 1',
+  'designValue.pleat2': 'Start of pleat 2',
+  'designValue.pleat3': 'Start of pleat 3',
+  'designValue.pleatEnd': 'End of the last pleat',
 } as const;
 
 export type MessageKey = keyof typeof en;

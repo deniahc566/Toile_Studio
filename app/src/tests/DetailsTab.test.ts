@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { render, screen } from '@testing-library/svelte';
+import { tick } from 'svelte';
 import userEvent from '@testing-library/user-event';
 import { toasts } from '@toile/ui';
 import { addDesign, setDetail, setDetailOption, shownDesign } from '../design/design.js';
@@ -49,6 +50,23 @@ describe('the Details tab (v2 ticket 05)', () => {
     expect(screen.getByRole('button', { name: 'Round neck' }).getAttribute('aria-pressed')).toBe('true');
     expect(screen.getByRole('button', { name: 'Short sleeve' }).getAttribute('aria-pressed')).toBe('true');
     expect(screen.getByRole('button', { name: 'V neck' }).getAttribute('aria-pressed')).toBe('false');
+  });
+
+  it('says that box pleats do not hold in a soft fabric, where they are chosen (v2 ticket 24)', async () => {
+    const engine = new EngineStore();
+    await engine.load(async () => openNodeEngine());
+    engine.dispatch({ type: 'newProject', name: 'Skirt' });
+    const template = designTemplates().find((t) => t.id === 'a-line-skirt')!;
+    expect(engine.dispatch(addDesign(template, sizeCharts()[0], 'Cotton twill'))).toBe(true);
+    render(DetailsTab, { props: { engine } });
+    const note = en['details.softForPleats'];
+    expect(screen.queryByText(note)).toBeNull();
+    const pieces = engine.snapshot!.project!.pieces.map((p) => p.id);
+    engine.dispatch({ type: 'addFabric', preset: 'silk-satin', name: 'Silk satin', pieces });
+    expect((await screen.findByText(note)).closest('[data-attach]')?.getAttribute('data-attach')).toBe('waist');
+    engine.dispatch({ type: 'undo' });
+    await tick();
+    expect(screen.queryByText(note)).toBeNull();
   });
 
   it('a tap applies a detail, and Remove takes it off: one undo step each', async () => {

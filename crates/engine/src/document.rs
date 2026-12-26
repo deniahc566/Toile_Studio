@@ -155,9 +155,10 @@
 //! piece), 22 (v2 ticket 33: the size tables, and a piece's `steps` and `bends`), 23 (v2 ticket
 //! 26: a seam side may be a span of an inner line, its two points; its fixture test is in
 //! `seam.rs`), 24 (v2 ticket 36: `quilt` of a quilted fabric; its fixture test is in
-//! `fabric.rs`), 25 (v2 ticket 37: `stretchLimit` of a fabric, its fixture test is in
-//! `fabric.rs`; the `elastic` of outline segments and internal lines, its test is in
-//! `elastic.rs`).
+//! `fabric.rs`), 25 (v2 ticket 24: `pressed` of a pleat, default false; its fixture test is in
+//! `darts.rs`), 26 (kept for v2 ticket 27: nothing changed), 27 (v2 ticket 37:
+//! `stretchLimit` of a fabric, its test is in `fabric.rs`; the `elastic` of outline segments and
+//! internal lines, its test is in `elastic.rs`).
 //!
 //! Later, the bytes can also be compressed: `load` can look at the first bytes (`{` is JSON).
 
@@ -177,7 +178,7 @@ use crate::{Engine, Snapshot};
 /// The `format` field of every project file.
 pub const FILE_FORMAT: &str = "toile";
 /// The version of the project file that this engine writes. It opens this version and older ones.
-pub const FILE_VERSION: u32 = 25;
+pub const FILE_VERSION: u32 = 27;
 /// The largest project file that the engine opens, in bytes.
 pub const MAX_FILE_BYTES: usize = 64 * 1024 * 1024;
 /// The largest ID in a file: IDs are numbers in JavaScript too (`Number.MAX_SAFE_INTEGER`).
@@ -225,7 +226,9 @@ pub type Migration = fn(&mut Map<String, Value>) -> Result<(), String>;
 ///   `steps` (a place for each size) and `bends` (two for each size; default: none).
 /// - 22 → 23 (v2 ticket 26): a seam side on an inner line has the form of any side.
 /// - 23 → 24 (v2 ticket 36): a quilted fabric's `quilt` (default: none).
-/// - 24 → 25 (v2 ticket 37): a fabric's `stretchLimit` (default: 0, none), and the `elastic` of
+/// - 24 → 25 (v2 ticket 24): a pleat's `pressed` (default: false, only folded at the top).
+/// - 25 → 26: nothing; the number is kept for v2 ticket 27.
+/// - 26 → 27 (v2 ticket 37): a fabric's `stretchLimit` (default: 0, none), and the `elastic` of
 ///   an allowance and of an internal line (default: none).
 const MIGRATIONS: &[Migration] = &[
     no_change,
@@ -254,7 +257,11 @@ const MIGRATIONS: &[Migration] = &[
     no_change,
     // 23 → 24 (v2 ticket 36): a quilted fabric's `quilt`.
     no_change,
-    // 24 → 25 (v2 ticket 37): a fabric's `stretchLimit`.
+    // 24 → 25 (v2 ticket 24): pressed pleats.
+    no_change,
+    // 25 → 26: kept for v2 ticket 27.
+    no_change,
+    // 26 → 27 (v2 ticket 37): a fabric's `stretchLimit`, and elastics.
     no_change,
 ];
 const _: () = assert!(
@@ -582,6 +589,9 @@ impl Engine {
         self.ids = IdSource::starting_at(next_id);
         self.revision += 1;
         self.generation += 1;
+        if let Some(project) = &mut self.project {
+            project.drop_misfit_details(&mut self.ids);
+        }
         self.resize();
         Ok(self.snapshot())
     }
@@ -1380,7 +1390,7 @@ mod tests {
             file,
             json!({
                 "format": "toile",
-                "version": 25,
+                "version": 27,
                 "nextId": 5,
                 "project": {
                     "name": "Untitled",
@@ -1412,7 +1422,7 @@ mod tests {
         );
         let text = String::from_utf8(engine.save().unwrap()).unwrap();
         assert!(
-            text.starts_with("{\n  \"format\": \"toile\",\n  \"version\": 25,"),
+            text.starts_with("{\n  \"format\": \"toile\",\n  \"version\": 27,"),
             "readable: {text}"
         );
     }
@@ -1582,7 +1592,7 @@ mod tests {
             .unwrap();
         let bytes = source.save().unwrap();
         let file: Value = serde_json::from_slice(&bytes).unwrap();
-        assert_eq!(file["version"], json!(25));
+        assert_eq!(file["version"], json!(FILE_VERSION));
         assert_eq!(
             file["project"]["pieces"][0]["internalLines"][0]["foldAngle"],
             json!(-135.5)

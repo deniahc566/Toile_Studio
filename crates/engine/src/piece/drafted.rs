@@ -91,7 +91,14 @@ impl Piece {
             .iter()
             .map(|pleat| {
                 let points = pleat.points.iter().map(|&i| point_ids[i]).collect();
-                Pleat::new(ids.pleat(), pleat.kind, points, pleat.length, pleat.reverse)
+                Pleat::new(
+                    ids.pleat(),
+                    pleat.kind,
+                    points,
+                    pleat.length,
+                    pleat.reverse,
+                    pleat.pressed,
+                )
             })
             .collect();
         piece.set_allowance_width(drafted.allowance);

@@ -71,6 +71,22 @@ fn option(engine: &mut Engine, design: DesignId, name: &str, value: OptionValue)
         .unwrap()
 }
 
+fn set_detail(
+    engine: &mut Engine,
+    design: DesignId,
+    attach: &str,
+    detail: Option<&str>,
+) -> Snapshot {
+    engine
+        .apply(Command::SetDesignDetail {
+            design,
+            attach: attach.into(),
+            detail: detail.map(Into::into),
+            names: BTreeMap::new(),
+        })
+        .unwrap()
+}
+
 fn choice(text: &str) -> OptionValue {
     OptionValue::Choice(text.into())
 }
@@ -1753,6 +1769,183 @@ fn each_new_detail_is_applied_changed_and_removed_in_one_undo_step_each() {
     // Skirt and dress: slits, ruffle, two pockets. T-shirt and dress: ruffle neck and sleeve.
     // T-shirt and shirt: the chest pocket.
     assert_eq!(seen, 14);
+}
+
+/// v2 ticket 24: the pleats go on the waist with a zip; on an elastic waist they would change
+/// nothing, so they are not in the list there.
+#[test]
+fn box_pleats_are_offered_for_a_waist_with_a_zip_only() {
+    let mut engine = Engine::new();
+    engine
+        .apply(Command::NewProject { name: "P".into() })
+        .unwrap();
+    let snapshot = engine
+        .apply(Command::AddDesign {
+            template: "a-line-skirt".into(),
+            size: size("M"),
+            options: BTreeMap::new(),
+            names: names(),
+        })
+        .unwrap();
+    let id = design(&snapshot).id;
+    let waist = |snapshot: &Snapshot| {
+        design(snapshot)
+            .attach
+            .iter()
+            .find(|a| a.kind == "waist")
+            .map(|a| a.offered.clone())
+            .unwrap()
+    };
+    assert_eq!(waist(&snapshot), ["pleats-box-skirt"]);
+    let elastic = option(&mut engine, id, "waistFinish", choice("elastic"));
+    assert_eq!(waist(&elastic), Vec::<String>::new());
+}
+
+/// v2 ticket 24: an elastic waist takes no pleats, so the change of the waist takes them off, in
+/// the same undo step.
+#[test]
+fn an_elastic_waist_takes_the_box_pleats_off_in_one_step() {
+    let mut engine = Engine::new();
+    engine
+        .apply(Command::NewProject { name: "P".into() })
+        .unwrap();
+    let snapshot = engine
+        .apply(Command::AddDesign {
+            template: "a-line-skirt".into(),
+            size: size("M"),
+            options: BTreeMap::new(),
+            names: names(),
+        })
+        .unwrap();
+    let id = design(&snapshot).id;
+    let on_waist = |snapshot: &Snapshot| {
+        design(snapshot)
+            .attach
+            .iter()
+            .find(|a| a.kind == "waist")
+            .and_then(|a| a.detail.clone())
+    };
+    let pleated = set_detail(&mut engine, id, "waist", Some("pleats-box-skirt"));
+    let elastic = option(&mut engine, id, "waistFinish", choice("elastic"));
+    assert_eq!(on_waist(&elastic), None);
+    let undone = engine.apply(Command::Undo).unwrap();
+    assert_eq!(undone.project, pleated.project);
+    // Another choice of the same option keeps them.
+    let zip = engine
+        .apply(Command::SetDesignOption {
+            design: id,
+            option: "waistFinish".into(),
+            value: None,
+            names: BTreeMap::new(),
+        })
+        .unwrap();
+    assert_eq!(on_waist(&zip).as_deref(), Some("pleats-box-skirt"));
+}
+
+/// v2 ticket 24: with a patch pocket sewn over the pleats the cloth does not come to rest; a hem
+/// ruffle under the pleats drapes torn. Box pleats and each of the two
+/// take each other out of the list.
+#[test]
+fn box_pleats_are_not_offered_with_patch_pockets_or_a_hem_ruffle() {
+    let mut engine = Engine::new();
+    engine
+        .apply(Command::NewProject { name: "P".into() })
+        .unwrap();
+    let snapshot = engine
+        .apply(Command::AddDesign {
+            template: "a-line-skirt".into(),
+            size: size("M"),
+            options: BTreeMap::new(),
+            names: names(),
+        })
+        .unwrap();
+    let id = design(&snapshot).id;
+    let offered = |snapshot: &Snapshot, kind: &str| {
+        design(snapshot)
+            .attach
+            .iter()
+            .find(|a| a.kind == kind)
+            .map(|a| a.offered.clone())
+            .unwrap()
+    };
+    let has = |list: Vec<String>, id: &str| list.iter().any(|d| d == id);
+    let pleated = set_detail(&mut engine, id, "waist", Some("pleats-box-skirt"));
+    assert!(!has(offered(&pleated, "pocket"), "pocket-patch-skirt"));
+    assert!(has(offered(&pleated, "pocket"), "pocket-inseam-skirt"));
+    assert!(!has(offered(&pleated, "hem"), "ruffle-hem-skirt"));
+    let none = set_detail(&mut engine, id, "waist", None);
+    assert!(has(offered(&none, "hem"), "ruffle-hem-skirt"));
+    let ruffled = set_detail(&mut engine, id, "hem", Some("ruffle-hem-skirt"));
+    assert_eq!(offered(&ruffled, "waist"), Vec::<String>::new());
+    set_detail(&mut engine, id, "hem", None);
+    let pockets = set_detail(&mut engine, id, "pocket", Some("pocket-patch-skirt"));
+    assert_eq!(offered(&pockets, "waist"), Vec::<String>::new());
+    assert!(has(offered(&pockets, "pocket"), "pocket-patch-skirt"));
+}
+
+/// v2 ticket 24: the commands and a file keep the same rule as the lists: no design holds a
+/// detail that does not go with its choices and its other details.
+#[test]
+fn a_design_never_keeps_a_detail_that_does_not_fit() {
+    let mut engine = Engine::new();
+    engine
+        .apply(Command::NewProject { name: "P".into() })
+        .unwrap();
+    let snapshot = engine
+        .apply(Command::AddDesign {
+            template: "a-line-skirt".into(),
+            size: size("M"),
+            options: BTreeMap::new(),
+            names: names(),
+        })
+        .unwrap();
+    let id = design(&snapshot).id;
+    let place = |snapshot: &Snapshot, kind: &str| {
+        design(snapshot)
+            .attach
+            .iter()
+            .find(|a| a.kind == kind)
+            .cloned()
+            .unwrap()
+    };
+    let add = |engine: &mut Engine, attach: &str, detail: &str| {
+        engine.apply(Command::SetDesignDetail {
+            design: id,
+            attach: attach.into(),
+            detail: Some(detail.into()),
+            names: BTreeMap::new(),
+        })
+    };
+    // A ruffle put on a pleated skirt takes the pleats off, in one step.
+    let pleated = set_detail(&mut engine, id, "waist", Some("pleats-box-skirt"));
+    let ruffled = add(&mut engine, "hem", "ruffle-hem-skirt").unwrap();
+    assert_eq!(place(&ruffled, "waist").detail, None);
+    let undone = engine.apply(Command::Undo).unwrap();
+    assert_eq!(undone.project, pleated.project);
+    // Pleats are refused over a ruffle and on an elastic waist.
+    set_detail(&mut engine, id, "waist", None);
+    set_detail(&mut engine, id, "hem", Some("ruffle-hem-skirt"));
+    assert!(add(&mut engine, "waist", "pleats-box-skirt").is_err());
+    set_detail(&mut engine, id, "hem", None);
+    // Pleats taken off by the elastic waist no longer hide the ruffle and the patch pockets.
+    set_detail(&mut engine, id, "waist", Some("pleats-box-skirt"));
+    let elastic = option(&mut engine, id, "waistFinish", choice("elastic"));
+    let has = |kind: &str, detail: &str| place(&elastic, kind).offered.iter().any(|d| d == detail);
+    assert!(has("hem", "ruffle-hem-skirt") && has("pocket", "pocket-patch-skirt"));
+    assert!(add(&mut engine, "waist", "pleats-box-skirt").is_err());
+
+    // A file with both, made by hand: the pleats come off when it opens.
+    option(&mut engine, id, "waistFinish", choice("zip"));
+    set_detail(&mut engine, id, "waist", Some("pleats-box-skirt"));
+    let mut file: serde_json::Value = serde_json::from_slice(&engine.save().unwrap()).unwrap();
+    let recipe = &mut file["project"]["designs"][0]["recipe"];
+    recipe["options"]["waistFinish"] = serde_json::json!("elastic");
+    let mut opened = Engine::new();
+    let snapshot = opened.load(&serde_json::to_vec(&file).unwrap()).unwrap();
+    assert_eq!(place(&snapshot, "waist").detail, None);
+    assert!(opened.pieces().all(|p| p.pleats().is_empty()));
+    let saved: serde_json::Value = serde_json::from_slice(&opened.save().unwrap()).unwrap();
+    assert!(!saved.to_string().contains("pleats-box-skirt"));
 }
 
 #[test]

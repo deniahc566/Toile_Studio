@@ -79,6 +79,10 @@ pub struct Pleat {
     points: Vec<PointId>,
     /// How far the fold lines go into the piece, mm.
     length: f64,
+    /// Pressed from the edge to the far side of the piece, a skirt's hem (v2 ticket 24): the
+    /// fold and inner fold lines go across the piece, so that the cloth starts folded along them.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pressed: bool,
     /// A knife pleat: the fold faces the start of the edge (`P M F Q`). A box pleat: the inverted
     /// box pleat (its folds meet in front).
     #[serde(default, skip_serializing_if = "is_false")]
@@ -93,6 +97,7 @@ impl Pleat {
         points: Vec<PointId>,
         length: f64,
         reverse: bool,
+        pressed: bool,
     ) -> Self {
         Self {
             id,
@@ -100,6 +105,7 @@ impl Pleat {
             points,
             length,
             reverse,
+            pressed,
         }
     }
 
@@ -146,6 +152,11 @@ impl Pleat {
         self.reverse
     }
 
+    /// True if the pleat is pressed to the far side of the piece.
+    pub fn pressed(&self) -> bool {
+        self.pressed
+    }
+
     /// The knife pleats of the pleat: each as four of its outline points in outline order and
     /// true if it folds toward the edge's end (`Q F M P`), false if toward its start (`P M F Q`).
     /// A box pleat is two, the second from the middle point. (A pleat has the points of its kind:
@@ -153,10 +164,19 @@ impl Pleat {
     pub fn knives(&self) -> Vec<([PointId; 4], bool)> {
         let p = &self.points;
         let four = |k: usize| [p[k], p[k + 1], p[k + 2], p[k + 3]];
-        match self.kind {
-            PleatKind::Knife => vec![(four(0), !self.reverse)],
-            PleatKind::Box => vec![(four(0), self.reverse), (four(3), !self.reverse)],
-        }
+        knife_starts(self.kind, self.reverse)
+            .into_iter()
+            .map(|(k, forward)| (four(k), forward))
+            .collect()
+    }
+}
+
+/// Each knife of a pleat: the place of its first of four points among the pleat's points, and
+/// the way it folds ([`Pleat::knives`]).
+pub(crate) fn knife_starts(kind: PleatKind, reverse: bool) -> Vec<(usize, bool)> {
+    match kind {
+        PleatKind::Knife => vec![(0, !reverse)],
+        PleatKind::Box => vec![(0, reverse), (3, !reverse)],
     }
 }
 
@@ -304,7 +324,13 @@ impl Piece {
                     continue;
                 }
                 let start = self.points[&point];
-                if let Some(to) = clip_into(&polygon, start, edge.inward, pleat.length) {
+                // A pressed fold goes across the piece, to the outline.
+                let (length, margin) = if pleat.pressed && kind != PleatLineKind::Placement {
+                    (f64::MAX, 0.0)
+                } else {
+                    (pleat.length, LINE_MARGIN)
+                };
+                if let Some(to) = clip_into(&polygon, start, edge.inward, length, margin) {
                     lines.push(PleatLine {
                         kind,
                         point,
@@ -376,6 +402,7 @@ impl Piece {
             points,
             length: size.length,
             reverse: size.reverse,
+            pressed: false,
         });
         Ok(())
     }
@@ -407,7 +434,8 @@ impl Piece {
             let at = edge.from;
             self.add_pleat(id, at, size, ids)?;
             // Back in its place in the list.
-            let added = self.pleats.pop().expect("the pleat was added");
+            let mut added = self.pleats.pop().expect("the pleat was added");
+            added.pressed = pleat.pressed;
             self.pleats.insert(index.min(self.pleats.len()), added);
             return Ok(true);
         }
@@ -436,9 +464,16 @@ fn open_line(from: Point, to: Point) -> Path {
 }
 
 /// The end of the line from `start` (on the outline) along the unit `direction` for `length` mm,
-/// or [`LINE_MARGIN`] before the first edge of `polygon` that it reaches; `None` if that leaves
-/// less than [`LINE_MARGIN`].
-fn clip_into(polygon: &[Point], start: Point, direction: Point, length: f64) -> Option<Point> {
+/// or `margin` before the first edge of `polygon` that it reaches; `None` if that leaves less
+/// than [`LINE_MARGIN`]. With `length` [`f64::MAX`] the line goes to an edge: `None` if it
+/// reaches none.
+fn clip_into(
+    polygon: &[Point],
+    start: Point,
+    direction: Point,
+    length: f64,
+    margin: f64,
+) -> Option<Point> {
     let mut reach = length;
     let n = polygon.len();
     for i in 0..n {
@@ -453,9 +488,28 @@ fn clip_into(polygon: &[Point], start: Point, direction: Point, length: f64) -> 
         let s = (w.x * e.y - w.y * e.x) / denominator;
         let u = (w.x * direction.y - w.y * direction.x) / denominator;
         if (0.0..=1.0).contains(&u) && s > 1e-6 {
-            reach = reach.min(s - LINE_MARGIN);
+            reach = reach.min(s - margin);
         }
     }
-    (reach >= LINE_MARGIN)
+    (LINE_MARGIN..f64::MAX)
+        .contains(&reach)
         .then(|| Point::new(start.x + direction.x * reach, start.y + direction.y * reach))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// v2 ticket 24: a pressed fold goes to the outline; a ray that meets none of its edges has
+    /// no end, not one near 1e308 mm.
+    #[test]
+    fn a_line_without_a_length_ends_on_the_outline_or_not_at_all() {
+        let square =
+            [(0.0, 0.0), (100.0, 0.0), (100.0, 100.0), (0.0, 100.0)].map(|(x, y)| Point::new(x, y));
+        let down = Point::new(0.0, 1.0);
+        let end = clip_into(&square, Point::new(50.0, 0.0), down, f64::MAX, 0.0);
+        assert_eq!(end, Some(Point::new(50.0, 100.0)));
+        let away = clip_into(&square, Point::new(50.0, 100.0), down, f64::MAX, 0.0);
+        assert_eq!(away, None);
+    }
 }

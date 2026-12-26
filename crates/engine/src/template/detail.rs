@@ -45,6 +45,11 @@
 //!   `seams` and `trims` for a garment that is open at the attach point (`"opening": true`: a
 //!   button front) or closed there. A detail for an open one has `open` (it can be empty); a
 //!   detail with only `open` is not offered for a closed one.
+//! - `onlyWith` (v2 ticket 24): the choices that the detail needs, `{"waistFinish": "zip"}`. With
+//!   another choice it is not in the list.
+//! - `notWith` (v2 ticket 24): details of other attach points that do not go together with this
+//!   one, `["pocket-patch-skirt"]`: with one of them on the design it is not in the list, and the
+//!   other way round.
 //! - `measurements`, `options`, `values`, `points`, `pieces`, `seams`, `trims`, `sources`: added
 //!   to the template's, as the template file writes them. A name that the template has is an error (a
 //!   detail names its own things with its own words: `neckDepth`, not `depth`).
@@ -208,6 +213,12 @@ pub struct Detail {
     /// False (`"offered": false`): not in the Details list yet. A design that has it keeps it
     /// (the pleats of v2 ticket 18).
     pub offered: bool,
+    /// `"onlyWith"` (v2 ticket 24): the choices of the design's options that the detail needs; it
+    /// is not in the list with another (the pleats and an elastic waist).
+    pub only_with: Vec<(String, String)>,
+    /// `"notWith"` (v2 ticket 24): details of other attach points that do not go together with
+    /// this one; with one of them on the design it is not in the list, and the other way round.
+    pub not_with: Vec<String>,
     json: Map<String, Value>,
 }
 
@@ -245,6 +256,8 @@ const FIELDS: &[&str] = &[
     "open",
     "closed",
     "offered",
+    "onlyWith",
+    "notWith",
     "for",
     "marks",
     "stitchMarks",
@@ -372,6 +385,8 @@ impl Detail {
             option_names,
             piece_keys,
             offered: root_offered(value)?,
+            only_with: root_only_with(value)?,
+            not_with: root_not_with(value)?,
             json: value.as_object().cloned().unwrap_or_default(),
         })
     }
@@ -705,6 +720,7 @@ fn splice_edge(
         "edges",
         "edgeAllowances",
         "pleats",
+        "darts",
     ])?;
     let piece = list_mut(root, "pieces")
         .iter_mut()
@@ -748,16 +764,17 @@ fn splice_edge(
         outline.remove(index);
     }
     let from_index = position(outline, from).expect("the start stays");
-    // A dart on the changed edge goes with its points (v2 ticket 18: pleats take its place).
-    let kept: Vec<String> = outline
-        .iter()
-        .filter_map(|e| entry_point(e).map(str::to_owned))
-        .collect();
     let through: Vec<Value> = match fields.optional("through") {
         None => Vec::new(),
         Some(Value::Array(list)) => list.clone(),
         Some(_) => return Err(format_error(format!("{at}.through"), "a list")),
     };
+    // A dart on the changed edge goes with its points, if the new path does not name them.
+    let kept: Vec<String> = outline
+        .iter()
+        .chain(&through)
+        .filter_map(|e| entry_point(e).map(str::to_owned))
+        .collect();
     outline.splice(from_index + 1..from_index + 1, through);
     if let Some(darts) = piece.get_mut("darts").and_then(Value::as_array_mut) {
         darts.retain(|dart| {
@@ -774,6 +791,13 @@ fn splice_edge(
             .as_array()
             .ok_or_else(|| format_error(format!("{at}.pleats"), "a list"))?;
         list_mut(piece, "pleats").extend(pleats.iter().cloned());
+    }
+    // And darts on the new path (v2 ticket 24: a pleated skirt keeps its shaping).
+    if let Some(darts) = fields.optional("darts") {
+        let darts = darts
+            .as_array()
+            .ok_or_else(|| format_error(format!("{at}.darts"), "a list"))?;
+        list_mut(piece, "darts").extend(darts.iter().cloned());
     }
     // New named edges on the changed outline, and their seam allowances.
     for field in ["edges", "edgeAllowances"] {
@@ -808,6 +832,34 @@ fn splice_edge(
         };
     }
     Ok(())
+}
+
+/// `"onlyWith"` of a detail file: option name → the choice it needs.
+fn root_only_with(value: &Value) -> Result<Vec<(String, String)>, TemplateError> {
+    let Some(only) = value.get("onlyWith") else {
+        return Ok(Vec::new());
+    };
+    only.as_object()
+        .and_then(|only| {
+            only.iter()
+                .map(|(name, choice)| Some((name.clone(), choice.as_str()?.to_owned())))
+                .collect()
+        })
+        .ok_or_else(|| format_error("onlyWith", "option names with a choice each"))
+}
+
+/// `"notWith"` of a detail file: ids of details.
+fn root_not_with(value: &Value) -> Result<Vec<String>, TemplateError> {
+    let Some(list) = value.get("notWith") else {
+        return Ok(Vec::new());
+    };
+    list.as_array()
+        .and_then(|list| {
+            list.iter()
+                .map(|id| Some(id.as_str()?.to_owned()))
+                .collect()
+        })
+        .ok_or_else(|| format_error("notWith", "a list of detail ids"))
 }
 
 /// `"offered"` of a detail file: true without it.

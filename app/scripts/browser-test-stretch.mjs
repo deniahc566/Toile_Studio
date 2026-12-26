@@ -44,15 +44,8 @@ export async function stretchChecks(h) {
     await shot(page, 'leggings-studio');
     await axe(page, 'the leggings in the design editor');
 
-    await page.evaluate(() => window.__toileSimulation.fromStart());
-    const result = await page.evaluate(() => window.__toileSimulation.compare(40));
-    console.log(`      GPU vs CPU: ${result.vertices} vertices, ${result.frames} frames: max difference ${result.maxDifference} m, max move ${(result.maxMove * 1000).toFixed(1)} mm`);
-    assert.ok(result.maxMove > 0.02, `the cloth moved ${result.maxMove} m`);
-    assert.equal(result.maxDifference, 0, `max difference ${result.maxDifference} m`);
-
     // The fit map (part of the ticket): a knit is judged by its share of the stretch limit, on
     // the GPU as on the CPU reference, and a well fitting legging is not "too tight".
-    await waitForState(page, 'rest', 900_000);
     await page.getByRole('button', { name: 'Fit map', exact: true }).click();
     await page.getByTestId('fit-legend').getByText('Share of the stretch limit').waitFor();
     const fit = await page.evaluate(async () => {
@@ -67,6 +60,12 @@ export async function stretchChecks(h) {
     assert.ok(worst < 0.05, `the GPU and the CPU differ by ${worst}`);
     assert.ok(shares[0] > -500, 'every slot is a knit');
     assert.ok(part(80, 1e9) < 0.02, 'too tight');
+
+    await page.evaluate(() => window.__toileSimulation.fromStart());
+    const result = await page.evaluate(() => window.__toileSimulation.compare(40));
+    console.log(`      GPU vs CPU: ${result.vertices} vertices, ${result.frames} frames: max difference ${result.maxDifference} m, max move ${(result.maxMove * 1000).toFixed(1)} mm`);
+    assert.ok(result.maxMove > 0.02, `the cloth moved ${result.maxMove} m`);
+    assert.equal(result.maxDifference, 0, `max difference ${result.maxDifference} m`);
 
     assert.deepEqual(problems, []);
     await context.close();

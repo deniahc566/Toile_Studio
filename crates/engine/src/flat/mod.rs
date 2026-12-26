@@ -169,6 +169,12 @@ pub(crate) const BUILT_IN: &[(&str, &str)] = &[
         "collar-peter-pan",
         include_str!("../../flats/collar-peter-pan.json"),
     ),
+    // Nothing of its own to draw: the flat closes the pressed pleats of the pieces and draws
+    // their folds (v2 ticket 24).
+    (
+        "pleats-box-skirt",
+        include_str!("../../flats/pleats-box-skirt.json"),
+    ),
 ];
 
 /// The flat of a template or a detail, by its id.

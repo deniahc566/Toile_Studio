@@ -25,7 +25,7 @@ use std::ops::Range;
 use std::sync::Arc;
 
 use bytemuck::{Pod, Zeroable};
-use glam::{DMat2, DVec2, Vec2, Vec3};
+use glam::{DMat2, DVec2, Quat, Vec2, Vec3};
 use toile_engine::geometry::Point;
 use toile_engine::{ElasticBand, Engine, Mirror, Piece, PieceId, placed_positions};
 use toile_mesher::Mesh;
@@ -414,9 +414,45 @@ pub struct ClothSetup {
     /// The solvers make the broad phase's data ([`crate::collide::Collision::new`]) where they
     /// run.
     pub collide: bool,
+    /// How far each slot is drawn out from where the solver has it, m ([`crate::fold::DRAWN_GAP`]);
+    /// empty (every other cloth): drawn where it is.
+    pub lifts: Vec<Vec3>,
+}
+
+/// The direction of `p` from the upright axis through `axis` (x, z), radians.
+fn azimuth(axis: Vec2, p: Vec3) -> f32 {
+    (p.x - axis.x).atan2(p.z - axis.y)
 }
 
 impl ClothSetup {
+    /// `positions` as they are drawn: with [`ClothSetup::lifts`], if the cloth has any. A lift
+    /// turns with its vertex about the cloth's upright axis ([`ClothSetup::lift_turns`]), so a
+    /// skirt that is dragged round keeps its layers outward.
+    pub fn drawn(&self, positions: &[Vec3]) -> Vec<Vec3> {
+        let (axis, from) = self.lift_turns();
+        positions
+            .iter()
+            .enumerate()
+            .map(|(i, &p)| match self.lifts.get(i) {
+                Some(&lift) if lift != Vec3::ZERO => {
+                    let turned = azimuth(axis, p) - from[i];
+                    p + Quat::from_rotation_y(turned) * lift
+                }
+                _ => p,
+            })
+            .collect()
+    }
+
+    /// The cloth's upright axis (the middle of its first state, seen from above: x and z) and the
+    /// direction of each slot from it in that state, about which [`ClothSetup::drawn`] turns the
+    /// lifts.
+    pub(crate) fn lift_turns(&self) -> (Vec2, Vec<f32>) {
+        let sum: Vec2 = self.positions.iter().map(|p| Vec2::new(p.x, p.z)).sum();
+        let axis = sum / self.positions.len().max(1) as f32;
+        let from = self.positions.iter().map(|&p| azimuth(axis, p)).collect();
+        (axis, from)
+    }
+
     /// Builds the system of `pieces` (in this order), without seams. A piece whose positions do
     /// not match its mesh is skipped.
     pub fn build(pieces: &[ClothPiece<'_>]) -> ClothSetup {
@@ -510,6 +546,14 @@ impl ClothSetup {
 
         // 3. Everything in slot order.
         let slot = |g: u32| slot_of[g as usize];
+        let mut lifts = vec![Vec3::ZERO; if folds.lifts.is_empty() { 0 } else { count }];
+        for (index, list) in &folds.lifts {
+            if let Some(&Some(base)) = bases.get(*index) {
+                for (v, &lift) in (0..).zip(list) {
+                    lifts[slot(base + v) as usize] = lift;
+                }
+            }
+        }
         let mut setup = ClothSetup {
             positions: order
                 .iter()
@@ -562,6 +606,7 @@ impl ClothSetup {
             colors: ranges,
             adjacency: Vec::new(),
             collide: false,
+            lifts,
             pieces: globals
                 .pieces
                 .into_iter()
@@ -1161,6 +1206,7 @@ impl Builder {
         for contact in contacts {
             let [a, b, c] = contact.triangle;
             let k = Contact::new(fabric, vertex_areas[contact.vertex as usize]).stiffness;
+            let k = k * contact.strength;
             if contact.offset != 0.0 && k > 0.0 {
                 self.hinges.push(Hinge {
                     v: [contact.vertex, a, b, c].map(|v| base + v),
@@ -1448,6 +1494,39 @@ mod tests {
                 (lowest - expected.max(0.0)).abs() < 1.0e-6 * scale,
                 "{ratio}: {lowest}"
             );
+        }
+    }
+
+    #[test]
+    fn the_layers_of_a_turned_cloth_are_still_drawn_outward() {
+        // A ring about the axis at (0, 0.02): each vertex lifted outward, as a skirt's layers.
+        let around = |turn: f32| -> Vec<Vec3> {
+            (0..8)
+                .map(|i| {
+                    let a = turn + i as f32 * std::f32::consts::FRAC_PI_4;
+                    Vec3::new(0.15 * a.sin(), 1.0, 0.02 + 0.15 * a.cos())
+                })
+                .collect()
+        };
+        let positions = around(0.0);
+        let setup = ClothSetup {
+            lifts: (positions.iter())
+                .map(|p| Vec3::new(p.x, 0.0, p.z - 0.02).normalize() * 0.003)
+                .collect(),
+            positions,
+            ..ClothSetup::default()
+        };
+        // Dragged round: a quarter, a half and most of a turn.
+        for turn in [0.0, 1.6, 3.1, -2.5] {
+            let now = around(turn);
+            for (drawn, p) in setup.drawn(&now).iter().zip(&now) {
+                let out = Vec3::new(p.x, 0.0, p.z - 0.02).normalize() * 0.003;
+                assert!(
+                    (*drawn - *p - out).length() < 1.0e-5,
+                    "turned by {turn}: lifted {} of {out}",
+                    *drawn - *p
+                );
+            }
         }
     }
 }

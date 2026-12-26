@@ -45,6 +45,8 @@ A small drawing of a detail (v2 ticket 05): the front of a T-shirt with the neck
     ruffle: 'M11 34 L9.5 38.5 q2.4 -1.8 4.8 0 q2.4 -1.8 4.8 0 q2.4 -1.8 4.8 0 q2.4 -1.8 4.8 0 q2.4 -1.8 4.8 0 q2.4 -1.8 5 0 L37 34 M15 34 L14.3 36 M21 34 L20.7 36 M27 34 L27.3 36 M33 34 L33.7 36',
     'pocket-patch': 'M17 15 L22 15 L22 21 L17 21 Z M26 15 L31 15 L31 21 L26 21 Z M17 16.8 L22 16.8 M26 16.8 L31 16.8',
     'pocket-inseam': 'M17.3 13 Q21.5 16 14.5 23 M30.7 13 Q26.5 16 33.5 23',
+    // v2 ticket 24: two box pleats, two folds each.
+    pleats: 'M19.5 10 L17 34 M22.5 10 L21.5 34 M25.5 10 L26.5 34 M28.5 10 L31 34',
   };
   const skirt = $derived(Object.entries(ON_SKIRT).find(([key]) => id.startsWith(`${key}-`))?.[1]);
 </script>

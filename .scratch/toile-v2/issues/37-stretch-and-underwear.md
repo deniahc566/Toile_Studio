@@ -20,7 +20,7 @@
 ## Result (2026-12-25)
 
 **Built**
-- Stretch limit on a fabric: past it the stress rises (`HARDENING` 4 in `crates/sim/src/energy.rs`, the same in `solver.wgsl`). Presets: cotton–spandex jersey 50 %, swim knit 60 %. File version 25, with migration and fixture.
+- Stretch limit on a fabric: past it the stress rises (`HARDENING` 4 in `crates/sim/src/energy.rs`, the same in `solver.wgsl`). Presets: cotton–spandex jersey 50 %, swim knit 60 %. File version 27 (26 is kept for ticket 27), with migration and fixture.
 - Elastic on an edge or an inner line, 60 to 100 %: a shorter rest length in the cloth, undo, sizes, PDF, DXF, tech pack.
 - Leggings template with a flat and a glyph, negative ease 0 to 20 % (default 10), elastic waist.
 - For a knit with a stretch limit only: seams 3 times stiffer, stiffer still where they cross an elastic, and the cloth rests 2.5 mm farther from the body.

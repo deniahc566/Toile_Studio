@@ -264,14 +264,16 @@ impl ViewportCanvas {
         let parts: Vec<ClothPart> = setup
             .pieces
             .iter()
-            .map(|piece| ClothPart {
-                indices: piece.triangles.start * 3..piece.triangles.end * 3,
-                surface: crate::look::worn_surface(
-                    core,
-                    piece.piece,
-                    worn.iter().find(|w| w.piece == piece.piece),
-                ),
-                selected: mark && self.placed.is_selected(piece.piece),
+            .map(|piece| {
+                let worn = worn.iter().find(|w| w.piece == piece.piece);
+                let mut surface = crate::look::worn_surface(core, piece.piece, worn);
+                // The view has no shadow maps: a shade where a pressed fold lies (v2 ticket 24).
+                surface.shades = crate::look::pleat_shades(core, piece.piece);
+                ClothPart {
+                    indices: piece.triangles.start * 3..piece.triangles.end * 3,
+                    surface,
+                    selected: mark && self.placed.is_selected(piece.piece),
+                }
             })
             .collect();
         drop(engine);

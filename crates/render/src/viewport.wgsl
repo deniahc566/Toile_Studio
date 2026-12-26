@@ -55,6 +55,7 @@ struct Fit {
 // The look of a piece of cloth (v2 ticket 11, look.rs): its fabric's structure and shine, and an
 // image on it (a print, or a logo in the logo pass).
 struct Cloth {
+    // a: 1 on a piece with pressed pleats, else 0.
     albedo: vec4<f32>,
     // A selected piece: rgb the selection color, a how much (0: not selected).
     highlight: vec4<f32>,
@@ -539,6 +540,9 @@ fn cloth_light(in: ClothOut, front: bool, image_color: vec4<f32>) -> vec3<f32> {
     let slub = noise(vec2<f32>(in.uv.x / (slub_length * 0.08), in.uv.y / slub_length)) - 0.5;
     // The inside (a still): darker, and its image faint.
     let inside = inside_shade(front);
+    // In a slot between the layers of a pleat the cloth beside it throws light back: a soft line
+    // in a still, not a black one.
+    bounce = cloth.albedo.a;
     // The fabric's color: lighter where the weft is on top, slubs.
     var fabric = cloth.albedo.rgb * max(1.0 + cloth.weave.w * pattern.y * 1.6 + cloth.fibre.x * slub, 0.0);
     fabric = mix(fabric, vec3<f32>(0.9), clamp(cloth.weave.w * (pattern.y + 0.5) * 0.35 * fade, 0.0, 1.0) * step(0.2, cloth.weave.w));
@@ -767,6 +771,17 @@ fn stitch_fs(in: ClothOut, @builtin(front_facing) front: bool) -> @location(0) v
             nearest = distance;
             arc = stitch.arcs[i / 4u][i % 4u] + t * length(d);
         }
+    }
+    // A gap below 0: not thread but a soft shade, gone half a width from the line.
+    if stitch.params.w < 0.0 {
+        // Darker on dark cloth, where the same share of black shows less.
+        let light = dot(cloth.albedo.rgb, vec3<f32>(0.2126, 0.7152, 0.0722));
+        let strength = stitch.color.a * mix(1.8, 1.0, smoothstep(0.05, 0.5, light));
+        let shade = strength * (1.0 - smoothstep(0.0, half, nearest));
+        if shade <= 0.0 {
+            discard;
+        }
+        return vec4<f32>(0.0, 0.0, 0.0, shade);
     }
     let line = clamp((width - nearest) / pixel + 0.5, 0.0, 1.0) * clamp(half / width, 0.45, 1.0);
     let period = stitch.params.z + stitch.params.w;

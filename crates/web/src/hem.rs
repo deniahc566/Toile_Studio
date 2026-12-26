@@ -159,7 +159,9 @@ pub(crate) fn puff(piece: &Draped, drawn: &mut Drawn, flat: &[[f32; 3]], cover: 
                 let normal = mix(&drawn.normals).normalize_or_zero();
                 let uv = [0, 1, 2, 3]
                     .map(|c| (0..3).map(|k| drawn.uvs[corners[k]][c] * w[k]).sum::<f32>());
-                let height = if down {
+                // Pressed pleats (v2 ticket 24) lie a few millimetres apart: a puffed layer
+                // under would come through the one above, so their quilt lies flat.
+                let height = if down || drawn.surface.pressed {
                     0.0
                 } else {
                     flat.iter()
@@ -246,7 +248,7 @@ fn seam_line(drawn: &mut Drawn, indices: &mut Vec<u32>, edge: [u32; 2], third: u
 }
 
 /// Adds the edges' thickness and the seams' lines to `drawn`, made from `piece`.
-pub(crate) fn thicken(piece: &Draped, drawn: &mut Drawn) {
+pub(crate) fn thicken(piece: &Draped, drawn: &mut Drawn, middle: Vec3) {
     // The drawing has the fold lines' vertices twice: an edge of the mesh is between places.
     let at = |v: u32| piece.indices[v as usize] as usize;
     let edges: HashSet<(usize, usize)> = (0..piece.indices.len())
@@ -272,6 +274,17 @@ pub(crate) fn thicken(piece: &Draped, drawn: &mut Drawn) {
                 border.push((drawn.indices[t * 3 + k], drawn.indices[t * 3 + (k + 1) % 3]));
             }
         }
+    }
+    // The reversed layers of pressed pleats (v2 ticket 24) lie under others: their lip and
+    // seam line would stick out through the layer on top. They are those whose right side
+    // faces the middle of the garment.
+    if drawn.surface.pressed {
+        border.retain(|&(a, b)| {
+            let [p, q] = [a, b].map(|v| Vec3::from(drawn.positions[v as usize]));
+            let [n, m] = [a, b].map(|v| Vec3::from(drawn.normals[v as usize]));
+            let out = (p + q) / 2.0 - middle;
+            Vec3::new(out.x, 0.0, out.z).dot(n + m) >= 0.0
+        });
     }
     // Which drawn vertex stands for which mesh vertex.
     let mesh_of: HashMap<u32, usize> = drawn
@@ -378,7 +391,7 @@ mod tests {
     #[test]
     fn a_free_edge_gets_a_lip_outward_and_behind() {
         let (piece, mut drawn) = square([false; 4]);
-        thicken(&piece, &mut drawn);
+        thicken(&piece, &mut drawn, Vec3::ZERO);
         // Four vertices of the border, four rows each; four edges, three strips each.
         assert_eq!(drawn.positions.len(), 4 + 16);
         assert_eq!(drawn.indices.len(), 6 + 4 * 3 * 6);
@@ -397,10 +410,82 @@ mod tests {
         }
     }
 
+    /// A pressed pleat's reversed layer has its right side toward the body: a lip "behind" it
+    /// would stick out through the layer on top, as a tab at the foot of each fold.
+    #[test]
+    fn a_reversed_layer_of_a_pressed_piece_gets_no_lip() {
+        // A strip of an upright cylinder about the y axis, seen from +z: two columns.
+        let around = |reversed: bool| {
+            let at = |a: f32, y: f32| [a.sin(), y, a.cos()];
+            let positions: Vec<[f32; 3]> = [0.0, 0.1]
+                .iter()
+                .flat_map(|&y| [-0.3, 0.0, 0.3].map(|a| at(a, y)))
+                .collect();
+            let sign = if reversed { -1.0 } else { 1.0 };
+            let normals = (positions.iter())
+                .map(|p| [p[0] * sign, 0.0, p[2] * sign])
+                .collect();
+            let mut indices = vec![0, 1, 4, 0, 4, 3, 1, 2, 5, 1, 5, 4];
+            if reversed {
+                indices.chunks_exact_mut(3).for_each(|t| t.swap(1, 2));
+            }
+            let mut piece = Draped::empty(PieceId(1));
+            piece.positions.clone_from(&positions);
+            piece.indices.clone_from(&indices);
+            piece.sewn = vec![false; 6];
+            let drawn = Drawn {
+                positions,
+                indices,
+                normals,
+                uvs: vec![[0.0; 4]; 6],
+                surface: Surface {
+                    pressed: true,
+                    ..Surface::default()
+                },
+            };
+            (piece, drawn)
+        };
+        let (piece, mut drawn) = around(true);
+        thicken(&piece, &mut drawn, Vec3::ZERO);
+        assert_eq!(drawn.positions.len(), 6, "no lip on the reversed layer");
+        let (piece, mut drawn) = around(false);
+        thicken(&piece, &mut drawn, Vec3::ZERO);
+        assert_eq!(
+            drawn.positions.len(),
+            6 + 24,
+            "the outer layer keeps its lip"
+        );
+        // Not pressed: a reversed face is a piece seen from its other side, as before.
+        let (piece, mut drawn) = around(true);
+        drawn.surface.pressed = false;
+        thicken(&piece, &mut drawn, Vec3::ZERO);
+        assert_eq!(drawn.positions.len(), 6 + 24);
+    }
+
+    /// The side edge of a flat reversed layer, tilted a little: seen from the middle of its own
+    /// piece it looks as if it faced out, from the middle of the garment it does not.
+    #[test]
+    fn the_side_edge_of_a_reversed_layer_gets_no_lip() {
+        let (mut piece, mut drawn) = square([false; 4]);
+        // In front of the garment (z = 1), its right side toward it.
+        let positions = vec![
+            [0.0, 0.0, 1.0],
+            [0.0, 0.1, 1.0],
+            [0.1, 0.1, 1.0],
+            [0.1, 0.0, 1.0],
+        ];
+        piece.positions.clone_from(&positions);
+        drawn.positions = positions;
+        drawn.normals = vec![[-0.2, 0.0, -0.98]; 4];
+        drawn.surface.pressed = true;
+        thicken(&piece, &mut drawn, Vec3::ZERO);
+        assert_eq!(drawn.positions.len(), 4, "no lip on any of its edges");
+    }
+
     #[test]
     fn a_sewn_edge_gets_a_line_without_a_lip() {
         let (piece, mut drawn) = square([true; 4]);
-        thicken(&piece, &mut drawn);
+        thicken(&piece, &mut drawn, Vec3::ZERO);
         // Two rows of each border vertex, one strip along each edge.
         assert_eq!(drawn.positions.len(), 4 + 8);
         assert_eq!(drawn.indices.len(), 6 + 4 * 6);
@@ -441,6 +526,17 @@ mod tests {
             let [a, b, c] = [0, 1, 2].map(|k| Vec3::from(drawn.positions[t[k] as usize]));
             assert!((b - a).cross(c - a).z > 0.0);
         }
+    }
+
+    /// Pressed pleats lie a few millimetres apart (v2 ticket 24): a puffed layer under would
+    /// come through the one above, so a pressed quilt lies flat.
+    #[test]
+    fn a_pressed_quilt_is_not_lifted() {
+        let (piece, mut drawn) = square([false; 4]);
+        quilted(&mut drawn, 2);
+        drawn.surface.pressed = true;
+        puff(&piece, &mut drawn, &[], &[]);
+        assert!(drawn.positions.iter().all(|p| p[2] == 0.0));
     }
 
     /// A quilted look with cells of 1 m and UVs from the places (pattern mm: 1000 to the unit).
@@ -526,7 +622,7 @@ mod tests {
     fn a_quilts_seam_line_lies_on_the_puff() {
         let (piece, mut drawn) = square([true; 4]);
         quilted(&mut drawn, 2);
-        thicken(&piece, &mut drawn);
+        thicken(&piece, &mut drawn, Vec3::ZERO);
         puff(&piece, &mut drawn, &[], &[]);
         let cloth = 2 * 16 * 3;
         assert!(drawn.indices.len() > cloth);

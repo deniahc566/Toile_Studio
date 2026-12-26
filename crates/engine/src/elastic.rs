@@ -7,7 +7,7 @@
 //! with the segment's seam allowance (`piece/allowance.rs`: it follows the segment through the
 //! same edits), that of an internal line with the line (`piece/lines.rs`).
 //!
-//! File (version 25): `"allowance": { …, "elastic": { "<start point>": 0.85 } }` and
+//! File (version 27): `"allowance": { …, "elastic": { "<start point>": 0.85 } }` and
 //! `"elastic": 0.85` of an internal line, written only if there is one.
 
 use std::sync::Arc;

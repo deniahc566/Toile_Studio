@@ -638,6 +638,8 @@ export interface PleatSnapshot {
   depth: number;
   /** The length of the fold lines as given (inside the piece they can be shorter). */
   length: number;
+  /** Its fold lines go to the hem, whatever `length` says (v2 ticket 24). */
+  pressed: boolean;
 }
 
 /** An open path of its own points inside the piece. Its points and segments have the shape of the outline's. */
