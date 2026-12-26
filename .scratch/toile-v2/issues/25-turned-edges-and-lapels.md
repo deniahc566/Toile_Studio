@@ -27,9 +27,11 @@
 
 **Measured** (release, CPU; `tests/turned.rs`): turned sleeve (T-shirt S and M, dress M) and skirt (M, XL): at rest at frame 186 to 234, seams closed, nothing through. GPU against CPU 0 m (turned sleeve on the shirt and the T-shirt, turned skirt; in the browser). Shirt, T-shirt, skirt, dress and a Peter Pan shirt without the new features: the same positions bit for bit as before the ticket. The finer cloth of a final picture: with the soft contacts a turned skirt hem crumpled (1 % of the vertices went more than 260 mm from the drape), with firm ones 22 mm (`the_finer_cloth_keeps_a_turned_hem`).
 
+**After the merge** with ticket 34: 1 056 Rust tests (10 ignored) and 641 app tests pass; browser checks of tickets 25 and 34 and "Export mockup" pass; a T-shirt and a skirt rest bit for bit as on main after 90 frames; first load 3 293 979 bytes after gzip (limit 3 309 000).
+
 **Pictures** (`.scratch/toile-v2/pictures/25/`, final quality, WebGL2): `turned-sleeve-skirt.jpg` (front, side, back).
 
-**How it looks.** The hems read as turned hems. The small step at the side of the skirt at hip height is also there without a turned hem: it is the side seam.
+**How it looks.** The hems read as turned hems. An earlier picture of the skirt had a small step at the side seam at hip height (a catch of the seam). The pictures of the current build do not have it, with a turned hem or without.
 
 **Assumed:** every measure of the two details (no pattern book was read for them); the hems stand 3 mm out per side so that they go round.
 
