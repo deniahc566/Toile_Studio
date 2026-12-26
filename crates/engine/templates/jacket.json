@@ -384,7 +384,7 @@
   },
   {
    "name": "frontSeamAt",
-   "value": 0.66,
+   "value": 0.6,
    "source": {
     "ref": "assumed",
     "note": "the front sleeve seam, at this part of the half width, under the arm's front"
@@ -392,7 +392,7 @@
   },
   {
    "name": "backSeamAt",
-   "value": 0.64,
+   "value": 0.6,
    "source": {
     "ref": "assumed",
     "note": "the back sleeve seam, at this part of the half width"
@@ -517,8 +517,8 @@
   },
   {
    "name": "G",
-   "x": "S.x + 0.22 * (U.x - S.x) - 0.6",
-   "y": "S.y + 0.66 * (U.y - S.y)",
+   "x": "S.x + 0.22 * (U.x - S.x) - 0.4",
+   "y": "S.y + 0.7 * (U.y - S.y)",
    "source": {
     "ref": "assumed",
     "note": "where the sleeve's seams meet the armhole"
@@ -1004,7 +1004,7 @@
      "point": "B",
      "curve": {
       "start": "90 - turn / 2",
-      "end": 90,
+      "end": "angle(0.5, belowWaist)",
       "source": {
        "ref": "assumed",
        "note": "the princess line"
@@ -1012,17 +1012,7 @@
      }
     },
     "Wc",
-    {
-     "point": "Hc1",
-     "curve": {
-      "start": 180,
-      "end": 180,
-      "source": {
-       "ref": "assumed",
-       "note": "the hem"
-      }
-     }
-    },
+    "Hc1",
     {
      "point": "Hr",
      "curve": {
@@ -1120,7 +1110,7 @@
     {
      "point": "Ws",
      "curve": {
-      "start": -90,
+      "start": "angle(0.5, 0 - belowWaist)",
       "end": "0 - 90 + turn / 2",
       "source": {
        "ref": "assumed",
@@ -1222,17 +1212,7 @@
     },
     "U",
     "Wf",
-    {
-     "point": "Hf",
-     "curve": {
-      "start": 180,
-      "end": 180,
-      "source": {
-       "ref": "assumed",
-       "note": "the hem"
-      }
-     }
-    },
+    "Hf",
     {
      "point": "Hr",
      "curve": {

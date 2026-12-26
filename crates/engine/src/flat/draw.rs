@@ -1336,12 +1336,9 @@ impl View<'_> {
                 else {
                     return;
                 };
-                let (Some(top_front), Some(from), Some(under_arm), Some(to)) = (
-                    drafted("capFront"),
-                    back.first(),
-                    back.last(),
-                    front.last(),
-                ) else {
+                let (Some(top_front), Some(from), Some(under_arm), Some(to)) =
+                    (drafted("capFront"), back.first(), back.last(), front.last())
+                else {
                     return;
                 };
                 let (Some(seam_back), Some(seam_front)) = (cap.last(), top_front.first()) else {

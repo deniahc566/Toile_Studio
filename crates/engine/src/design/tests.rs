@@ -2325,3 +2325,81 @@ fn the_waistcoats_back_is_cut_from_its_own_cloth() {
         assert_eq!(preset(piece), expected, "{}", piece.name);
     }
 }
+
+fn jacket(chart: &str, size: &str) -> Snapshot {
+    let mut engine = Engine::new();
+    engine
+        .apply(Command::NewProject { name: "P".into() })
+        .unwrap();
+    engine
+        .apply(Command::AddDesign {
+            template: "jacket".into(),
+            size: DesignSize::Chart {
+                chart: chart.into(),
+                size: size.into(),
+            },
+            options: Default::default(),
+            names: names(),
+        })
+        .unwrap();
+    engine.snapshot()
+}
+
+/// v2 ticket 35, step 2: the jacket's two-piece sleeve fits its armhole and itself at every
+/// size: each straight seam has the same length on both sides, and each part of the cap is at
+/// most 7 mm shorter and 25 mm longer than its part of the armhole.
+#[test]
+fn the_jackets_sleeve_fits_its_armhole() {
+    for (chart, pieces) in [("vn-women", 12), ("vn-men", 10)] {
+        for size in ["S", "M", "L", "XL"] {
+            let snapshot = jacket(chart, size);
+            let project = snapshot.project.as_ref().unwrap();
+            assert_eq!(project.pieces.len(), pieces, "{chart} {size}");
+            // The pieces are named by their template keys.
+            let sleeve = |id| {
+                let piece = project.pieces.iter().find(|p| p.id == id).unwrap();
+                piece.name.contains("Sleeve")
+            };
+            for seam in &project.seams {
+                let (a, b) = (seam.a.length, seam.b.length);
+                let n = |id| {
+                    project
+                        .pieces
+                        .iter()
+                        .find(|p| p.id == id)
+                        .unwrap()
+                        .name
+                        .clone()
+                };
+                println!(
+                    "{chart} {size} {} {}-{}: {a:.1} {b:.1}",
+                    seam.tag,
+                    n(seam.a.piece),
+                    n(seam.b.piece)
+                );
+                let fits = if sleeve(seam.a.piece) != sleeve(seam.b.piece) {
+                    (-7.0..25.0).contains(&(a - b))
+                } else {
+                    (a - b).abs() < 4.0
+                };
+                assert!(
+                    fits,
+                    "{chart} {size} {}-{}: {a:.1} to {b:.1} mm",
+                    n(seam.a.piece),
+                    n(seam.b.piece)
+                );
+            }
+        }
+    }
+}
+
+/// v2 ticket 35, step 2: the jacket has no lining yet, and says so.
+#[test]
+fn the_jacket_takes_no_lining_yet() {
+    let snapshot = jacket("vn-women", "M");
+    assert_eq!(design(&snapshot).lining, None);
+    assert_eq!(
+        design(&snapshot).no_lining.as_deref(),
+        Some("design.liningJacket")
+    );
+}

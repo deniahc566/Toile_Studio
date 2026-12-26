@@ -151,6 +151,10 @@ fn a_button_front_is_not_a_seam() {
     let mut waistcoat = self::engine();
     let (id, _) = add(&mut waistcoat, "waistcoat", chart("M"));
     assert_eq!(ends(&waistcoat.tech_pack(id).unwrap()), ["opening"]);
+    // And the jacket's.
+    let mut jacket = self::engine();
+    let (id, _) = add(&mut jacket, "jacket", chart("M"));
+    assert_eq!(ends(&jacket.tech_pack(id).unwrap()), ["opening"]);
     // Without buttons there is none.
     for template in ["t-shirt", "a-line-skirt", "shift-dress"] {
         let mut engine = self::engine();
