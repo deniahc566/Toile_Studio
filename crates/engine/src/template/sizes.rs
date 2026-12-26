@@ -32,8 +32,14 @@ use super::{
 pub const SIZE_CHART_FORMAT: &str = "toile-size-chart";
 
 const BUILT_IN: &[&str] = &[
-    include_str!("../../templates/size-chart-vn-women.json"),
-    include_str!("../../templates/size-chart-vn-men.json"),
+    include_str!(concat!(
+        env!("OUT_DIR"),
+        "/templates/size-chart-vn-women.json"
+    )),
+    include_str!(concat!(
+        env!("OUT_DIR"),
+        "/templates/size-chart-vn-men.json"
+    )),
 ];
 
 /// One value of a size chart: cm, with its source.

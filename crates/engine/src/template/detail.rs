@@ -73,117 +73,135 @@ pub const DETAIL_FORMAT_VERSION: u64 = 1;
 const BUILT_IN: &[(&str, &str)] = &[
     (
         "neckline-round",
-        include_str!("../../details/neckline-round.json"),
+        include_str!(concat!(env!("OUT_DIR"), "/details/neckline-round.json")),
     ),
-    ("neckline-v", include_str!("../../details/neckline-v.json")),
+    (
+        "neckline-v",
+        include_str!(concat!(env!("OUT_DIR"), "/details/neckline-v.json")),
+    ),
     (
         "neckline-boat",
-        include_str!("../../details/neckline-boat.json"),
+        include_str!(concat!(env!("OUT_DIR"), "/details/neckline-boat.json")),
     ),
     (
         "neckline-square",
-        include_str!("../../details/neckline-square.json"),
+        include_str!(concat!(env!("OUT_DIR"), "/details/neckline-square.json")),
     ),
     (
         "neckline-ruffle",
-        include_str!("../../details/neckline-ruffle.json"),
+        include_str!(concat!(env!("OUT_DIR"), "/details/neckline-ruffle.json")),
     ),
     (
         "sleeve-sleeveless",
-        include_str!("../../details/sleeve-sleeveless.json"),
+        include_str!(concat!(env!("OUT_DIR"), "/details/sleeve-sleeveless.json")),
     ),
-    ("sleeve-cap", include_str!("../../details/sleeve-cap.json")),
+    (
+        "sleeve-cap",
+        include_str!(concat!(env!("OUT_DIR"), "/details/sleeve-cap.json")),
+    ),
     (
         "sleeve-short",
-        include_str!("../../details/sleeve-short.json"),
+        include_str!(concat!(env!("OUT_DIR"), "/details/sleeve-short.json")),
     ),
     (
         "sleeve-three-quarter",
-        include_str!("../../details/sleeve-three-quarter.json"),
+        include_str!(concat!(
+            env!("OUT_DIR"),
+            "/details/sleeve-three-quarter.json"
+        )),
     ),
     (
         "sleeve-long",
-        include_str!("../../details/sleeve-long.json"),
+        include_str!(concat!(env!("OUT_DIR"), "/details/sleeve-long.json")),
     ),
     (
         "sleeve-puff",
-        include_str!("../../details/sleeve-puff.json"),
+        include_str!(concat!(env!("OUT_DIR"), "/details/sleeve-puff.json")),
     ),
     (
         "sleeve-turned",
-        include_str!("../../details/sleeve-turned.json"),
+        include_str!(concat!(env!("OUT_DIR"), "/details/sleeve-turned.json")),
     ),
     (
         "hem-turned-skirt",
-        include_str!("../../details/hem-turned-skirt.json"),
+        include_str!(concat!(env!("OUT_DIR"), "/details/hem-turned-skirt.json")),
     ),
     (
         "sleeve-cuff",
-        include_str!("../../details/sleeve-cuff.json"),
+        include_str!(concat!(env!("OUT_DIR"), "/details/sleeve-cuff.json")),
     ),
     (
         "pleats-knife-skirt",
-        include_str!("../../details/pleats-knife-skirt.json"),
+        include_str!(concat!(env!("OUT_DIR"), "/details/pleats-knife-skirt.json")),
     ),
     (
         "pleats-box-skirt",
-        include_str!("../../details/pleats-box-skirt.json"),
+        include_str!(concat!(env!("OUT_DIR"), "/details/pleats-box-skirt.json")),
     ),
     (
         "slit-side-skirt",
-        include_str!("../../details/slit-side-skirt.json"),
+        include_str!(concat!(env!("OUT_DIR"), "/details/slit-side-skirt.json")),
     ),
     (
         "slit-side-dress",
-        include_str!("../../details/slit-side-dress.json"),
+        include_str!(concat!(env!("OUT_DIR"), "/details/slit-side-dress.json")),
     ),
     (
         "ruffle-hem-skirt",
-        include_str!("../../details/ruffle-hem-skirt.json"),
+        include_str!(concat!(env!("OUT_DIR"), "/details/ruffle-hem-skirt.json")),
     ),
     (
         "ruffle-hem-dress",
-        include_str!("../../details/ruffle-hem-dress.json"),
+        include_str!(concat!(env!("OUT_DIR"), "/details/ruffle-hem-dress.json")),
     ),
     (
         "sleeve-ruffle",
-        include_str!("../../details/sleeve-ruffle.json"),
+        include_str!(concat!(env!("OUT_DIR"), "/details/sleeve-ruffle.json")),
     ),
     (
         "pocket-chest-t-shirt",
-        include_str!("../../details/pocket-chest-t-shirt.json"),
+        include_str!(concat!(
+            env!("OUT_DIR"),
+            "/details/pocket-chest-t-shirt.json"
+        )),
     ),
     (
         "pocket-chest-shirt",
-        include_str!("../../details/pocket-chest-shirt.json"),
+        include_str!(concat!(env!("OUT_DIR"), "/details/pocket-chest-shirt.json")),
     ),
     (
         "pocket-inseam-skirt",
-        include_str!("../../details/pocket-inseam-skirt.json"),
+        include_str!(concat!(
+            env!("OUT_DIR"),
+            "/details/pocket-inseam-skirt.json"
+        )),
     ),
     (
         "pocket-inseam-dress",
-        include_str!("../../details/pocket-inseam-dress.json"),
+        include_str!(concat!(
+            env!("OUT_DIR"),
+            "/details/pocket-inseam-dress.json"
+        )),
     ),
     (
         "pocket-patch-skirt",
-        include_str!("../../details/pocket-patch-skirt.json"),
+        include_str!(concat!(env!("OUT_DIR"), "/details/pocket-patch-skirt.json")),
     ),
     (
         "pocket-patch-dress",
-        include_str!("../../details/pocket-patch-dress.json"),
+        include_str!(concat!(env!("OUT_DIR"), "/details/pocket-patch-dress.json")),
     ),
     (
         "collar-shirt",
-        include_str!("../../details/collar-shirt.json"),
+        include_str!(concat!(env!("OUT_DIR"), "/details/collar-shirt.json")),
     ),
     (
         "collar-mandarin",
-        include_str!("../../details/collar-mandarin.json"),
+        include_str!(concat!(env!("OUT_DIR"), "/details/collar-mandarin.json")),
     ),
     (
         "collar-peter-pan",
-        include_str!("../../details/collar-peter-pan.json"),
+        include_str!(concat!(env!("OUT_DIR"), "/details/collar-peter-pan.json")),
     ),
 ];
 

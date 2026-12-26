@@ -95,19 +95,34 @@ pub const TEMPLATE_FORMAT_VERSION: u64 = 1;
 /// The templates that come with Toile: their files (`crates/engine/templates/`). A new template
 /// is a new file and one line here.
 const BUILT_IN: &[(&str, &str)] = &[
-    ("t-shirt", include_str!("../../templates/t-shirt.json")),
+    (
+        "t-shirt",
+        include_str!(concat!(env!("OUT_DIR"), "/templates/t-shirt.json")),
+    ),
     (
         "a-line-skirt",
-        include_str!("../../templates/a-line-skirt.json"),
+        include_str!(concat!(env!("OUT_DIR"), "/templates/a-line-skirt.json")),
     ),
     (
         "shift-dress",
-        include_str!("../../templates/shift-dress.json"),
+        include_str!(concat!(env!("OUT_DIR"), "/templates/shift-dress.json")),
     ),
-    ("shirt", include_str!("../../templates/shirt.json")),
-    ("leggings", include_str!("../../templates/leggings.json")),
-    ("waistcoat", include_str!("../../templates/waistcoat.json")),
-    ("jacket", include_str!("../../templates/jacket.json")),
+    (
+        "shirt",
+        include_str!(concat!(env!("OUT_DIR"), "/templates/shirt.json")),
+    ),
+    (
+        "leggings",
+        include_str!(concat!(env!("OUT_DIR"), "/templates/leggings.json")),
+    ),
+    (
+        "waistcoat",
+        include_str!(concat!(env!("OUT_DIR"), "/templates/waistcoat.json")),
+    ),
+    (
+        "jacket",
+        include_str!(concat!(env!("OUT_DIR"), "/templates/jacket.json")),
+    ),
 ];
 
 /// The built-in templates, parsed and checked once.
