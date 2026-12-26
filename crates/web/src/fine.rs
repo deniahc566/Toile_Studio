@@ -8,8 +8,8 @@
 use std::rc::Rc;
 
 use js_sys::Promise;
-use toile_sim::SimParams;
 use toile_sim::gpu::RestWatch;
+use toile_sim::{ClothSetup, ClothState, SimParams};
 use wasm_bindgen::prelude::*;
 
 use crate::cloth::Cloth;
@@ -21,6 +21,10 @@ use crate::{Engine, ViewportCanvas};
 /// The edge length of the finer mesh over the design's.
 const SCALE: f64 = 0.5;
 
+/// A finer cloth with a vertex faster than this, m/s, has blown up: a drape that goes on moves at
+/// a few m/s at most.
+const BLOWN_UP: f32 = 10.0;
+
 /// The finer cloth while it settles.
 #[derive(Debug)]
 pub(crate) struct Fine {
@@ -28,6 +32,16 @@ pub(crate) struct Fine {
     collar: Option<Collar>,
     rest: RestWatch,
     at_rest: bool,
+    /// What the cloth starts again from if it blows up, once.
+    again: Option<Again>,
+}
+
+/// The finer cloth's setup, its start with the seams soft as in a new cloth, and its worker.
+#[derive(Debug)]
+struct Again {
+    setup: ClothSetup,
+    state: ClothState,
+    link: Option<Rc<WorkerLink>>,
 }
 
 #[wasm_bindgen]
@@ -66,12 +80,21 @@ impl ViewportCanvas {
         let vertices = setup.vertex_count();
         // `new_cloth` sends the worker the body.
         let link = worker.map(|worker| Rc::new(WorkerLink::new(worker, None)));
+        let again = Some(Again {
+            state: ClothState {
+                springs: setup.springs.clone(),
+                ..state.clone()
+            },
+            setup: setup.clone(),
+            link: link.clone(),
+        });
         let cloth = self.new_cloth(setup, Some(&state), SimParams::INTERACTIVE, link)?;
         self.fine = Some(Box::new(Fine {
             cloth,
             collar,
             rest: RestWatch::default(),
             at_rest: false,
+            again,
         }));
         Ok(vertices)
     }
@@ -92,8 +115,17 @@ impl ViewportCanvas {
         }
         let frame_time = fine.cloth.params().frame_time;
         let (rest, at_rest) = (&mut fine.rest, &mut fine.at_rest);
-        fine.cloth
-            .motions(|motion| *at_rest |= rest.observe(&motion, frame_time));
+        let mut blown = false;
+        fine.cloth.motions(|motion| {
+            blown |= motion.max_speed > BLOWN_UP;
+            *at_rest |= rest.observe(&motion, frame_time);
+        });
+        // A seam carried over closed has its full stiffness at once, which a light vertex of the
+        // finer mesh does not always bear (a jacket's armpit, v2 ticket 35): the cloth starts
+        // again with the seams soft.
+        if blown && let Some(again) = fine.again.take() {
+            return self.restart_fine(again);
+        }
         if let Some(error) = fine.cloth.error() {
             return Err(JsError::new(&error));
         }
@@ -119,5 +151,25 @@ impl ViewportCanvas {
         {
             cloth.destroy();
         }
+    }
+}
+
+impl ViewportCanvas {
+    /// The finer cloth from its start again, as `step_fine` answers.
+    fn restart_fine(&mut self, again: Again) -> Result<Vec<f64>, JsError> {
+        let cloth = self
+            .new_cloth(
+                again.setup,
+                Some(&again.state),
+                SimParams::INTERACTIVE,
+                again.link,
+            )
+            .map_err(|_| JsError::new("The finer cloth did not start again."))?;
+        if let Some(fine) = self.fine.as_mut() {
+            fine.cloth = cloth;
+            fine.rest = RestWatch::default();
+            fine.at_rest = false;
+        }
+        Ok(vec![0.0, 0.0])
     }
 }

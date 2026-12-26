@@ -11,11 +11,11 @@ use common::settle;
 use toile_avatar::{Avatar, Measurement, Measurements};
 use toile_engine::template::OptionValue;
 use toile_engine::{Command, DesignNames, DesignSize, Engine};
-use toile_mesher::{mesh, mesh_inputs};
+use toile_mesher::{SeamCounts, mesh, mesh_inputs, mesh_inputs_scaled};
 use toile_sim::sew::seam_gaps;
 use toile_sim::{
-    Body, ClothPiece, ClothSetup, CpuSolver, Fabric, SimParams, add_piece_folds, cloth_seams, fold,
-    fold::Folds, lay, unpin_sewn,
+    Body, ClothPiece, ClothSetup, CpuSolver, Fabric, SimParams, add_piece_folds, carry_state,
+    cloth_seams, fold, fold::Folds, lay, unpin_sewn,
 };
 
 fn design(template: &str, size: DesignSize, options: &[(&str, OptionValue)]) -> Engine {
@@ -351,4 +351,104 @@ fn the_mens_jacket_m_rests() {
 #[test]
 fn the_mens_jacket_xl_rests() {
     jacket("vn-men", "XL", "plain");
+}
+
+/// The finer cloth of a final picture goes on from the drape: the jacket stays where it is.
+fn keeps(chart: &str, size: &str) {
+    let mut engine = design(
+        "jacket",
+        DesignSize::Chart {
+            chart: chart.into(),
+            size: "M".into(),
+        },
+        &[],
+    );
+    let id = engine.snapshot().project.unwrap().designs[0].id;
+    engine
+        .apply(Command::SetDesignSize {
+            design: id,
+            size: DesignSize::Chart {
+                chart: chart.into(),
+                size: size.into(),
+            },
+        })
+        .unwrap();
+    let mut solver = CpuSolver::new(built(&engine, 1.0, false), SimParams::INTERACTIVE);
+    assert!(settle(&mut solver, 3000).is_some());
+    let finer = built(&engine, 0.5, false);
+    let (mut state, _) = carry_state(solver.setup(), &solver.state(), &finer, &[]);
+    finer.put_back(&mut state);
+    let from = state.positions.clone();
+    let mut fine = CpuSolver::new(finer, SimParams::INTERACTIVE);
+    fine.set_state(&state);
+    let mut before = from.clone();
+    let mut largest: f32 = 0.0;
+    for frame in 1..=60 {
+        fine.frame();
+        let step = before
+            .iter()
+            .zip(&fine.x)
+            .map(|(a, b)| a.distance(*b))
+            .fold(0.0, f32::max)
+            * 1e3;
+        largest = largest.max(step);
+        if frame % 20 == 0 {
+            println!("{chart} {size} frame {frame}: step {step:.1} mm");
+        }
+        before.copy_from_slice(&fine.x);
+    }
+    let mut far: Vec<f32> = from
+        .iter()
+        .zip(&fine.x)
+        .map(|(a, b)| a.distance(*b))
+        .collect();
+    far.sort_by(f32::total_cmp);
+    let most = far[far.len() * 99 / 100] * 1e3;
+    println!("{chart} {size}: largest step {largest:.1} mm, 99 % within {most:.1} mm");
+    assert!(largest < 30.0, "a vertex moved {largest} mm in a frame");
+    assert!(
+        most < 40.0,
+        "1 % of the finer cloth went more than {most} mm"
+    );
+}
+
+#[test]
+fn the_finer_cloth_keeps_the_womens_jacket() {
+    keeps("vn-women", "XL");
+}
+
+fn built(engine: &Engine, scale: f64, collide: bool) -> ClothSetup {
+    let avatar = Avatar::new(engine.mannequin());
+    let body = Arc::new(Body::of_shape(avatar.shape()));
+    let meshes: Vec<_> = mesh_inputs_scaled(engine, &mut SeamCounts::default(), scale)
+        .into_iter()
+        .map(|(id, input)| (id, mesh(&input).unwrap()))
+        .collect();
+    let mut pieces: Vec<ClothPiece<'_>> = meshes
+        .iter()
+        .filter_map(|(id, mesh)| {
+            let mut piece = ClothPiece::placed_in(engine, *id, mesh, 1, &avatar)?;
+            piece.fabric = Fabric::from(&engine.piece_fabric(*id)?.0);
+            Some(piece)
+        })
+        .collect();
+    let seams = cloth_seams(engine, &pieces);
+    unpin_sewn(&mut pieces, &seams);
+    let mut folds = Folds::default();
+    for (index, cloth) in pieces.iter_mut().enumerate() {
+        if engine.worn(cloth.piece).is_none() {
+            add_piece_folds(
+                engine.piece(cloth.piece).unwrap(),
+                &avatar,
+                index,
+                cloth,
+                &mut folds,
+            );
+        }
+    }
+    lay(engine, &mut pieces, &seams, &mut folds);
+    ClothSetup::folded(&pieces, &seams, &folds)
+        .with_held(|piece| engine.worn(piece).is_some())
+        .with_cloth_collision(collide)
+        .with_body(body)
 }
