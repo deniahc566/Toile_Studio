@@ -74,6 +74,10 @@ impl Piece {
             layer: drafted.layer,
             print: None,
             traced_from: Vec::new(),
+            interfacing_not_draped: drafted.interfacing_not_draped,
+            lining: false,
+            interfacing: drafted.interfacing,
+            interfaced_edges: Vec::new(),
             steps: Default::default(),
             bends: Default::default(),
         };
@@ -101,6 +105,17 @@ impl Piece {
                 )
             })
             .collect();
+        for &(segment, width, weight) in &drafted.strips {
+            let n = point_ids.len();
+            piece.set_strip(
+                point_ids[segment],
+                point_ids[(segment + 1) % n],
+                Some((width, weight)),
+            );
+        }
+        for strip in &mut piece.interfaced_edges {
+            strip.not_draped = drafted.interfacing_not_draped;
+        }
         piece.set_allowance_width(drafted.allowance);
         for &(segment, width) in &drafted.segment_allowances {
             piece.set_segment_allowance(point_ids[segment], Some(width));

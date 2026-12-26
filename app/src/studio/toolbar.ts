@@ -18,6 +18,8 @@ interface Base {
    * and a row of eight does not fit at 1366 px with the library open.
    */
   more?: boolean;
+  /** A sentence over the control: what to know before it is used (v2 ticket 27: a lining makes the simulation slower). */
+  note?: string;
 }
 
 /** A choice from a list (a fabric, a size): a Select. */

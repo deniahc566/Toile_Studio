@@ -199,6 +199,31 @@ impl Piece {
                 joined.notches.push(notch);
             }
         }
+        // Interfacing: the strips off the seam, of both; the stronger weight of the two.
+        let off_the_seam = |piece: &Piece, s: &crate::interfacing::Strip| {
+            piece.span_indices(s.from, s.to).is_some_and(|indices| {
+                indices
+                    .into_iter()
+                    .all(|i| !removed.contains(&piece.outline[i].start))
+            })
+        };
+        joined.interfaced_edges.retain(|s| off_the_seam(self, s));
+        let renamed_to = |p: PointId| rename(&junctions, p);
+        joined.interfaced_edges.extend(
+            moved
+                .interfaced_edges
+                .iter()
+                .filter(|s| off_the_seam(&moved, s))
+                .map(|s| crate::interfacing::Strip {
+                    from: renamed_to(s.from),
+                    to: renamed_to(s.to),
+                    ..*s
+                }),
+        );
+        if other.interfacing > self.interfacing {
+            joined.interfacing = other.interfacing;
+            joined.interfacing_not_draped = other.interfacing_not_draped;
+        }
         // A dart or a pleat that starts or ends at the seam has a point that is now the other's.
         let renamed = |p: PointId| rename(&junctions, p);
         joined.darts.extend(

@@ -93,6 +93,8 @@ pub enum CommandError {
     MannequinNotValid(toile_avatar::OutOfRange),
     /// A layer above the highest (ticket 46, `layer.rs`).
     LayerNotValid,
+    /// An interfaced strip too narrow or too wide (v2 ticket 27, `interfacing.rs`).
+    InterfacingWidthNotValid,
     // Darts and pleats (ticket 47, darts.rs).
     DartNotFound(DartId),
     PleatNotFound(PleatId),
@@ -180,6 +182,10 @@ pub enum CommandError {
     SizeNotFound(String),
     /// The design's pieces do not follow its recipe any more.
     DesignDetached,
+    /// The design has no piece that takes a lining.
+    LiningNotOffered,
+    /// The lining's hem is out of range.
+    LiningNotValid,
     /// The template has no such option, or does not take the value.
     DesignOptionNotValid(String),
     /// No built-in detail has this id, or the template cannot take it (v2 ticket 05).
@@ -251,6 +257,9 @@ pub const KEYS: &[&str] = &[
     "error.fabricValueNotValid",
     "error.mannequinNotValid",
     "error.layerNotValid",
+    "error.interfacingWidthNotValid",
+    "error.liningNotOffered",
+    "error.liningNotValid",
     "error.dartNotFound",
     "error.pleatNotFound",
     "error.notStraight",
@@ -413,6 +422,9 @@ impl CommandError {
                     .number("min", min)
                     .number("max", max)
             }
+            Self::InterfacingWidthNotValid => Message::new("error.interfacingWidthNotValid")
+                .number("min", crate::interfacing::MIN_STRIP_WIDTH)
+                .number("max", crate::interfacing::MAX_STRIP_WIDTH),
             Self::LayerNotValid => {
                 Message::new("error.layerNotValid").number("max", crate::layer::MAX_LAYER as f64)
             }
@@ -474,6 +486,11 @@ impl CommandError {
                 Message::new("error.sizeNotFound").text("size", size.clone())
             }
             Self::DesignDetached => Message::new("error.designDetached"),
+            Self::LiningNotOffered => Message::new("error.liningNotOffered"),
+            // In cm, as the field has it.
+            Self::LiningNotValid => Message::new("error.liningNotValid")
+                .number("min", crate::lining::MIN_SHORTER / 10.0)
+                .number("max", crate::lining::MAX_SHORTER / 10.0),
             Self::DesignOptionNotValid(option) => {
                 Message::new("error.designOptionNotValid").text("option", option.clone())
             }

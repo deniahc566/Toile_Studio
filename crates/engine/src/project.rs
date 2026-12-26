@@ -123,6 +123,7 @@ impl Project {
                 | Command::SetDesignSize { .. }
                 | Command::SetDesignOption { .. }
                 | Command::SetDesignDetail { .. }
+                | Command::SetDesignLining { .. }
                 | Command::SetDetailOption { .. }
                 | Command::SetDesignTrim { .. }
                 | Command::DuplicateDesign { .. }
@@ -154,11 +155,19 @@ impl Project {
             // The layer of a piece and the cloth collision (ticket 46): layer.rs.
             Command::SetPieceLayer { pieces, layer } => self.apply_layer(&pieces, layer),
             Command::SetClothCollision { on } => Ok(self.apply_cloth_collision(on)),
+            // Interfacing (v2 ticket 27): interfacing.rs.
+            Command::SetInterfacing { pieces, weight } => self.apply_interfacing(&pieces, weight),
+            Command::SetEdgeInterfacing {
+                segment,
+                width,
+                weight,
+            } => self.apply_edge_interfacing(segment, width, weight),
             // Designs (v2 ticket 01): design.rs.
             design @ (Command::AddDesign { .. }
             | Command::SetDesignSize { .. }
             | Command::SetDesignOption { .. }
             | Command::SetDesignDetail { .. }
+            | Command::SetDesignLining { .. }
             | Command::SetDetailOption { .. }
             | Command::SetDesignTrim { .. }) => self.apply_design(design, ids),
             // The collection (v2 ticket 12): collection.rs.
@@ -414,6 +423,10 @@ fn piece_snapshot(piece: &Arc<Piece>, fabrics: &[crate::fabric::Fabric]) -> Piec
         allowance: crate::allowance::allowance_snapshot(piece),
         fabric: piece.fabric(),
         layer: piece.layer(),
+        interfacing: piece.interfacing(),
+        interfaced_edges: piece.interfaced_edges().copied().collect(),
+        interfacing_not_draped: !piece.interfacing_draped(),
+        lining: piece.is_lining(),
         darts: crate::darts::dart_snapshots(piece),
         pleats: crate::darts::pleat_snapshots(piece),
         print: piece.print(),

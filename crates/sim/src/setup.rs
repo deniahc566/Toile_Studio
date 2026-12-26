@@ -27,7 +27,7 @@ use std::sync::Arc;
 use bytemuck::{Pod, Zeroable};
 use glam::{DVec2, Quat, Vec2, Vec3};
 use toile_engine::geometry::Point;
-use toile_engine::{Engine, Mirror, Piece, PieceId, placed_positions};
+use toile_engine::{Added, Engine, Mirror, Piece, PieceId, placed_positions};
 use toile_mesher::Mesh;
 
 use crate::body::{Body, CONTACT_STIFFNESS, SKIN_OFFSET};
@@ -232,6 +232,9 @@ pub struct ClothPiece<'a> {
     /// Its layer (ticket 46, `Piece::layer`): where it overlaps a piece of a lower layer, it stays
     /// outside it, on the side away from the body. 0 by default.
     pub layer: u32,
+    /// What its interfacing adds to each triangle of the mesh (v2 ticket 27,
+    /// [`crate::interfacing`]); empty: none.
+    pub interfacing: Vec<Added>,
 }
 
 impl<'a> ClothPiece<'a> {
@@ -295,6 +298,7 @@ impl<'a> ClothPiece<'a> {
             pins,
             gravity_start: None,
             layer: piece.layer(),
+            interfacing: crate::stiffen::interfacing(piece, mesh),
         }
     }
 }
@@ -358,6 +362,10 @@ pub struct ClothSetup {
     /// How far each slot is drawn out from where the solver has it, m ([`crate::fold::DRAWN_GAP`]);
     /// empty (every other cloth): drawn where it is.
     pub lifts: Vec<Vec3>,
+    /// The strips that are drawn over the openings of the seams of a lined garment
+    /// ([`ClothSetup::with_seam_covers`]): the piece (an index into `pieces`) whose look each
+    /// triangle has, and its slots. Drawn only: the solver does not see them.
+    pub covers: Vec<(u32, [u32; 3])>,
 }
 
 /// The direction of `p` from the upright axis through `axis` (x, z), radians.
@@ -548,6 +556,7 @@ impl ClothSetup {
             adjacency: Vec::new(),
             collide: false,
             lifts,
+            covers: Vec::new(),
             pieces: globals
                 .pieces
                 .into_iter()
@@ -801,12 +810,82 @@ impl ClothSetup {
             .map(|h| [h.v[0], h.v[1]])
     }
 
-    /// The triangles' corners for drawing (u32 indices into the slots).
+    /// The triangles' corners for drawing (u32 indices into the slots): the cloth's, then the
+    /// seam covers'.
     pub fn draw_indices(&self) -> Vec<u32> {
         self.triangles
             .iter()
             .flat_map(|t| [t.v[0], t.v[1], t.v[2]])
+            .chain(self.covers.iter().flat_map(|c| c.1))
             .collect()
+    }
+
+    /// Covers each seam's opening in the drawing (v2 ticket 27): a sewn seam rests under 1 mm
+    /// open, and the lining behind it shows as a line of its color. Each cover is a strip from one
+    /// side of the seam to the other in the look of a side that is not `lining`; a seam of a
+    /// lining to itself gets none.
+    pub fn with_seam_covers(mut self, lining: impl Fn(PieceId) -> bool) -> ClothSetup {
+        let mut owner = vec![0; self.vertex_count()];
+        for (index, piece) in self.pieces.iter().enumerate() {
+            for &slot in &piece.slots {
+                owner[slot as usize] = index;
+            }
+        }
+        let outer = |side: &SeamSide| {
+            let piece = owner[side.slots[0] as usize];
+            (!lining(self.pieces[piece].piece)).then_some(piece as u32)
+        };
+        let edges: std::collections::HashSet<(u32, u32)> = self
+            .triangles
+            .iter()
+            .flat_map(|t| {
+                let [a, b, c, _] = t.v;
+                [(a, b), (b, c), (c, a)]
+            })
+            .collect();
+        let mut covers = Vec::new();
+        // The two sides of a seam follow each other.
+        for pair in self.seam_sides.chunks_exact(2) {
+            let (a, b) = (&pair[0], &pair[1]);
+            let Some(piece) = outer(a).or_else(|| outer(b)) else {
+                continue;
+            };
+            // The cover goes along side A's edge against its triangle, as a neighbour would.
+            let back = a
+                .slots
+                .windows(2)
+                .find_map(|w| {
+                    if edges.contains(&(w[0], w[1])) {
+                        Some(false)
+                    } else {
+                        edges.contains(&(w[1], w[0])).then_some(true)
+                    }
+                })
+                .unwrap_or(false);
+            let (mut i, mut j) = (0, 0);
+            while i + 1 < a.slots.len() || j + 1 < b.slots.len() {
+                // On to the next point of the side whose next one comes first along the seam.
+                let on_a = j + 1 >= b.slots.len()
+                    || (i + 1 < a.slots.len() && a.along[i + 1] <= b.along[j + 1]);
+                let mut t = if on_a {
+                    [a.slots[i + 1], a.slots[i], b.slots[j]]
+                } else {
+                    [a.slots[i], b.slots[j], b.slots[j + 1]]
+                };
+                if back {
+                    t.swap(1, 2);
+                }
+                covers.push((piece, t));
+                if on_a {
+                    i += 1;
+                } else {
+                    j += 1;
+                }
+            }
+        }
+        covers.sort_by_key(|c| c.0);
+        self.covers = covers;
+        self
     }
 
     /// Every element as the list of its slots (for the colouring check).
@@ -941,7 +1020,7 @@ impl Builder {
                 ((b.x - a.x) * (c.y - a.y) - (c.x - a.x) * (b.y - a.y)).abs() * 0.5e-6 / 3.0
             })
             .sum();
-        let k = Contact::new(&piece.fabric, area).stiffness * crate::lie::STIFFNESS;
+        let k = Contact::new(&piece.fabric, area).stiffness * between.stiffness;
         if contact.offset != 0.0 && k > 0.0 {
             let [a, b, c] = contact.triangle.map(|v| on + v);
             self.hinges.push(Hinge {
@@ -993,6 +1072,18 @@ impl Builder {
             _ => Vec::new(),
         };
         let frame_of_triangle = |t: usize| if mirrored[t] { &frame_m } else { &frame };
+        // v2 ticket 27: what the interfacing adds to a triangle. Without one, zeros, and every
+        // number below is as it was.
+        let added = |t: usize| piece.interfacing.get(t).copied().unwrap_or(Added::NONE);
+        // The fabric as it bends in a triangle.
+        let bending = |t: usize| {
+            let add = (added(t).bend * 1.0e-6) as f32;
+            Fabric {
+                bend_warp: fabric.bend_warp + add,
+                bend_weft: fabric.bend_weft + add,
+                ..*fabric
+            }
+        };
 
         self.positions.extend_from_slice(&piece.positions);
         self.pattern
@@ -1018,8 +1109,9 @@ impl Builder {
             let det = e1.x * e2.y - e2.x * e1.y;
             let area = 0.5 * det.abs();
             areas.push(area);
+            let add = added(t);
             for i in [i0, i1, i2] {
-                masses[i as usize] += density * area / 3.0;
+                masses[i as usize] += (density + add.density * 1.0e-3) * area / 3.0;
                 vertex_areas[i as usize] += area / 3.0;
             }
             let (dm_inv, k) = if area > 1.0e-14 {
@@ -1027,9 +1119,9 @@ impl Builder {
                 (
                     dm_inv.map(|v| v as f32),
                     [
-                        (area * fabric.stretch_warp as f64) as f32,
-                        (area * fabric.stretch_weft as f64) as f32,
-                        (area * fabric.shear as f64) as f32,
+                        (area * (fabric.stretch_warp as f64 + add.stretch)) as f32,
+                        (area * (fabric.stretch_weft as f64 + add.stretch)) as f32,
+                        (area * (fabric.shear as f64 + add.shear)) as f32,
                         0.0,
                     ],
                 )
@@ -1077,9 +1169,9 @@ impl Builder {
             // On the fold of a folded piece (one triangle on each half): the mean of the two.
             let bend = |t: usize| {
                 let frame = frame_of_triangle(t);
-                bend_stiffness(fabric, frame[e1 as usize] - frame[e0 as usize])
+                bend_stiffness(&bending(t), frame[e1 as usize] - frame[e0 as usize])
             };
-            let stiffness = if mirrored[t0] == mirrored[t1] {
+            let stiffness = if mirrored[t0] == mirrored[t1] && added(t0).bend == added(t1).bend {
                 bend(t0)
             } else {
                 0.5 * (bend(t0) + bend(t1))
@@ -1408,6 +1500,7 @@ mod tests {
         };
         let positions = around(0.0);
         let setup = ClothSetup {
+            covers: Vec::new(),
             lifts: (positions.iter())
                 .map(|p| Vec3::new(p.x, 0.0, p.z - 0.02).normalize() * 0.003)
                 .collect(),

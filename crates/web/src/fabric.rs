@@ -261,19 +261,32 @@ impl ViewportCanvas {
         let engine = self.engine.borrow();
         // Prints, logos and stitches where the pieces of the size on the avatar are (v2 ticket 33).
         let core = engine.sized();
+        // The seam covers come after the cloth's triangles, by piece.
+        let cloth = setup.triangles.len() as u32 * 3;
+        let covered = |index: u32| {
+            let at = |i: u32| cloth + 3 * setup.covers.partition_point(|c| c.0 < i) as u32;
+            at(index)..at(index + 1)
+        };
         let parts: Vec<ClothPart> = setup
             .pieces
             .iter()
-            .map(|piece| {
+            .zip(0..)
+            .flat_map(|(piece, index)| {
                 let worn = worn.iter().find(|w| w.piece == piece.piece);
                 let mut surface = crate::look::worn_surface(core, piece.piece, worn);
                 // The view has no shadow maps: a shade where a pressed fold lies (v2 ticket 24).
                 surface.shades = crate::look::pleat_shades(core, piece.piece);
-                ClothPart {
+                let part = ClothPart {
                     indices: piece.triangles.start * 3..piece.triangles.end * 3,
                     surface,
                     selected: mark && self.placed.is_selected(piece.piece),
-                }
+                };
+                let cover = covered(index);
+                let cover = (!cover.is_empty()).then(|| ClothPart {
+                    indices: cover,
+                    ..part.clone()
+                });
+                [Some(part), cover].into_iter().flatten()
             })
             .collect();
         drop(engine);

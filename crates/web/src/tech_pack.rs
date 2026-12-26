@@ -52,6 +52,9 @@ export interface TechPackPiece {
   darts: number;
   /** The seam allowance of each edge, mm (`designEdge.<edge>`). */
   edges: { edge: string; allowance: number }[];
+  /** The interfacing of the piece and of strips along its edges (v2 ticket 27). */
+  interfacing: Weight | null;
+  strips: { width: number; weight: Weight }[];
 }
 
 export interface TechPackFabric {

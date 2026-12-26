@@ -1,9 +1,9 @@
 // Garment templates and designs (v2 ticket 01): the commands of File › New from template and of
 // the Design panel. The engine drafts the pieces (toile_engine::template); a design keeps its
 // recipe, and a change of the size or an option makes its pieces again (one undo step).
-import { designDetails, designTemplates, sizeCharts, type Command, type DesignDetail, type DesignNames, type DesignOption, type DesignSize, type DesignSnapshot, type DesignTemplate, type OptionValue, type ProjectSnapshot, type SizeChart } from '../generated/toile_web.js';
+import { designDetails, designTemplates, maxLiningShorter, sizeCharts, type Command, type DesignDetail, type DesignNames, type DesignOption, type DesignSize, type DesignSnapshot, type DesignTemplate, type OptionValue, type ProjectSnapshot, type SizeChart } from '../generated/toile_web.js';
 import type { GarmentKind } from '../home/templates.js';
-import { engineText } from '../i18n/i18n.svelte.js';
+import { engineText, t } from '../i18n/i18n.svelte.js';
 
 /** The size chart of the templates (the Vietnamese women's sizes S–XL). */
 export const SIZE_CHART = 'vn-women';
@@ -93,7 +93,23 @@ export function chartSize(size: DesignSize | null): string | null {
 /** The command that sets an option of a design. It gives the names of the template's pieces too: a choice can bring other pieces (ticket 06: an elastic waist). */
 export function setOption(design: DesignSnapshot, option: string, value: OptionValue | null): Command {
   const pieces = designTemplates().find((t) => t.id === design.template)?.pieces ?? [];
-  return { type: 'setDesignOption', design: design.id, option, value, names: Object.fromEntries(pieces.map((key) => [key, templateText(`designPiece.${key}`)])) };
+  return { type: 'setDesignOption', design: design.id, option, value, names: { liningFabric: t('design.liningFabric'), ...liningNames(design.template ?? ''), ...Object.fromEntries(pieces.map((key) => [key, templateText(`designPiece.${key}`)])) } };
+}
+
+/** The names of the linings (v2 ticket 27) of a template's pieces, by key, in the language of the user. */
+export function liningNames(template: string): Record<string, string> {
+  const pieces = designTemplates().find((t) => t.id === template)?.pieces ?? [];
+  return Object.fromEntries(pieces.map((key) => [`${key}Lining`, t('design.liningName', { piece: templateText(`designPiece.${key}`) })]));
+}
+
+/** The hem of a new lining is this much above the garment's, mm (toile_engine::DEFAULT_SHORTER). */
+export const NEW_LINING = 30;
+/** The most that a lining is shorter, cm. */
+export const maxLining = () => maxLiningShorter() / 10;
+
+/** The command that adds a lining `shorter` mm above the hem, changes it, or (null) takes it away. One undo step. */
+export function setLining(design: DesignSnapshot, shorter: number | null): Command {
+  return { type: 'setDesignLining', design: design.id, shorter, names: liningNames(design.template ?? ''), fabricName: t('design.liningFabric') };
 }
 
 /** What starts a project with a design (ProjectSession.newFromTemplate). */

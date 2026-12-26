@@ -64,6 +64,7 @@ fn step(template_id: &str, size: &str, name: &str) -> (f64, f64) {
         details: Vec::new(),
         fabric: None,
         trims: BTreeMap::new(),
+        lining: None,
     };
     let drafted =
         crate::design::draft_recipe(&recipe, &chart(size).measurements().unwrap()).unwrap();

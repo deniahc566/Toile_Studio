@@ -451,6 +451,14 @@ pub struct PieceDef {
     /// Edge index and seam allowance, cm (a number or a formula: a band's free edge folds back
     /// its width).
     pub edge_allowances: Vec<(usize, Quantity)>,
+    /// The interfacing of the whole piece (v2 ticket 27).
+    pub interfacing: Option<crate::interfacing::Weight>,
+    /// Interfaced strips: edge index, width (cm) and weight.
+    pub strips: Vec<(usize, Quantity, crate::interfacing::Weight)>,
+    /// `"interfacingNotDraped": true`: the pattern has the interfacing, the 3D view does not.
+    pub interfacing_not_draped: bool,
+    /// The piece takes a lining (v2 ticket 27): the edges it is sewn on, and its hem edge.
+    pub lining: Option<(Vec<usize>, Option<usize>)>,
     pub notches: Vec<NotchDef>,
     pub grain: f64,
     /// A library fabric (its key) for this piece; else the template's.
@@ -978,6 +986,55 @@ impl Builder<'_> {
                     edge_allowances.push((edge, self.quantity(width, &at_a)?));
                 }
             }
+            let weight = |v: &Value, at: &str| {
+                serde_json::from_value::<crate::interfacing::Weight>(v.clone())
+                    .map_err(|_| format_error(at, "\"light\", \"medium\" or \"firm\""))
+            };
+            let interfacing = fields
+                .optional("interfacing")
+                .map(|v| weight(v, &format!("{at}.interfacing")))
+                .transpose()?;
+            let mut strips = Vec::new();
+            for (s, strip) in fields.optional_array("interfacedEdges")?.iter().enumerate() {
+                let at_s = format!("{at}.interfacedEdges[{s}]");
+                let strip_fields = Fields::object(strip, &at_s)?;
+                let name = strip_fields.string("edge")?;
+                let edge = edges.iter().position(|e| e.name == name).ok_or_else(|| {
+                    invalid(&at_s, format!("'{name}' is not an edge of the piece"))
+                })?;
+                let width = self.quantity(strip_fields.get("width")?, &format!("{at_s}.width"))?;
+                let of = weight(strip_fields.get("weight")?, &format!("{at_s}.weight"))?;
+                strip_fields.no_other(&["edge", "width", "weight"])?;
+                strips.push((edge, width, of));
+            }
+            let interfacing_not_draped = match fields.optional("interfacingNotDraped") {
+                None => false,
+                Some(v) => v.as_bool().ok_or_else(|| {
+                    format_error(format!("{at}.interfacingNotDraped"), "true or false")
+                })?,
+            };
+            let lining = match fields.optional("lining") {
+                None => None,
+                Some(value) => {
+                    let at_l = format!("{at}.lining");
+                    let lining = Fields::object(value, &at_l)?;
+                    let edge = |v: &Value| {
+                        v.as_str()
+                            .and_then(|name| edges.iter().position(|e| e.name == name))
+                            .ok_or_else(|| {
+                                invalid(&at_l, format!("{v} is not an edge of the piece"))
+                            })
+                    };
+                    let sewn = lining
+                        .optional_array("sewn")?
+                        .iter()
+                        .map(edge)
+                        .collect::<Result<Vec<_>, _>>()?;
+                    let hem = lining.optional("hem").map(edge).transpose()?;
+                    lining.no_other(&["sewn", "hem"])?;
+                    Some((sewn, hem))
+                }
+            };
             let mut notches = Vec::new();
             for (n, notch) in fields.optional_array("notches")?.iter().enumerate() {
                 let at_n = format!("{at}.notches[{n}]");
@@ -1191,6 +1248,10 @@ impl Builder<'_> {
                 "fold",
                 "allowance",
                 "edgeAllowances",
+                "interfacing",
+                "interfacedEdges",
+                "interfacingNotDraped",
+                "lining",
                 "notches",
                 "grain",
                 "fabric",
@@ -1212,6 +1273,10 @@ impl Builder<'_> {
                 fold,
                 allowance,
                 edge_allowances,
+                interfacing,
+                strips,
+                interfacing_not_draped,
+                lining,
                 notches,
                 grain,
                 fabric,
@@ -1760,6 +1825,15 @@ impl Builder<'_> {
                     width,
                     format!(
                         "pieces.{}.edgeAllowances.{}",
+                        piece.key, piece.edges[*edge].name
+                    ),
+                )])?;
+            }
+            for (edge, width, _) in &piece.strips {
+                deps(&[(
+                    width,
+                    format!(
+                        "pieces.{}.interfacedEdges.{}",
                         piece.key, piece.edges[*edge].name
                     ),
                 )])?;

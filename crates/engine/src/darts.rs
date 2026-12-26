@@ -1189,7 +1189,7 @@ mod tests {
         engine.load(pressed.as_bytes()).unwrap();
         assert!(engine.pieces().next().unwrap().pleats()[0].pressed());
         let file: serde_json::Value = serde_json::from_slice(&engine.save().unwrap()).unwrap();
-        assert_eq!(file["version"], json!(25));
+        assert_eq!(file["version"], json!(crate::FILE_VERSION));
         assert_eq!(
             file["project"]["pieces"][0]["pleats"][0]["pressed"],
             json!(true)

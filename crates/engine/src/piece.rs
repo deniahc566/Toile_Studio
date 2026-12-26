@@ -121,6 +121,19 @@ pub struct Piece {
     /// not follow them. Files of versions 1 to 20 do not have it.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     traced_from: Vec<String>,
+    /// The interfacing comes from the template, and the 3D view does not drape it: the pattern
+    /// and the tech pack list it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub(crate) interfacing_not_draped: bool,
+    /// The piece is the lining of the one it names in `traced_from` (v2 ticket 27).
+    #[serde(default, skip_serializing_if = "crate::seam::is_false")]
+    lining: bool,
+    /// The interfacing of the whole piece and of strips along its edges (v2 ticket 27,
+    /// `interfacing.rs`). Files of versions 1 to 23 do not have them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) interfacing: Option<crate::interfacing::Weight>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) interfaced_edges: Vec<crate::interfacing::Strip>,
     /// For each size of the garment's size table (v2 ticket 33, `grade.rs`): how far a point is
     /// from its base place, mm. Files of versions 1 to 21 do not have them.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -199,6 +212,10 @@ impl Piece {
             layer: 0,
             print: None,
             traced_from: Vec::new(),
+            interfacing_not_draped: false,
+            lining: false,
+            interfacing: None,
+            interfaced_edges: Vec::new(),
             steps: BTreeMap::new(),
             bends: BTreeMap::new(),
         };
@@ -238,6 +255,10 @@ impl Piece {
             layer: 0,
             print: None,
             traced_from: Vec::new(),
+            interfacing_not_draped: false,
+            lining: false,
+            interfacing: None,
+            interfaced_edges: Vec::new(),
             steps: BTreeMap::new(),
             bends: BTreeMap::new(),
         };
@@ -254,6 +275,16 @@ impl Piece {
 
     pub fn traced_from(&self) -> &[String] {
         &self.traced_from
+    }
+
+    /// True for the lining of another piece (v2 ticket 27), which `traced_from` names.
+    pub fn is_lining(&self) -> bool {
+        self.lining
+    }
+
+    pub(crate) fn set_lining_of(&mut self, source: String) {
+        self.traced_from = vec![source];
+        self.lining = true;
     }
 
     pub(crate) fn set_traced_from(&mut self, names: Vec<String>) {
@@ -384,6 +415,8 @@ impl Piece {
             return Err(format!("piece {id}: the mesh edge length is not valid"));
         }
         crate::layer::check_loaded(self.layer).map_err(|e| format!("piece {id}: {e}"))?;
+        crate::interfacing::check_loaded(&self.interfaced_edges)
+            .map_err(|e| format!("piece {id}: {e}"))?;
         if let Some(placement) = &mut self.placement {
             crate::placement::check_loaded(placement).map_err(|e| format!("piece {id}: {e}"))?;
         }

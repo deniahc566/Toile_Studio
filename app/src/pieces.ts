@@ -6,3 +6,12 @@ export function common<T>(pieces: PieceSnapshot[], key: (piece: PieceSnapshot) =
   const values = new Set(pieces.map(key));
   return values.size === 1 ? [...values][0] : undefined;
 }
+
+/**
+ * The pieces that a choice of fabric for `pieces` goes to: a lining keeps its own fabric unless
+ * only linings are chosen (v2 ticket 27).
+ */
+export function withoutLinings<T extends { lining?: boolean }>(pieces: readonly T[]): readonly T[] {
+  const own = pieces.filter((piece) => !piece.lining);
+  return own.length > 0 ? own : pieces;
+}

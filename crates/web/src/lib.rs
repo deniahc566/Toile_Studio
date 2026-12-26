@@ -265,6 +265,10 @@ export type Command =
   /** Put pieces on a layer (ticket 46; 0 to 9): where pieces of the cloth overlap, a piece of a higher layer stays outside one of a lower layer. One undo step. */
   | { type: "setPieceLayer"; pieces: PieceId[]; layer: number }
   | { type: "setClothCollision"; on: boolean }
+  /** The interfacing of whole pieces (v2 ticket 27), or null: none. One undo step. */
+  | { type: "setInterfacing"; pieces: PieceId[]; weight?: Weight | null }
+  /** An interfaced strip `width` mm (5 to 300) wide along an outline segment (by its start point), or (weight null) none. One undo step. */
+  | { type: "setEdgeInterfacing"; segment: PointId; width?: number; weight?: Weight | null }
   /** Add a design from a built-in template (v2 ticket 01; designTemplates()): its pieces and seams, placed on the avatar, with the template's fabric, drafted for `size` with `options` (the others: their defaults). The mannequin gets the size's measurements. One undo step. */
   | { type: "addDesign"; template: string; size: DesignSize; options?: Record<string, OptionValue>; names: DesignNames }
   /** Put a design on screen (v2 ticket 12): the 3D view, the cloth, the pattern view, the toolbar, the panels and the exports have this design. Not an undo step. */
@@ -282,6 +286,8 @@ export type Command =
   | { type: "setDesignOption"; design: DesignId; option: string; value?: OptionValue | null; names?: Record<string, string> }
   /** Put a detail on an attach point of a design (v2 ticket 05; designDetails()): `detail` (an id) goes to `attach` (a kind: "neckline", "armhole") instead of the one there; null takes the detail off. The new detail has its options' defaults. The design's pieces and seams are made again; new pieces are named by `names` (a template key to a name in the language of the user). One undo step. */
   | { type: "setDesignDetail"; design: DesignId; attach: string; detail?: string | null; names?: Record<string, string> }
+  /** Give a design a lining `shorter` mm (0 to 200) above its hem, change it, or (null) take it away (v2 ticket 27). The new pieces are named by `names`, a new fabric by `fabricName`. One undo step. */
+  | { type: "setDesignLining"; design: DesignId; shorter?: number | null; names?: Record<string, string>; fabricName?: string }
   /** Set one option of the detail on an attach point of a design (value null: its default). One undo step. */
   | { type: "setDetailOption"; design: DesignId; attach: string; option: string; value?: OptionValue | null }
   /** The seam allowance of pieces, mm (ticket 07; 0 to 100, 0: none). One undo step. */
@@ -584,10 +590,29 @@ export interface PieceSnapshot {
   pleats: PleatSnapshot[];
   /** Its layer in the cloth (ticket 46): 0 to 9, 0 by default. */
   layer: number;
+  /** The interfacing of the whole piece (v2 ticket 27), and strips along its edges. */
+  interfacing?: Weight;
+  interfacedEdges?: InterfacedEdge[];
+  /** The interfacing is the template's, and the 3D view does not show it. */
+  interfacingNotDraped?: boolean;
+  /** The piece is the lining of the one it names in `tracedFrom`. */
+  lining?: boolean;
   /** Its print (v2 ticket 11), or null. */
   print: PrintId | null;
   /** The pieces that this one was traced from (v2 ticket 30); it does not follow them. */
   tracedFrom?: string[];
+}
+
+export type Weight = "light" | "medium" | "firm";
+
+/** An interfaced strip (v2 ticket 27): from the outline point `from` to `to`, `width` mm into the piece. */
+export interface InterfacedEdge {
+  from: PointId;
+  to: PointId;
+  width: number;
+  weight: Weight;
+  /** The template's strip that the 3D view does not show. */
+  notDraped?: boolean;
 }
 
 /** A dart (ticket 47): three outline points in a row (its legs meet at the apex) and its numbers, mm and degrees. Its edge runs from the outline point before the dart to the point after it. */
@@ -821,6 +846,18 @@ pub(crate) fn message_error(message: &toile_engine::Message) -> JsValue {
         let _ = js_sys::Reflect::set(&error, &"values".into(), &values);
     }
     error.into()
+}
+
+/// The narrowest and the widest strip of interfacing, mm, and the most that a lining is shorter
+/// than its garment, mm.
+#[wasm_bindgen(js_name = stripWidths)]
+pub fn strip_widths() -> Vec<f64> {
+    vec![toile_engine::MIN_STRIP_WIDTH, toile_engine::MAX_STRIP_WIDTH]
+}
+
+#[wasm_bindgen(js_name = maxLiningShorter)]
+pub fn max_lining_shorter() -> f64 {
+    toile_engine::MAX_SHORTER
 }
 
 /// The highest layer of a piece (ticket 46, `toile_engine::MAX_LAYER`).

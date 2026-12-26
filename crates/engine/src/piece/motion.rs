@@ -134,6 +134,10 @@ impl Piece {
             }
         }
         self.fold = self.fold.map(end);
+        // A strip from one point to another goes the other way round now.
+        for strip in &mut self.interfaced_edges {
+            (strip.from, strip.to) = (strip.to, strip.from);
+        }
         self.allowance.rekey(end);
         // A segment now starts where it ended, and its handles changed places.
         for (p, mut bend) in std::mem::take(&mut self.bends) {
