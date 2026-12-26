@@ -48,6 +48,7 @@ const SLOW = [
   ['The cloth follows each change (v2 ticket 04), WebGPU', 180],
   ['Selection on the garment (v2 ticket 08)', 145],
   ['v2 ticket 29: move the bust dart to the shoulder', 345],
+  ['v2 ticket 25: the camp collar', 300], // 234 on a shared machine
 ];
 /** The mean of the others. */
 const USUAL = 17;
