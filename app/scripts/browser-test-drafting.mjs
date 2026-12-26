@@ -215,4 +215,24 @@ export async function draftingChecks(h) {
     assert.deepEqual(problems, []);
     await context.close();
   });
+
+  // v2 ticket 35: the panel's code and the notes of the template files load when the panel opens.
+  await check('how it is drafted: the panel says so when its file does not load, and nothing moves', async () => {
+    const context = await browser.newContext({ viewport: SIZES.laptop, deviceScaleFactor: 1, serviceWorkers: 'block' });
+    try {
+      await context.route(/DraftingPanel-[^/]*\.js$/, (route) => route.abort());
+      const page = await context.newPage();
+      await page.goto(url);
+      await page.waitForFunction(() => !document.querySelector('[data-testid="splash"]') && document.querySelector('[data-template="tshirt"]')?.disabled === false, null, { timeout: 30_000 });
+      await page.locator('[data-template="tshirt"]').click();
+      await page.getByTestId('studio').waitFor();
+      await page.getByRole('button', { name: 'Nâng cao', exact: true }).click();
+      await page.getByRole('menuitem', { name: 'Cách dựng rập' }).click();
+      await page.getByText('Toile không thể mở cách dựng rập.').waitFor();
+      assert.equal(await page.getByTestId('drafting').count(), 0);
+      assert.equal(await page.locator('.views[data-drafting]').count(), 0);
+    } finally {
+      await context.close();
+    }
+  });
 }

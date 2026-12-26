@@ -1645,6 +1645,7 @@ export const en = {
   // How it is drafted (v2 ticket 14, drafting/).
   'studio.howDrafted': 'How it is drafted',
   'drafting.close': 'Close the steps',
+  'drafting.failed': 'Toile cannot show how the pattern is drafted.',
   'drafting.hint': 'Select a step to mark its points and lines on the pattern.',
   'drafting.forSize': 'The values are for size {size}.',
   'drafting.forBody': 'The values are for the measurements of this design.',

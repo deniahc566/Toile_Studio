@@ -1646,6 +1646,7 @@ export const vi: Record<MessageKey, string> = {
   // How it is drafted (v2 ticket 14, drafting/).
   'studio.howDrafted': 'Cách dựng rập',
   'drafting.close': 'Đóng các bước',
+  'drafting.failed': 'Toile không thể mở cách dựng rập.',
   'drafting.hint': 'Chọn một bước để đánh dấu các điểm và đoạn của bước đó trên rập.',
   'drafting.forSize': 'Giá trị theo cỡ {size}.',
   'drafting.forBody': 'Giá trị theo số đo của thiết kế này.',
