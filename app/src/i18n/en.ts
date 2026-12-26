@@ -1515,6 +1515,7 @@ export const en = {
   'designValue.frontHemLevel': 'Front hem line',
   'designValue.tipLevel': 'Down to the front point',
   'designValue.weltFrom': 'Pocket from the center',
+  'designValue.sideHem': 'Side seam at the hem',
   'designValue.weltWidth': 'Pocket width',
   'designValue.weltDrop': 'Down to the pocket',
   'designValue.weltHeight': 'Welt height',

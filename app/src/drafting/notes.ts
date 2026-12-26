@@ -483,6 +483,7 @@ export const NOTES_VI: Readonly<Record<string, string>> = {
   'the dart turned about the bust point': 'ly ngực xoay quanh đỉnh ngực',
   'the button side past the center front': 'phần nẹp cúc chờm qua đường giữa thân trước',
   'the center back seam comes in at the waist': 'đường giữa thân sau thu vào ở eo',
+  'the side seam at the hem: a waistcoat lies close over the high hip, so only a fifth of the way out to the hip': 'đường sườn ở gấu: áo gi-lê ôm sát hông trên, nên chỉ xoè ra một phần năm về phía mông',
   "the front's side is as long as the back's": "sườn thân trước dài bằng sườn thân sau",
   "the welt pocket's end toward the center": "đầu túi cơi phía giữa thân",
   'the welt, inside the side seam': 'cơi túi, nằm trong đường sườn',
