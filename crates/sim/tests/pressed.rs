@@ -653,6 +653,7 @@ fn skirt(options: &Skirt, name: &str, report: bool) -> Rest {
             layer: 0,
             elastic: Vec::new(),
             interfacing: Vec::new(),
+            on_arm: false,
         })
         .collect();
 

@@ -692,6 +692,101 @@ fn a_turned_hem_and_the_shirt_collar_hold_together() {
     collar_is_seen(&engine, &solver, label);
 }
 
+/// v2 ticket 39: the upper back of the plain shirt lies smooth and alike on both sides. It looks
+/// at the back pieces between the armholes, from 3 to 26 cm under their top: the length of the
+/// edges there that are folded by more than 30 degrees, and how far the depth of the cloth is from
+/// the depth at the mirrored place (RMS, on a grid of 5 mm). Before the ticket the eight sizes
+/// had 75 to 300 cm of such edges and were 4 to 10 mm unlike (measured, as the limits here).
+fn upper_back_is_smooth(engine: &Engine, solver: &CpuSolver, label: &str) {
+    let setup = solver.setup();
+    let back: Vec<[Vec3; 3]> = setup
+        .pieces
+        .iter()
+        .filter(|p| {
+            engine
+                .piece(p.piece)
+                .is_some_and(|q| q.name().starts_with("back"))
+        })
+        .flat_map(|p| p.triangles.clone())
+        .map(|t| {
+            let v = setup.triangles[t as usize].v;
+            [0, 1, 2].map(|k| solver.x[v[k] as usize])
+        })
+        .collect();
+    let top = back.iter().flatten().map(|p| p.y).fold(f32::MIN, f32::max);
+    let within = |t: &[Vec3; 3]| {
+        let c = (t[0] + t[1] + t[2]) / 3.0;
+        c.x.abs() < 0.15 && c.y > top - 0.26 && c.y < top - 0.03
+    };
+    // The corners of the triangles, those of a closed seam as one.
+    let mut corners: Vec<Vec3> = Vec::new();
+    let mut corner = |p: Vec3| {
+        corners
+            .iter()
+            .position(|q| q.distance(p) < 1.2e-3)
+            .unwrap_or_else(|| {
+                corners.push(p);
+                corners.len() - 1
+            })
+    };
+    let mut edges: BTreeMap<(usize, usize), Vec<(usize, f32)>> = BTreeMap::new();
+    for (t, triangle) in back.iter().enumerate() {
+        let at = triangle.map(&mut corner);
+        for k in 0..3 {
+            let (a, b) = (at[k], at[(k + 1) % 3]);
+            let length = triangle[k].distance(triangle[(k + 1) % 3]);
+            edges
+                .entry((a.min(b), a.max(b)))
+                .or_default()
+                .push((t, length));
+        }
+    }
+    let normal = |t: &[Vec3; 3]| (t[1] - t[0]).cross(t[2] - t[0]).normalize_or_zero();
+    let folded: f32 = edges
+        .values()
+        .filter_map(|sides| {
+            let &[(a, length), (b, _)] = &sides[..] else {
+                return None;
+            };
+            let angle = normal(&back[a]).angle_between(normal(&back[b]));
+            ((within(&back[a]) || within(&back[b])) && angle > 30f32.to_radians()).then_some(length)
+        })
+        .sum();
+    // The depth of the cloth at (x, y): its place farthest behind.
+    let depth = |x: f32, y: f32| {
+        back.iter()
+            .filter_map(|&[a, b, c]| {
+                let d = (b.x - a.x) * (c.y - a.y) - (c.x - a.x) * (b.y - a.y);
+                let u = ((x - a.x) * (c.y - a.y) - (c.x - a.x) * (y - a.y)) / d;
+                let v = ((b.x - a.x) * (y - a.y) - (x - a.x) * (b.y - a.y)) / d;
+                (u >= 0.0 && v >= 0.0 && u + v <= 1.0)
+                    .then_some(a.z + u * (b.z - a.z) + v * (c.z - a.z))
+            })
+            .reduce(f32::min)
+    };
+    let (mut sum, mut count) = (0.0, 0);
+    for i in 0..28 {
+        for j in 0..43 {
+            let (x, y) = (0.005 + 0.005 * i as f32, top - 0.26 + 0.005 * j as f32);
+            if let (Some(left), Some(right)) = (depth(x, y), depth(-x, y)) {
+                sum += (left - right).powi(2);
+                count += 1;
+            }
+        }
+    }
+    let unlike = (sum / count as f32).sqrt();
+    println!(
+        "{label}: upper back {:.0} cm folded over 30 degrees, left and right {:.1} mm apart (RMS of {count})",
+        folded * 100.0,
+        unlike * 1e3
+    );
+    assert!(folded < 0.45, "{label}: the upper back has sharp folds");
+    assert!(
+        count > 500 && unlike < 6e-3,
+        "{label}: left and right of the upper back are unlike"
+    );
+}
+
 /// A collar on a closed neckline of a knit top: the T-shirt and the shift dress.
 #[test]
 fn a_collar_rests_on_the_t_shirt() {
@@ -725,6 +820,10 @@ fn collar_rests(
 /// rests, and the collar, laid on it, looks like one (`collar_is_seen`).
 fn folded_collar_is_seen(template: &str, collar: &str, pieces: usize, chart_id: &str, size: &str) {
     let (engine, solver, label) = collar_rests(template, chart_id, size, collar, pieces);
+    // The plain shirt has the shirt collar.
+    if (template, collar) == ("shirt", "collar-shirt") {
+        upper_back_is_smooth(&engine, &solver, &label);
+    }
     collar_is_seen(&engine, &solver, &label);
 }
 
