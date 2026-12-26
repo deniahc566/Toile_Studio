@@ -31,11 +31,11 @@ use crate::mannequin::Shape;
 const MAGIC: &[u8; 4] = b"TPSN";
 /// The bytes of a `.hair` file start with this.
 const HAIR_MAGIC: &[u8; 4] = b"TPSH";
-const VERSION: u32 = 4;
+const VERSION: u32 = 5;
 const HAIR_VERSION: u32 = 2;
 
 /// The number of numbers of a [`Frame`] in a file.
-const FRAME_FLOATS: usize = 51;
+const FRAME_FLOATS: usize = 53;
 
 /// How far under the shape's surface skin that keeps its own form stays at least, metres.
 const MARGIN: f64 = 0.001;
@@ -65,6 +65,10 @@ pub struct Frame {
     /// The radius of the upper arm at the shoulder, and of the thigh at its top.
     pub arm_radius: f64,
     pub thigh_radius: f64,
+    /// The factor of the leg from the knee down.
+    pub lower_leg: f64,
+    /// How far out from the line of the joints the thigh's middle is, above the knee.
+    pub thigh_out: f64,
     /// The body is the unit body times this.
     pub scale: f64,
 }
@@ -104,6 +108,8 @@ impl Frame {
             sections: marks.sections,
             arm_radius: marks.arm_radius,
             thigh_radius: marks.thigh_radius,
+            lower_leg: marks.lower_leg,
+            thigh_out: marks.thigh_out,
             scale: shape.scale(),
         }
     }
@@ -124,7 +130,13 @@ impl Frame {
             .chain(joints.iter().flat_map(|j| j.to_array()))
             .chain([self.head_z])
             .chain(self.sections.into_iter().flatten())
-            .chain([self.arm_radius, self.thigh_radius, self.scale]);
+            .chain([
+                self.arm_radius,
+                self.thigh_radius,
+                self.scale,
+                self.lower_leg,
+                self.thigh_out,
+            ]);
         for (slot, value) in out.iter_mut().zip(values) {
             *slot = value;
         }
@@ -146,6 +158,8 @@ impl Frame {
             arm_radius: a[48],
             thigh_radius: a[49],
             scale: a[50],
+            lower_leg: a[51],
+            thigh_out: a[52],
         }
     }
 
@@ -192,9 +206,15 @@ impl Frame {
             let (from_axis, to_axis) = (self.leg_axis(p.y), to.leg_axis(y));
             let side = if p.x < 0.0 { -1.0 } else { 1.0 };
             let thigh = smoothstep(self.knee.y, self.hip.y, p.y);
-            let girth = 1.0 + (to.thigh_radius / self.thigh_radius - 1.0) * thigh;
+            // Below the knee the leg has its own factor; the feet stay.
+            let ankle = smoothstep(self.ankle.y, self.ankle.y + 0.08, p.y);
+            let lower = 1.0 + (to.lower_leg / self.lower_leg - 1.0) * ankle;
+            let girth = lower + (to.thigh_radius / self.thigh_radius - lower) * thigh;
             let mirrored = p.x.abs();
-            let moved = to_axis.x + (mirrored - from_axis.x) * girth;
+            // A thigh that the mannequin moved out goes out with it, from the knee on.
+            let out_by = (to.thigh_out - self.thigh_out)
+                * smoothstep(self.knee.y - 0.05, self.knee.y + 0.12, p.y);
+            let moved = to_axis.x + out_by + (mirrored - from_axis.x) * girth;
             out.x = p.x + side * (moved - mirrored) * smoothstep(0.0, 0.04, mirrored);
             out.z = to_axis.z + (p.z - from_axis.z) * girth;
         }

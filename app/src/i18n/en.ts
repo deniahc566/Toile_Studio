@@ -1555,6 +1555,7 @@ export const en = {
   'designValue.kneeDrop': 'Down to the knee',
   'designValue.ankleDrop': 'Down to the hem',
   'designValue.midDrop': 'Down to above the knee',
+  'designValue.backDrop': 'Back crotch drop',
   'designValue.backRise': 'Back waist rise',
   'designValue.elasticRatio': 'Elastic of the waist',
   'template.a-line-skirt': 'A-line skirt',

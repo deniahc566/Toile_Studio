@@ -75,6 +75,8 @@ fn fit_to_default(person: &mut Person) {
     // The arms and legs keep the person's thickness (see `slim_limbs`).
     own.arm_radius = to.arm_radius;
     own.thigh_radius = to.thigh_radius;
+    own.lower_leg = to.lower_leg;
+    own.thigh_out = to.thigh_out;
     person.frame = own;
 
     // How deep each vertex lies where cloth lies close: hollows deeper than bumps, so the skin
@@ -313,7 +315,15 @@ fn slim_limbs(body: &Body, shape: &Shape, frame: &Frame, positions: &mut [Vec3])
             });
             let pick = usize::from(left.distance(near[1].0) < left.distance(near[0].0));
             let side = DVec3::new(if p.x < 0.0 { -1.0 } else { 1.0 }, 1.0, 1.0);
-            found.push((i, near[pick].1, near[pick].0 * side, weight));
+            // A leg is laid round the middle of the mannequin's section at its height, not round
+            // the bone: the calf lies behind the line of the joints (the mannequin here is the
+            // default, whose unit body is the body).
+            let axis = if kind == 0 {
+                near[pick].0
+            } else {
+                shape.leg_middle(near[pick].0.y * frame.scale) / frame.scale
+            };
+            found.push((i, near[pick].1, axis * side, weight));
         }
         // The person's limb is not centred on its bone, the mannequin's is: move each ring's
         // middle onto the bone first, so that one side does not make the whole ring thin.
