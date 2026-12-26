@@ -416,6 +416,14 @@ impl Engine {
             .collect()
     }
 
+    /// Whether the shown design's cloth starts from its placement when the design is made again
+    /// at another size (v2 ticket 35, the template's `remakeFromPlacement`).
+    pub fn remakes_from_placement(&self) -> bool {
+        self.designs_made_of()
+            .iter()
+            .any(|(_, id, _)| template::template(id).is_some_and(|t| t.remake_from_placement))
+    }
+
     /// Whether the open project's cloth collides with itself (ticket 46); off without a project.
     pub fn cloth_collision(&self) -> bool {
         self.project

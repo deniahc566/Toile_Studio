@@ -874,8 +874,10 @@ impl ViewportCanvas {
             let core = engine.core.borrow();
             Collar::new(&setup, core.sized())
         };
-        let carried =
-            carry.and_then(|(old, state)| carried_over(&old, &state, &setup, &moved, remade));
+        let afresh = engine.core.borrow().remakes_from_placement();
+        let carried = carry
+            .filter(|_| !(remade && afresh))
+            .and_then(|(old, state)| carried_over(&old, &state, &setup, &moved, remade));
         let mut info = ClothInfo {
             vertices: setup.vertex_count(),
             triangles: setup.triangle_count(),

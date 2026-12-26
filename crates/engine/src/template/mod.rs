@@ -35,6 +35,12 @@
 //! }
 //! ```
 //!
+//! Three fields came with the waistcoat (v2 ticket 35). A choice option can give another start
+//! for a man's size chart (`"maleDefault": "plain"`). A piece with `"ownFabric": true` is cut from
+//! its own `fabric` in a design, not from the design's. A template with
+//! `"remakeFromPlacement": true` drapes a remade design from its placement and does not carry the
+//! old cloth over (a deep armhole stays caught under the shoulder when it is carried).
+//!
 //! A seam with `"closure": true` is closed with buttons, not sewn (a button front): the cloth joins
 //! its sides, the tech pack lists it apart from the seams.
 //!
@@ -99,6 +105,7 @@ const BUILT_IN: &[(&str, &str)] = &[
     ),
     ("shirt", include_str!("../../templates/shirt.json")),
     ("leggings", include_str!("../../templates/leggings.json")),
+    ("waistcoat", include_str!("../../templates/waistcoat.json")),
 ];
 
 /// The built-in templates, parsed and checked once.
@@ -474,6 +481,8 @@ pub struct PieceDef {
     pub grain: f64,
     /// A library fabric (its key) for this piece; else the template's.
     pub fabric: Option<String>,
+    /// The piece is cut from this fabric and not from the design's ("ownFabric").
+    pub own_fabric: bool,
     /// The pieces that are cut: one (the piece itself, with its key) or more (a pair of sleeves).
     pub copies: Vec<CopyDef>,
     /// Darts (v2 ticket 06): each the outline indices of its start, apex and end, which follow
@@ -597,6 +606,12 @@ pub struct Template {
     pub splits: Vec<SplitDef>,
     /// Marks inside pieces (v2 ticket 18).
     pub marks: Vec<MarkDef>,
+    /// The choice that an option takes for a man's size chart instead of its default
+    /// (`"maleDefault"`, v2 ticket 35).
+    pub male_defaults: BTreeMap<String, String>,
+    /// A new size starts the cloth from its placement (`"remakeFromPlacement": true`, v2 ticket
+    /// 35): carried over from the smaller body, a deep armhole stays caught under the shoulder.
+    pub remake_from_placement: bool,
     /// The file's JSON, kept to add details to it ([`Template::with_details`]).
     pub(crate) json: Value,
     /// The dependency graph's nodes in an order where each comes after the ones it uses.
@@ -652,6 +667,7 @@ impl Template {
             sources: &sources,
             names: HashMap::new(),
             choices: HashMap::new(),
+            male_defaults: BTreeMap::new(),
         };
         let measurements = builder.measurements(root.array("measurements")?)?;
         let options = builder.options(root.optional_array("options")?)?;
@@ -681,6 +697,7 @@ impl Template {
             "trims",
             "splits",
             "marks",
+            "remakeFromPlacement",
         ])?;
         let mut template = Template {
             id,
@@ -698,6 +715,8 @@ impl Template {
             trims,
             splits,
             marks,
+            male_defaults: std::mem::take(&mut builder.male_defaults),
+            remake_from_placement: root.optional_bool("remakeFromPlacement")?.unwrap_or(false),
             json: value.clone(),
             order: Vec::new(),
             names: HashMap::new(),
@@ -773,6 +792,7 @@ struct Builder<'a> {
     names: HashMap<String, Node>,
     /// The choices of each choice option.
     choices: HashMap<String, Vec<String>>,
+    male_defaults: BTreeMap<String, String>,
 }
 
 impl Builder<'_> {
@@ -846,7 +866,16 @@ impl Builder<'_> {
                         format!("'{default}' is not one of the choices"),
                     ));
                 }
-                fields.no_other(&["name", "choices", "default"])?;
+                if let Some(male) = fields.optional_string("maleDefault")? {
+                    if !choices.iter().any(|c| c == male) {
+                        return Err(invalid(
+                            format!("{at}.maleDefault"),
+                            format!("'{male}' is not one of the choices"),
+                        ));
+                    }
+                    self.male_defaults.insert(name.clone(), male.to_owned());
+                }
+                fields.no_other(&["name", "choices", "default", "maleDefault"])?;
                 self.choices.insert(name.clone(), choices.clone());
                 OptionKind::Choice { choices, default }
             } else {
@@ -1085,6 +1114,7 @@ impl Builder<'_> {
                     .ok_or_else(|| format_error(format!("{at}.grain"), "degrees from -90 to 90"))?,
             };
             let fabric = fields.optional_string("fabric")?.map(str::to_owned);
+            let own_fabric = fields.optional_bool("ownFabric")?.unwrap_or(false);
             if let Some(key) = &fabric {
                 check_fabric(key, &format!("{at}.fabric"))?;
             }
@@ -1286,6 +1316,7 @@ impl Builder<'_> {
                 "notches",
                 "grain",
                 "fabric",
+                "ownFabric",
                 "placement",
                 "copies",
                 "darts",
@@ -1312,6 +1343,7 @@ impl Builder<'_> {
                 notches,
                 grain,
                 fabric,
+                own_fabric,
                 copies,
                 darts,
                 pleats,

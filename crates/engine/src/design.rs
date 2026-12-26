@@ -778,7 +778,16 @@ impl Project {
                 }
                 None => piece.set_fabric(match &drafted_piece.lines_piece {
                     Some(_) => recipe.lining.and_then(|l| l.fabric),
-                    None => recipe.fabric,
+                    // A piece cut from its own cloth (v2 ticket 35: a waistcoat's back).
+                    None => match drafted_piece.fabric.as_deref() {
+                        Some(key) if drafted_piece.own_fabric => {
+                            let name = names
+                                .get(LINING_FABRIC_NAME)
+                                .map_or("Lining", String::as_str);
+                            Some(self.preset_fabric(key, name, ids)?)
+                        }
+                        _ => recipe.fabric,
+                    },
                 }),
             }
             pieces.push(piece);
@@ -1467,6 +1476,28 @@ fn combined_options(recipe: &Recipe) -> BTreeMap<String, OptionValue> {
     options
 }
 
+/// The options to draft a recipe with, and the names of those that are there only because the
+/// recipe's size is a man's (v2 ticket 35): there a choice that the user did not make takes the
+/// template's `maleDefault`. They are not stored, so a change of the chart changes them too.
+fn sized_options(
+    recipe: &Recipe,
+    template: &Template,
+) -> (BTreeMap<String, OptionValue>, Vec<String>) {
+    let mut options = combined_options(recipe);
+    let male = matches!(&recipe.size, DesignSize::Chart { chart, .. }
+        if size_chart(chart).is_some_and(|c| c.kind == toile_avatar::BodyKind::Male));
+    let mut added = Vec::new();
+    if male {
+        for (name, choice) in &template.male_defaults {
+            if !options.contains_key(name) {
+                options.insert(name.clone(), OptionValue::Choice(choice.clone()));
+                added.push(name.clone());
+            }
+        }
+    }
+    (options, added)
+}
+
 /// True if two placements are the same, within the rounding of a file.
 fn same_placement(a: Option<&Placement>, b: Option<&Placement>) -> bool {
     const TOLERANCE: f64 = 1.0e-6;
@@ -1502,7 +1533,9 @@ fn draft_garment(
     measurements: &Measurements,
     changed: Option<&str>,
 ) -> Result<(Drafted, BTreeMap<String, OptionValue>), CommandError> {
-    let (mut drafted, options) = draft(template, measurements, combined_options(recipe), changed)?;
+    let (given, for_men) = sized_options(recipe, template);
+    let (mut drafted, mut options) = draft(template, measurements, given, changed)?;
+    options.retain(|name, _| !for_men.contains(name));
     if let Some(lining) = recipe.lining {
         crate::lining::add(&mut drafted, lining.shorter);
     }
@@ -1553,7 +1586,8 @@ fn resolved_options(recipe: &Recipe) -> Option<Resolved> {
     let base = template(&recipe.template)?;
     let measurements = recipe.size.measurements().ok()?;
     let merged = merged_template(base, recipe).ok()?;
-    let (drafted, _) = draft(&merged, &measurements, combined_options(recipe), None).ok()?;
+    let (given, _) = sized_options(recipe, &merged);
+    let (drafted, _) = draft(&merged, &measurements, given, None).ok()?;
     let offered = offered(base);
     let (own, rest): (Vec<_>, Vec<_>) = drafted
         .options

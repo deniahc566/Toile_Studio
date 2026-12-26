@@ -192,3 +192,8 @@ fn the_lining_of_a_skirt_stays_inside() {
 fn the_lining_of_a_dress_stays_inside() {
     inside("shift-dress", "S", false);
 }
+
+#[test]
+fn the_lining_of_a_waistcoat_stays_inside() {
+    inside("waistcoat", "M", false);
+}

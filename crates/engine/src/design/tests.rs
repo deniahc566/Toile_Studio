@@ -2182,3 +2182,88 @@ fn a_remake_does_not_move_a_fold_to_another_seam() {
         engine.apply(Command::Undo).unwrap();
     }
 }
+
+fn waistcoat(chart: &str, size: &str, options: &[(&str, &str)]) -> Snapshot {
+    let mut engine = Engine::new();
+    engine
+        .apply(Command::NewProject { name: "P".into() })
+        .unwrap();
+    engine
+        .apply(Command::AddDesign {
+            template: "waistcoat".into(),
+            size: DesignSize::Chart {
+                chart: chart.into(),
+                size: size.into(),
+            },
+            options: options
+                .iter()
+                .map(|(n, v)| ((*n).into(), OptionValue::Choice((*v).into())))
+                .collect(),
+            names: names(),
+        })
+        .unwrap();
+    engine.snapshot()
+}
+
+/// v2 ticket 35: every seam of the waistcoat has the same length on both sides, for women
+/// (princess seams) and men (a plain front) at every size.
+#[test]
+fn the_waistcoats_seams_have_the_same_length_on_both_sides() {
+    for (chart, shaping, pieces) in [("vn-women", "princess", 8), ("vn-men", "plain", 6)] {
+        for size in ["S", "M", "L", "XL"] {
+            let snapshot = waistcoat(chart, size, &[]);
+            let project = snapshot.project.as_ref().unwrap();
+            assert_eq!(project.pieces.len(), pieces, "{chart} {size}: {shaping}");
+            for seam in &project.seams {
+                let (a, b) = (seam.a.length, seam.b.length);
+                println!("{chart} {size} {}: {a:.1} {b:.1}", seam.tag);
+                assert!(
+                    (a - b).abs() < 4.0,
+                    "{chart} {size} {}: {a:.1} mm sewn to {b:.1} mm",
+                    seam.tag
+                );
+            }
+        }
+    }
+}
+
+/// v2 ticket 35: a man's size takes the plain front, a woman's the princess seams, and the
+/// panel shows which; a choice that the user made stays.
+#[test]
+fn the_waistcoats_front_follows_the_size_chart_until_the_user_chooses() {
+    let shaping = |snapshot: &Snapshot| {
+        let option = design(snapshot)
+            .options
+            .iter()
+            .find(|o| o.name == "shaping")
+            .unwrap();
+        match &option.kind {
+            crate::template::ResolvedOptionKind::Choice { value, .. } => value.clone(),
+            _ => panic!("a choice"),
+        }
+    };
+    assert_eq!(shaping(&waistcoat("vn-women", "M", &[])), "princess");
+    assert_eq!(shaping(&waistcoat("vn-men", "M", &[])), "plain");
+    let chosen = waistcoat("vn-men", "M", &[("shaping", "princess")]);
+    assert_eq!(shaping(&chosen), "princess");
+    assert_eq!(chosen.project.unwrap().pieces.len(), 8);
+}
+
+/// v2 ticket 35: the back is cut from the lining fabric, the rest from the design's.
+#[test]
+fn the_waistcoats_back_is_cut_from_its_own_cloth() {
+    let snapshot = waistcoat("vn-women", "M", &[]);
+    let project = snapshot.project.as_ref().unwrap();
+    let preset = |piece: &crate::PieceSnapshot| {
+        let fabric = project.fabrics.iter().find(|f| Some(f.id) == piece.fabric);
+        fabric.and_then(|f| f.preset.clone()).unwrap_or_default()
+    };
+    for piece in &project.pieces {
+        let expected = if piece.name.starts_with("back") {
+            "polyester-taffeta"
+        } else {
+            "wool-suiting"
+        };
+        assert_eq!(preset(piece), expected, "{}", piece.name);
+    }
+}
