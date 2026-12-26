@@ -199,8 +199,10 @@ export async function followChecks(h) {
     let steps = 0;
     let last = await info(page);
     const samples = [];
-    for (let i = 0; i < 12; i++) {
-      x -= box.width / 40;
+    // On a slow machine the first coarse mesh takes longer than twelve moves: the drag goes on,
+    // to and fro, until it is there (a release before it would leave nothing to wait for).
+    for (let i = 0; i < 12 || (coarse * 2 >= fine && i < 120); i++) {
+      x -= i < 12 || i % 2 ? box.width / 40 : -box.width / 40;
       await page.mouse.move(x, y);
       await page.waitForTimeout(250);
       const now = await info(page);
