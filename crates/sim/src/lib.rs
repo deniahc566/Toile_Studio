@@ -53,6 +53,7 @@ pub mod place;
 pub mod remesh;
 mod setup;
 pub mod sew;
+mod stiffen;
 pub mod strain;
 
 pub use body::Body;
@@ -72,3 +73,4 @@ pub use setup::{
     pack_normal, split_entry,
 };
 pub use sew::{ClothSeam, SewnSide, cloth_seams, unpin_sewn};
+pub use stiffen::interfacing;

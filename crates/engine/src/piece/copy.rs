@@ -29,6 +29,9 @@ impl Piece {
             .iter_mut()
             .for_each(|s| s.start = point(s.start));
         copy.fold = copy.fold.map(point);
+        for strip in &mut copy.interfaced_edges {
+            (strip.from, strip.to) = (point(strip.from), point(strip.to));
+        }
         copy.rekey_steps(point);
         copy.allowance.rekey(point);
         for line in &mut copy.internal_lines {

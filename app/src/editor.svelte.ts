@@ -32,6 +32,7 @@ import type {
   PleatId,
   PleatSnapshot,
   PointId,
+  Weight,
   PointSnapshot,
   Run,
   SeamId,
@@ -625,6 +626,16 @@ export class Editor implements EditHost, MarkHost, DartHost {
   /** Gives pieces a seam allowance, mm (0 to 100; 0: none). One undo step. */
   setAllowance(pieces: PieceId[], width: number): boolean {
     return pieces.length > 0 && this.#engine.dispatch({ type: 'setAllowance', pieces, width });
+  }
+
+  /** The interfacing of pieces (v2 ticket 27), or null: none. One undo step. */
+  setInterfacing(pieces: PieceId[], weight: Weight | null): boolean {
+    return pieces.length > 0 && this.#engine.dispatch({ type: 'setInterfacing', pieces, weight });
+  }
+
+  /** An interfaced strip along an outline segment, `width` mm wide, or (weight null) none. */
+  setEdgeInterfacing(segment: PointId, width: number, weight: Weight | null): boolean {
+    return this.#engine.dispatch({ type: 'setEdgeInterfacing', segment, width, weight });
   }
 
   /** Gives outline segments a seam allowance of their own, mm, or (null) their piece's again. One undo step. */

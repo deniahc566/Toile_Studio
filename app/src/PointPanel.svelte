@@ -15,6 +15,8 @@ the selection before the field loses the focus: the text must go to the point th
   import type { Editor } from './editor.svelte.js';
   import ElasticField from './allowance/ElasticField.svelte';
   import SegmentAllowanceField from './allowance/SegmentAllowanceField.svelte';
+  import InterfacingField from './interfacing/InterfacingField.svelte';
+  import { segmentAllowance } from './allowance/allowance.js';
   import FoldToggle from './fold/FoldToggle.svelte';
   import type { HandleEnd, PointId, SegmentKind } from './generated/toile_web.js';
   import { t } from './i18n/i18n.svelte.js';
@@ -140,6 +142,11 @@ the selection before the field loses the focus: the text must go to the point th
         {/if}
         <SegmentAllowanceField {editor} segment={id} />
         <ElasticField {editor} segment={id} />
+        <!-- An outline edge with an allowance of its own field: not a line, not the fold. -->
+        {#if segmentAllowance(editor, id)}
+          {@const of = editor.pieces.find((p) => p.points.some((q) => q.id === id))}
+          {#if of}<InterfacingField {editor} pieces={[of]} segment={id} />{/if}
+        {/if}
         <FoldToggle {editor} segment={id} />
         <div class="tl-section__actions">
           <Button icon={Plus} onclick={() => editor.insertPoint(id, 0.5)}>{t('undo.addPoint')}</Button>

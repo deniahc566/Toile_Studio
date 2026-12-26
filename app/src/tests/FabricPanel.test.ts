@@ -7,7 +7,8 @@ import FabricPanel from './FabricPanelHarness.svelte';
 import { Editor } from '../editor.svelte.js';
 import { EngineStore } from '../engine.svelte.js';
 import { bendingLengths, commonFabric, parseColor } from '../fabric/fabric.js';
-import { fabricPresets } from '../generated/toile_web.js';
+import { addDesign } from '../design/design.js';
+import { designTemplates, fabricPresets, sizeCharts } from '../generated/toile_web.js';
 import { openNodeEngine } from './wasm-node.js';
 
 const square = (x: number) => [
@@ -52,6 +53,25 @@ describe('fabric helpers (ticket 18)', () => {
 });
 
 describe('FabricPanel (ticket 18)', () => {
+  it('says that leggings in swim knit do not drape well (v2 ticket 37)', async () => {
+    const { engine, editor } = await setup();
+    const template = designTemplates().find((t) => t.id === 'leggings')!;
+    engine.dispatch(addDesign(template, sizeCharts()[0], 'Jersey'));
+    const design = project(engine).designs.find((d) => d.template === 'leggings')!;
+    const note = 'Leggings in swim knit can slide down, and a seam can stay open. The cotton–spandex jersey drapes them better.';
+    editor.select([design.pieces[0]]);
+    flushSync();
+    expect(screen.queryByText(note)).toBeNull();
+    engine.dispatch({ type: 'addFabric', preset: 'swim-knit', name: 'Swim', pieces: design.pieces });
+    flushSync();
+    expect(screen.getByText(note)).toBeTruthy();
+    // A piece that is not of the leggings: no note.
+    engine.dispatch({ type: 'addFabric', preset: 'swim-knit', name: 'Swim', pieces: [1] });
+    editor.select([1]);
+    flushSync();
+    expect(screen.queryByText(note)).toBeNull();
+  });
+
   it('adds a library fabric to the selected piece, edits it in one undo step per change, and deletes it', async () => {
     const { engine, editor, user } = await setup();
     await engine.core; // ready

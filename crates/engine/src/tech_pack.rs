@@ -182,6 +182,9 @@ pub struct TechPackPiece {
     pub darts: usize,
     /// The seam allowance of each edge, mm, in the order of the outline. The fold has none.
     pub edges: Vec<TechPackEdge>,
+    /// The interfacing of the piece and of strips along its edges (v2 ticket 27).
+    pub interfacing: Option<crate::interfacing::Weight>,
+    pub strips: Vec<crate::pattern::PatternStrip>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -684,6 +687,15 @@ fn piece_list(
                 group.cut += dp.cut;
                 group.mirrored |= dp.mirror;
                 group.names.push(pieces.name(&dp.key));
+                // The second copy's own interfacing is on the list too.
+                if let Some(piece) = pieces.get(&dp.key) {
+                    group.interfacing = group.interfacing.max(piece.interfacing());
+                    for strip in crate::pattern::strips_of(piece) {
+                        if !group.strips.contains(&strip) {
+                            group.strips.push(strip);
+                        }
+                    }
+                }
             }
             None => list.push(TechPackPiece {
                 key: dp.piece.clone(),
@@ -695,6 +707,10 @@ fn piece_list(
                 // A piece on the fold has the darts of its half twice.
                 darts: dp.darts.len() * if dp.fold.is_some() { 2 } else { 1 },
                 edges: edges_of(merged, dp),
+                interfacing: pieces.get(&dp.key).and_then(Piece::interfacing),
+                strips: pieces
+                    .get(&dp.key)
+                    .map_or_else(Vec::new, crate::pattern::strips_of),
             }),
         }
     }
@@ -830,7 +846,12 @@ fn edge_segments<'a>(def: &'a PieceDef, piece: &DraftedPiece) -> Vec<(&'a str, V
 }
 
 fn piece_def<'a>(merged: &'a Template, piece: &DraftedPiece) -> Option<&'a PieceDef> {
-    merged.pieces.iter().find(|p| p.key == piece.piece)
+    // A lining piece has its piece's edges.
+    let key = match piece.lines_piece {
+        Some(_) => piece.piece.strip_suffix(crate::lining::LINING_SUFFIX)?,
+        None => &piece.piece,
+    };
+    merged.pieces.iter().find(|p| p.key == key)
 }
 
 fn edges_of(merged: &Template, piece: &DraftedPiece) -> Vec<TechPackEdge> {

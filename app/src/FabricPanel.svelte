@@ -15,6 +15,7 @@ puts it on the pieces (one undo step).
 "Manage My fabrics" opens MyFabricsDialog (rename, delete).
 -->
 <script lang="ts">
+  import { withoutLinings } from './pieces.js';
   import Ruler from '@lucide/svelte/icons/ruler';
   import TriangleAlert from '@lucide/svelte/icons/triangle-exclamation-point';
   import Trash from '@lucide/svelte/icons/trash-2';
@@ -38,6 +39,7 @@ puts it on the pieces (one undo step).
     sameProperties,
     swatchName,
   } from './fabric/fabric.js';
+  import { softForLeggings } from './design/design.js';
   import { num, plain, t, type MessageKey } from './i18n/i18n.svelte.js';
   import MeasureFabricDialog from './fabric/MeasureFabricDialog.svelte';
   import { changedSinceMeasured, formatDate } from './fabric/measure.js';
@@ -65,6 +67,7 @@ puts it on the pieces (one undo step).
   /** The fabric of all the selected pieces: an ID, null (default), or undefined (different). */
   const common = $derived(commonFabric(pieces));
   const fabric = $derived(fabricById(fabrics, common));
+  const softLeggings = $derived(softForLeggings(pieces, engine.snapshot!.project!));
 
   let presets: FabricPreset[] = [];
   function library(): FabricPreset[] {
@@ -115,8 +118,11 @@ puts it on the pieces (one undo step).
   let managing = $state(false);
   let colorError: MessageKey | '' = $state('');
 
+  /** The selected pieces that a choice of fabric goes to (not the linings of a selected part). */
+  const toDress = () => withoutLinings(editor.selectedPieces).map((piece) => piece.id);
+
   function setFabric(value: string) {
-    const ids = editor.selected;
+    const ids = toDress();
     if (ids.length === 0) return;
     engine.dispatch({ type: 'setPieceFabric', pieces: ids, fabric: value === 'default' ? null : Number(value) });
   }
@@ -124,9 +130,9 @@ puts it on the pieces (one undo step).
   function addFabric(key: string) {
     if (key.startsWith('my:')) {
       const mine = myFabrics.items.find((f) => `my:${f.id}` === key);
-      if (mine) editor.addMyFabric(mine, editor.selected);
+      if (mine) editor.addMyFabric(mine, toDress());
     } else if (key) {
-      engine.dispatch({ type: 'addFabric', preset: key, name: presetName(key), pieces: editor.selected });
+      engine.dispatch({ type: 'addFabric', preset: key, name: presetName(key), pieces: toDress() });
     }
   }
 
@@ -191,6 +197,9 @@ puts it on the pieces (one undo step).
         <Button icon={Library} onclick={() => (managing = true)}>{t('fabric.manage')}</Button>
       {/if}
     </div>
+    {#if softLeggings}
+      <p class="note">{t('fabric.softForLeggings')}</p>
+    {/if}
 
     {#if fabric}
       {#each [fabric] as current (current.id)}
@@ -402,7 +411,7 @@ puts it on the pieces (one undo step).
       {/each}
     {/if}
   </InspectorSection>
-  <MeasureFabricDialog bind:open={measuring} {engine} pieces={editor.selected} {myFabrics} />
+  <MeasureFabricDialog bind:open={measuring} {engine} pieces={toDress()} {myFabrics} />
   <MyFabricsDialog bind:open={managing} {myFabrics} />
 {/if}
 

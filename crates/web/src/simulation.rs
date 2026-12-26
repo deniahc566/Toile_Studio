@@ -45,6 +45,7 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::Arc;
+use toile_engine::{Strip, Weight};
 
 use glam::DVec2;
 use js_sys::{Float32Array, Promise};
@@ -220,6 +221,8 @@ struct Built {
     /// The elastics of its edges and lines (v2 ticket 37): another one goes on from the cloth's
     /// state with a new rest shape.
     elastic: Vec<toile_engine::ElasticBand>,
+    /// v2 ticket 27: a change of it changes the cloth's stiffness.
+    interfacing: (Option<Weight>, Vec<Strip>),
     /// The internal lines with a fold angle (v2 ticket 23). Another angle drapes the cloth again
     /// from its start: a flat fold starts folded, which a drape in another shape cannot go on to.
     folds: Vec<(InternalLineId, f64)>,
@@ -270,6 +273,7 @@ impl Built {
             && self.warp == other.warp
             && self.layer == other.layer
             && self.elastic == other.elastic
+            && self.interfacing == other.interfacing
     }
 
     /// True if the cloth goes on from its state with this piece in place of `before`: the piece and
@@ -432,6 +436,21 @@ impl ViewportCanvas {
         if let BodyState::Ready(body, _) = &self.sim.body {
             setup = setup.with_body(body.clone());
         }
+        // A lining must not show through the seams (v2 ticket 27).
+        let lining = |id| core.piece(id).is_some_and(|piece| piece.is_lining());
+        // A stretch knit is skin-tight: an opening shows as a light line along the seam, so its
+        // seams are covered too (v2 ticket 37).
+        let knit =
+            |id| (core.piece_fabric(id)).is_some_and(|(fabric, _)| fabric.stretch_limit > 0.0);
+        let lined = setup.pieces.iter().any(|piece| lining(piece.piece));
+        if lined || setup.pieces.iter().any(|piece| knit(piece.piece)) {
+            setup = setup.with_seam_covers(lining);
+            if !lined {
+                // Only the knit's seams: a woven garment beside it is drawn as before.
+                let pieces = &setup.pieces;
+                setup.covers.retain(|c| knit(pieces[c.0 as usize].piece));
+            }
+        }
         (setup, seams.len())
     }
 
@@ -572,6 +591,10 @@ fn current_pieces(engine: &Engine) -> (Vec<Built>, usize, usize) {
                 warp: piece.grainline().warp(),
                 layer: piece.layer(),
                 elastic: piece.elastic_bands(),
+                interfacing: (
+                    piece.interfacing(),
+                    piece.interfaced_edges().copied().collect(),
+                ),
                 folds: folds_of(piece),
                 pressed: pressed_of(piece),
             });
@@ -1336,6 +1359,7 @@ mod tests {
             warp: Point::new(0.0, 1.0),
             layer: 0,
             elastic: Vec::new(),
+            interfacing: (None, Vec::new()),
             folds: Vec::new(),
             pressed: Vec::new(),
         }

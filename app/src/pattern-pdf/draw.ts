@@ -1,6 +1,7 @@
 // What the pattern PDF draws (v2 ticket 09): a piece at each size, the instructions with the test
 // square, the legend, the page map, and the marks round each page. All mm, y down.
 
+import { WEIGHT_WORD } from '../interfacing/interfacing.js';
 import type { MessageValues } from '@toile/ui';
 import { num, type MessageKey } from '../i18n/i18n.svelte.js';
 import type { Pattern, PatternPiece, PatternVariant } from '../generated/toile_web.js';
@@ -56,6 +57,15 @@ export function cutLabel(job: Job, piece: PatternPiece): string {
   if (piece.onFold) return job.tr('pdf.cutFold', values);
   if (piece.mirrored && piece.cut > 2) return job.tr('pdf.cutPairs', values);
   return piece.mirrored && piece.cut > 1 ? job.tr('pdf.cutMirrored', values) : job.tr('pdf.cut', values);
+}
+
+/** The interfacing of a piece and of strips along its edges (v2 ticket 27). */
+export function interfacingLabels(job: Job, piece: PatternPiece): string[] {
+  const weight = (w: keyof typeof WEIGHT_WORD) => job.tr(WEIGHT_WORD[w]);
+  return [
+    ...(piece.interfacing ? [job.tr('pdf.interfacing', { weight: weight(piece.interfacing) })] : []),
+    ...piece.strips.map((s) => job.tr('pdf.interfacingStrip', { width: Math.round(s.width), weight: weight(s.weight) })),
+  ];
 }
 
 // --- one piece ------------------------------------------------------------------------------
@@ -271,6 +281,7 @@ function drawLabels(c: Content, job: Job, piece: PatternPiece, dx: number, dy: n
   const lines: [string, number, boolean][] = [
     [pieceTitle(piece), 4.2, true],
     [cutLabel(job, piece), 3.2, false],
+    ...interfacingLabels(job, piece).map((text): [string, number, boolean] => [text, 3, false]),
   ];
   const width = Math.max(...lines.map(([text, size]) => job.font.width(text, size)));
   const height = lines.reduce((sum, [, size]) => sum + size * 1.5, 0);

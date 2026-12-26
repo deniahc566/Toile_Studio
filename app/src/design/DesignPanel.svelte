@@ -8,12 +8,12 @@ It shows, as the Avatar section, when no piece is selected. A design whose piece
 detached: the panel says so and has no fields. Ticket v2 03 moves it into the new editor.
 -->
 <script lang="ts">
-  import { InspectorSection, NumberField, Prop, SegmentedControl, Select } from '@toile/ui';
+  import { Button, InspectorSection, NumberField, Prop, SegmentedControl, Select } from '@toile/ui';
   import type { Editor } from '../editor.svelte.js';
   import type { EngineStore } from '../engine.svelte.js';
   import { sizeCharts, type DesignOption, type DesignSnapshot } from '../generated/toile_web.js';
   import { t } from '../i18n/i18n.svelte.js';
-  import { attachName, chartSize, detailName, detailOptions, setDetail, setDetailOption, setOption, shownDesign, softForPleats, templateName, templateText } from './design.js';
+  import { attachName, chartSize, detailName, detailOptions, setDetail, setDetailOption, setLining, maxLining, NEW_LINING, setOption, shownDesign, softForPleats, templateName, templateText } from './design.js';
 
   let { editor, engine }: { editor: Editor; engine: EngineStore } = $props();
 
@@ -45,6 +45,10 @@ detached: the panel says so and has no fields. Ticket v2 03 moves it into the ne
   function chooseDetail(target: DesignSnapshot, kind: string, id: string) {
     const current = target.attach.find((a) => a.kind === kind)?.detail ?? '';
     if (id !== current) engine.dispatch(setDetail(target, kind, id === '' ? null : id));
+  }
+
+  function lining(target: DesignSnapshot, shorter: number | null) {
+    engine.dispatch(setLining(target, shorter));
   }
 
   function setDetailNumber(target: DesignSnapshot, kind: string, option: DesignOption, value: number) {
@@ -123,6 +127,30 @@ detached: the panel says so and has no fields. Ticket v2 03 moves it into the ne
           </Prop>
         {/if}
       {/each}
+      {#if design.lining}
+        {#if design.lining.shorter === undefined || design.lining.shorter === null}
+          <p class="note">{t('design.liningSlow')}</p>
+          <div class="tl-section__actions">
+            <Button onclick={() => lining(design, NEW_LINING)}>{t('undo.addLining')}</Button>
+          </div>
+        {:else}
+          <Prop label={t('design.liningShorter')}>
+            <NumberField
+              aria-label={t('design.liningShorter')}
+              unit="cm"
+              min={0}
+              max={maxLining()}
+              step={0.5}
+              precision={1}
+              value={design.lining.shorter / 10}
+              onchange={(value) => lining(design, value * 10)}
+            />
+          </Prop>
+          <div class="tl-section__actions">
+            <Button variant="quiet-danger" onclick={() => lining(design, null)}>{t('undo.removeLining')}</Button>
+          </div>
+        {/if}
+      {/if}
       <p class="note">{t('design.note')}</p>
     {/if}
   </InspectorSection>

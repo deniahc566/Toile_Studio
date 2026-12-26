@@ -150,6 +150,16 @@ pub struct DraftedPiece {
     pub segment_allowances: Vec<(usize, f64)>,
     /// Outline segments with an elastic (v2 ticket 37): the segment and its ratio.
     pub segment_elastics: Vec<(usize, f64)>,
+    /// The interfacing of the whole piece and of single segments: segment, width (mm), weight
+    /// (v2 ticket 27).
+    pub interfacing: Option<crate::interfacing::Weight>,
+    pub strips: Vec<(usize, f64, crate::interfacing::Weight)>,
+    /// The pattern has the interfacing, the 3D view does not drape it.
+    pub interfacing_not_draped: bool,
+    /// The piece takes a lining (v2 ticket 27).
+    pub lining: Option<crate::lining::DraftedLining>,
+    /// The key of the piece that this one is the lining of.
+    pub lines_piece: Option<String>,
     /// Notches: a segment's index and the fraction of its arc length.
     pub notches: Vec<(usize, f64)>,
     /// The grain angle, degrees (as `Command::SetGrainAngle`).
@@ -712,6 +722,36 @@ impl Template {
                 }
             }
         }
+        let mut strips = Vec::new();
+        for (edge, width, weight) in &piece.strips {
+            let edge = &piece.edges[*edge];
+            let at_width = format!("{at}.interfacedEdges.{}", edge.name);
+            let width = state.eval(width, &at_width)? * 10.0;
+            let range = crate::interfacing::MIN_STRIP_WIDTH..=crate::interfacing::MAX_STRIP_WIDTH;
+            if !range.contains(&width) {
+                return Err(error(
+                    at_width,
+                    TemplateErrorKind::Invalid(format!(
+                        "an interfaced strip is from 0.5 to 30 cm wide (it is {width:.0} mm)"
+                    )),
+                ));
+            }
+            for index in span(edge.from, edge.to, n) {
+                strips.push((index, width, *weight));
+            }
+        }
+        let lining = piece.lining.as_ref().map(|(sewn, hem)| {
+            let edge = |e: usize| &piece.edges[e];
+            crate::lining::DraftedLining {
+                sewn: sewn.iter().map(|&e| (edge(e).from, edge(e).to)).collect(),
+                hem: hem.map_or_else(Vec::new, |e| {
+                    let (from, to) = (edge(e).from, edge(e).to);
+                    let mut points = span(from, to, n);
+                    points.push(to);
+                    points
+                }),
+            }
+        });
         let mut notches = Vec::new();
         for (k, notch) in piece.notches.iter().enumerate() {
             let at_notch = format!("{at}.notches[{k}].at");
@@ -783,6 +823,11 @@ impl Template {
             allowance: piece.allowance * 10.0,
             segment_allowances,
             segment_elastics,
+            interfacing: piece.interfacing,
+            interfacing_not_draped: piece.interfacing_not_draped,
+            strips,
+            lining,
+            lines_piece: None,
             notches,
             lines: Vec::new(),
             grain: piece.grain,
@@ -1458,6 +1503,9 @@ fn mirror_piece(piece: &mut DraftedPiece) {
     for (segment, _) in &mut piece.segment_elastics {
         *segment = n - 1 - *segment;
     }
+    for (segment, _, _) in &mut piece.strips {
+        *segment = n - 1 - *segment;
+    }
     for (segment, fraction) in &mut piece.notches {
         *segment = n - 1 - *segment;
         *fraction = 1.0 - *fraction;
@@ -1475,6 +1523,13 @@ fn mirror_piece(piece: &mut DraftedPiece) {
         // so it flips; a box pleat reads the same both ways.
         pleat.points = pleat.points.iter().rev().map(|&i| image(i)).collect();
         pleat.reverse ^= pleat.kind == PleatKind::Knife;
+    }
+    if let Some(lining) = &mut piece.lining {
+        // Each edge and the hem run the other way round.
+        for edge in &mut lining.sewn {
+            *edge = (image(edge.1), image(edge.0));
+        }
+        lining.hem = lining.hem.iter().rev().map(|&i| image(i)).collect();
     }
     piece.grain = -piece.grain + 0.0;
     piece.mirror = true;

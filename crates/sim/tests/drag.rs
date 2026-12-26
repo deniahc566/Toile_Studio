@@ -81,6 +81,7 @@ fn piece(mesh: &Mesh, x0: f32, fabric: Fabric, pins: Pins) -> ClothPiece<'_> {
         gravity_start: None,
         layer: 0,
         elastic: Vec::new(),
+        interfacing: Vec::new(),
     }
 }
 

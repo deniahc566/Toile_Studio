@@ -210,6 +210,14 @@ function cutNote(piece: PatternPiece): string {
   return piece.cut > 2 ? `CUT ${piece.cut}, HALF OF THEM TURNED OVER` : `CUT ${piece.cut}, ONE TURNED OVER`;
 }
 
+/** The interfacing of a piece (v2 ticket 27); the inner side of a strip is on the internal layer. */
+function interfacingNotes(piece: PatternPiece): string[] {
+  return [
+    ...(piece.interfacing ? [`Annotation: INTERFACING ${piece.interfacing.toUpperCase()}`] : []),
+    ...piece.strips.map((s) => `Annotation: INTERFACING ${Math.round(s.width)} MM ${s.weight.toUpperCase()}`),
+  ];
+}
+
 function writeBlock(dxf: Dxf, name: string, shape: Shape, texts: string[], flavor: DxfFlavor): void {
   dxf.entity('BLOCK', '0');
   dxf.pair(2, name);
@@ -292,6 +300,7 @@ export function makePatternDxf(options: DxfOptions): string {
         `Quantity: ${quantity(piece, flavor)}`,
         ...(material ? [`Material: ${material}`] : []),
         `Annotation: ${cutNote(piece)}`,
+        ...interfacingNotes(piece),
         ...(variant.buttons.length > 0 ? [`Annotation: ${variant.buttons.length} BUTTON PLACES, ${variant.buttons[0][2]} MM`] : []),
       ];
       writeBlock(blocks, name, shapes[i][k], texts, flavor);

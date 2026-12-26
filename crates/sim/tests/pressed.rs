@@ -652,6 +652,7 @@ fn skirt(options: &Skirt, name: &str, report: bool) -> Rest {
             gravity_start: Some(0.0),
             layer: 0,
             elastic: Vec::new(),
+            interfacing: Vec::new(),
         })
         .collect();
 

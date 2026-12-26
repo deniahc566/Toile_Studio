@@ -128,6 +128,7 @@ pub fn piece(
         gravity_start: None,
         layer: 0,
         elastic: Vec::new(),
+        interfacing: Vec::new(),
     }
 }
 
