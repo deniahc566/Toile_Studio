@@ -147,7 +147,7 @@ describe('the outlines of a DXF', () => {
   });
 });
 
-const TEMPLATES = ['t-shirt', 'shirt', 'a-line-skirt', 'shift-dress'];
+const TEMPLATES = ['t-shirt', 'shirt', 'a-line-skirt', 'shift-dress', 'waistcoat'];
 
 // The engine drafts each template at every size: more than 5 s on a busy machine.
 describe('the DXF of a pattern', { timeout: 60_000 }, () => {
@@ -176,8 +176,10 @@ describe('the DXF of a pattern', { timeout: 60_000 }, () => {
           sizes.forEach((size, k) => {
             const [name, block] = list[i * sizes.length + k];
             const label = piece.names.join(' / ');
-            expect(texts(block)).toEqual(expect.arrayContaining([`Piece Name: ${asciiText(label)}`, `Size: ${size}`, 'Material: Vai tho x det']));
             const engine = at[k].project.pieces.find((p) => p.name === piece.name)!;
+            // A piece's own fabric (the waistcoat's back), else the design's.
+            const own = at[k].project.fabrics.find((f) => f.id === engine.fabric)?.name;
+            expect(texts(block)).toEqual(expect.arrayContaining([`Piece Name: ${asciiText(label)}`, `Size: ${size}`, `Material: ${asciiText(own ?? 'Vải thô · dệt')}`]));
             const of = (layer: string, type = 'POLYLINE') => block.filter((e) => e.layer === layer && e.type === type);
             const boundary = of('1')[0];
             const mirror = of('6', 'LINE')[0];

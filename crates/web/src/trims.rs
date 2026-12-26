@@ -351,8 +351,11 @@ impl ViewportCanvas {
         let cover = (self.under_covered.as_ref())
             .or_else(|| resting.and_then(|(_, drape)| drape.covered().map(|c| c.1)));
         for (index, piece) in self.placed.under().enumerate() {
+            if !on_trim(piece.piece) {
+                continue;
+            }
             let mesh = (self.sim.under.as_deref()).and_then(|u| u.trim_mesh(piece.piece, cover));
-            if let Some((triangles, covered)) = mesh.filter(|_| on_trim(piece.piece)) {
+            if let Some((triangles, covered)) = mesh {
                 geometry.insert(
                     piece.piece,
                     PieceGeometry {

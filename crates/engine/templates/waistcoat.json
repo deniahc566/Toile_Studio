@@ -5,6 +5,7 @@
  "version": 1,
  "fabric": "wool-suiting",
  "remakeFromPlacement": true,
+ "noLining": "design.liningWaistcoat",
  "sources": {
   "thuvientrithuc": {
    "title": "Học cắt may cơ bản: áo tay căn bản, nách cong, không ben, cổ tròn",

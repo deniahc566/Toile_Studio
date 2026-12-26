@@ -39,7 +39,8 @@
 //! for a man's size chart (`"maleDefault": "plain"`). A piece with `"ownFabric": true` is cut from
 //! its own `fabric` in a design, not from the design's. A template with
 //! `"remakeFromPlacement": true` drapes a remade design from its placement and does not carry the
-//! old cloth over (a deep armhole stays caught under the shoulder when it is carried).
+//! old cloth over (a deep armhole stays caught under the shoulder when it is carried). A template
+//! whose garment takes no lining can say why with `"noLining"`, the key of the app's message.
 //!
 //! A seam with `"closure": true` is closed with buttons, not sewn (a button front): the cloth joins
 //! its sides, the tech pack lists it apart from the seams.
@@ -612,6 +613,9 @@ pub struct Template {
     /// A new size starts the cloth from its placement (`"remakeFromPlacement": true`, v2 ticket
     /// 35): carried over from the smaller body, a deep armhole stays caught under the shoulder.
     pub remake_from_placement: bool,
+    /// A garment that takes no lining says why (`"noLining"`, v2 ticket 35): the key of the
+    /// app's message.
+    pub no_lining: Option<String>,
     /// The file's JSON, kept to add details to it ([`Template::with_details`]).
     pub(crate) json: Value,
     /// The dependency graph's nodes in an order where each comes after the ones it uses.
@@ -698,6 +702,7 @@ impl Template {
             "splits",
             "marks",
             "remakeFromPlacement",
+            "noLining",
         ])?;
         let mut template = Template {
             id,
@@ -717,6 +722,7 @@ impl Template {
             marks,
             male_defaults: std::mem::take(&mut builder.male_defaults),
             remake_from_placement: root.optional_bool("remakeFromPlacement")?.unwrap_or(false),
+            no_lining: root.optional_string("noLining")?.map(str::to_owned),
             json: value.clone(),
             order: Vec::new(),
             names: HashMap::new(),
@@ -730,6 +736,7 @@ impl Template {
     /// them): its name, its options and choices, its pieces, measurements, values and edges.
     pub fn text_keys(&self) -> Vec<String> {
         let mut keys = vec![format!("template.{}", self.id)];
+        keys.extend(self.no_lining.clone());
         for option in &self.options {
             keys.push(format!("designOption.{}", option.name));
             if let OptionKind::Choice { choices, .. } = &option.kind {

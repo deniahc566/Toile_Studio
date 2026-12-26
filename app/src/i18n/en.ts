@@ -1510,7 +1510,7 @@ export const en = {
   'designValue.turn': 'Dart turn angle',
   'designValue.backWaistIn': 'Center back waist suppression',
   'designValue.sideBackLength': 'Back side seam length',
-  'designValue.sideDrop': 'Side drop below the armhole',
+  'designValue.sideDrop': 'Armhole below the bust point',
   'designValue.frontSideDown': 'Front side length',
   'designValue.frontHemLevel': 'Front hem line',
   'designValue.tipLevel': 'Down to the front point',

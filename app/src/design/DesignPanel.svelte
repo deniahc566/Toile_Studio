@@ -12,7 +12,7 @@ detached: the panel says so and has no fields. Ticket v2 03 moves it into the ne
   import type { Editor } from '../editor.svelte.js';
   import type { EngineStore } from '../engine.svelte.js';
   import { sizeCharts, type DesignOption, type DesignSnapshot } from '../generated/toile_web.js';
-  import { t } from '../i18n/i18n.svelte.js';
+  import { t, type MessageKey } from '../i18n/i18n.svelte.js';
   import { attachName, chartSize, detailName, detailOptions, setDetail, setDetailOption, setLining, maxLining, NEW_LINING, setOption, shownDesign, softForPleats, templateName, templateText } from './design.js';
 
   let { editor, engine }: { editor: Editor; engine: EngineStore } = $props();
@@ -127,6 +127,9 @@ detached: the panel says so and has no fields. Ticket v2 03 moves it into the ne
           </Prop>
         {/if}
       {/each}
+      {#if design.noLining}
+        <p class="note">{t(design.noLining as MessageKey)}</p>
+      {/if}
       {#if design.lining}
         {#if design.lining.shorter === undefined || design.lining.shorter === null}
           <p class="note">{t('design.liningSlow')}</p>

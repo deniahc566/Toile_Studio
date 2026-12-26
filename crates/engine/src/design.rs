@@ -225,6 +225,10 @@ pub struct DesignSnapshot {
     /// template, or detached).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub lining: Option<LiningSnapshot>,
+    /// Why the template takes no lining (`"noLining"`, v2 ticket 35): the key of the app's
+    /// message for it.
+    #[serde(rename = "noLining", skip_serializing_if = "Option::is_none")]
+    pub no_lining: Option<String>,
     pub fabric: Option<FabricId>,
     /// True if a change of the recipe makes the pieces again; false: detached.
     pub live: bool,
@@ -1020,6 +1024,10 @@ impl Project {
                     attach,
                     trims,
                     lining,
+                    no_lining: recipe
+                        .filter(|_| design.is_live())
+                        .and_then(|r| template(&r.template))
+                        .and_then(|t| t.no_lining.clone()),
                     fabric: recipe.and_then(|r| r.fabric),
                     live: design.is_live(),
                     shown: Some(design.id) == shown,
@@ -1484,8 +1492,8 @@ fn sized_options(
     template: &Template,
 ) -> (BTreeMap<String, OptionValue>, Vec<String>) {
     let mut options = combined_options(recipe);
-    let male = matches!(&recipe.size, DesignSize::Chart { chart, .. }
-        if size_chart(chart).is_some_and(|c| c.kind == toile_avatar::BodyKind::Male));
+    let male =
+        (recipe.size.measurements().ok()).is_some_and(|m| m.kind == toile_avatar::BodyKind::Male);
     let mut added = Vec::new();
     if male {
         for (name, choice) in &template.male_defaults {

@@ -203,6 +203,9 @@ impl ViewportCanvas {
     /// The view's pieces and trims are made again before it draws.
     pub(crate) fn drop_drape(&mut self) {
         self.placed.invalidate();
+        // The trims too: the pieces' key alone may come out as before (a paused cloth), and the
+        // trims of the pictures would stay.
+        self.trim_key = None;
         self.trim_key = None;
         self.studio_shown = None;
     }

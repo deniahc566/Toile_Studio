@@ -2244,6 +2244,24 @@ fn the_waistcoats_front_follows_the_size_chart_until_the_user_chooses() {
     };
     assert_eq!(shaping(&waistcoat("vn-women", "M", &[])), "princess");
     assert_eq!(shaping(&waistcoat("vn-men", "M", &[])), "plain");
+    // A man's own measurements (one of the chart's changed) keep the plain front.
+    let mut engine = Engine::new();
+    engine
+        .apply(Command::NewProject { name: "P".into() })
+        .unwrap();
+    let mut measurements = crate::template::size_chart("vn-men")
+        .and_then(|c| c.measurements("M"))
+        .unwrap();
+    measurements.waist += 1.0;
+    engine
+        .apply(Command::AddDesign {
+            template: "waistcoat".into(),
+            size: DesignSize::Body { measurements },
+            options: Default::default(),
+            names: names(),
+        })
+        .unwrap();
+    assert_eq!(shaping(&engine.snapshot()), "plain");
     let chosen = waistcoat("vn-men", "M", &[("shaping", "princess")]);
     assert_eq!(shaping(&chosen), "princess");
     assert_eq!(chosen.project.unwrap().pieces.len(), 8);
@@ -2270,6 +2288,11 @@ fn the_waistcoat_takes_no_lining_yet() {
             .unwrap();
         let snapshot = engine.snapshot();
         assert_eq!(design(&snapshot).lining, None, "{chart}");
+        assert_eq!(
+            design(&snapshot).no_lining.as_deref(),
+            Some("design.liningWaistcoat"),
+            "{chart}"
+        );
         let refused = engine.apply(Command::SetDesignLining {
             design: design(&snapshot).id,
             shorter: Some(30.0),

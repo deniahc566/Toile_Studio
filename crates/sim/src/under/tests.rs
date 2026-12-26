@@ -150,3 +150,24 @@ fn the_inner_garment_is_pressed_to_the_body_where_the_outer_one_covers_it() {
         }
     }
 }
+
+/// v2 ticket 35: covered cloth is left out of the drawing only where the outer cloth is near
+/// (`STANDS_OFF`): farther off, one can see in under it. It is covered all the same (its trims
+/// are not drawn).
+#[test]
+fn covered_cloth_far_under_the_outer_one_stays_in_the_drawing() {
+    let body = body();
+    let inner = tube(0.13, 0.4, 0.7);
+    let count = |outer: &ClothSetup| {
+        let drawn = cover(&body, &inner, &inner.positions, outer, &outer.positions);
+        (
+            drawn.hidden.iter().filter(|&&h| h).count(),
+            drawn.covered.iter().filter(|&&c| c).count(),
+        )
+    };
+    let (hidden, covered) = count(&tube(0.13 + STANDS_OFF - 0.002, 0.2, 0.9));
+    assert!(hidden > 0 && covered > 0, "{hidden} {covered}");
+    let (hidden, covered) = count(&tube(0.13 + STANDS_OFF + 0.002, 0.2, 0.9));
+    assert_eq!(hidden, 0);
+    assert!(covered > 0);
+}
