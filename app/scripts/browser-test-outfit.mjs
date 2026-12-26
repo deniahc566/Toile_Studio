@@ -22,15 +22,30 @@ export async function outfitChecks(h) {
       null,
       { timeout: 30_000 },
     );
-  const rest = (page) =>
-    page.waitForFunction(
-      (sel) => {
-        const canvas = document.querySelector(sel);
-        return canvas?.dataset.simulation === 'rest' && canvas.dataset.placed === '0';
-      },
-      CANVAS_3D,
-      { timeout: DRAPE },
-    );
+  /**
+   * The cloth is at rest, and still the same cloth a second later: just after a change the canvas
+   * shows the rest of the cloth before it for a moment, until the app builds the new one.
+   */
+  const rest = async (page) => {
+    const until = Date.now() + DRAPE;
+    for (;;) {
+      await page.waitForFunction(
+        (sel) => {
+          const canvas = document.querySelector(sel);
+          return canvas?.dataset.simulation === 'rest' && canvas.dataset.placed === '0';
+        },
+        CANVAS_3D,
+        { timeout: Math.max(until - Date.now(), 1) },
+      );
+      const { builds } = await info(page);
+      await page.waitForTimeout(1000);
+      const same = await page.evaluate(
+        ([sel, builds]) => document.querySelector(sel)?.dataset.simulation === 'rest' && window.__toileSimulation.info().builds === builds,
+        [CANVAS_3D, builds],
+      );
+      if (same) return;
+    }
+  };
   const info = (page) => page.evaluate(() => window.__toileSimulation.info());
   const strip = (page) => page.locator('section.strip');
   const shownName = (page) => strip(page).locator('li.design[aria-current="true"] .name').innerText();
