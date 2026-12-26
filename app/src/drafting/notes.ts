@@ -416,6 +416,7 @@ export const NOTES_VI: Readonly<Record<string, string>> = {
   'a quarter of the hip, narrower than the body': 'một phần tư vòng mông, hẹp hơn cơ thể',
   'around one leg at the crotch line, narrower than the body': 'vòng một ống ở ngang đáy, hẹp hơn cơ thể',
   "around one leg half way to the knee, from the avatar's legs at the four sizes": 'vòng một ống ở giữa đùi, lấy từ chân ma-nơ-canh ở bốn cỡ',
+  'the back crotch point is a little lower, so that the two inseams are the same length': 'đỉnh đũng thân sau thấp hơn một chút, để hai đường may trong ống dài bằng nhau',
   "around the knee, from the avatar's legs, which follow the thigh and the height below the knee": 'vòng gối, lấy từ chân ma-nơ-canh: dưới gối, chân đổi theo vòng đùi và chiều cao',
   "around the calf, from the avatar's legs, which follow the thigh and the height below the knee": 'vòng bắp chân, lấy từ chân ma-nơ-canh: dưới gối, chân đổi theo vòng đùi và chiều cao',
   "around the ankle, from the avatar's legs, which follow the thigh and the height below the knee": 'vòng cổ chân, lấy từ chân ma-nơ-canh: dưới gối, chân đổi theo vòng đùi và chiều cao',

@@ -32,6 +32,7 @@
     {"name": "frontDip", "value": 0.5, "source": {"ref": "assumed", "note": "the front waist a little lower at the center"}},
     {"name": "seatSlant", "value": 1.5, "source": {"ref": "assumed", "note": "the center back leans in toward the waist, for the seat"}},
     {"name": "thighShift", "value": 1, "source": {"ref": "assumed", "note": "the back panel is wider than the front at the thigh"}},
+    {"name": "backDrop", "value": 0.7, "source": {"ref": "assumed", "note": "the back crotch point is a little lower, so that the two inseams are the same length"}},
     {"name": "elasticRatio", "value": 0.9, "source": {"ref": "assumed", "note": "the elastic is 90 % of the waist edge, so that it grips"}}
   ],
   "points": [
@@ -61,7 +62,7 @@
     {"name": "BLi", "x": "legCentre - calfGirth / 4", "y": "calfDrop", "source": {"ref": "assumed", "note": "the inseam at the calf"}},
     {"name": "BKi", "x": "legCentre - kneeGirth / 4", "y": "kneeDrop", "source": {"ref": "assumed", "note": "the inseam at the knee"}},
     {"name": "BMi", "x": "legCentre + midGirth / 4 - (midGirth / 2 + thighShift)", "y": "midDrop", "source": {"ref": "assumed", "note": "the inseam half way to the knee"}},
-    {"name": "BX", "x": "-backExtension", "y": "crotchDepth", "source": {"ref": "assumed", "note": "the crotch point"}},
+    {"name": "BX", "x": "-backExtension", "y": "crotchDepth + backDrop", "source": {"ref": "assumed", "note": "the crotch point"}},
     {"name": "BHc", "x": 0, "y": "hipDepth", "source": {"ref": "assumed", "note": "the center at the hip line: the crotch curve begins"}}
   ],
   "pieces": [
