@@ -980,7 +980,9 @@ impl Shape {
         // very full thigh keeps its size there).
         let t = (hip.y - HIP_CONE_END) / (hip.y - knee.y);
         let radius = self.thigh_top_radius();
-        let at_end = (radius + (0.050 * self.base.leg - radius) * t).max(0.92 * radius);
+        let along = radius + (0.050 * self.base.leg - radius) * t;
+        let full = smoothstep([0.098, 0.115], radius).0;
+        let at_end = along + (0.92 * radius - along).max(0.0) * full;
         let cone = round_cone(p, hip, hip.lerp(knee, t), radius, at_end);
         // It is deeper than wide, and flush with the belly and the seat.
         let upper = ellipsoid(
