@@ -75,6 +75,14 @@ export interface SimulationHost {
   readonly pending?: boolean;
 }
 
+/** The designs of the project, for a garment that is worn over another one (v2 ticket 34). */
+export interface OutfitHost {
+  /** The design on screen. */
+  shown(): { id: number; name: string } | null;
+  name(design: number): string;
+  show(design: number): void;
+}
+
 /** Turns meshing on while the simulation needs meshes (MeshStore). */
 export interface MeshNeed {
   setNeeded(needed: boolean): void;
@@ -165,6 +173,11 @@ export class Simulation {
   errorKey: MessageKey | null = $state(null);
   /** Without WebGPU (ticket 41): the CPU solver's time for one frame of this cloth, ms, once measured; else null. */
   cpuFrameMs: number | null = $state(null);
+  /** The name of the inner garment that drapes first, while it does (v2 ticket 34). */
+  under: string | null = $state(null);
+  /** How often the inner garment of this outer one was draped without use. */
+  #underTries = 0;
+  #outfit: OutfitHost | null;
 
   /** Why the cloth cannot be simulated, for the user in the language in use, or null. */
   get error(): string | null {
@@ -194,7 +207,8 @@ export class Simulation {
   /** The fastest vertex in the motion readings since the last build, m/s (the test hook). */
   #fastest = 0;
 
-  constructor(host: SimulationHost, engine: () => Engine | null, meshes: MeshNeed) {
+  constructor(host: SimulationHost, engine: () => Engine | null, meshes: MeshNeed, outfit: OutfitHost | null = null) {
+    this.#outfit = outfit;
     this.#host = host;
     this.#engine = engine;
     this.#meshes = meshes;
@@ -210,6 +224,7 @@ export class Simulation {
 
   /** The status bar text: "Preparing the avatar" while the first Simulate waits for the collision field. */
   get label(): string {
+    if (this.under !== null) return t('cloth.under', { name: this.under });
     return t(this.state === 'waiting' && this.#host.pending ? preparingLabel : simulationLabels[this.state]);
   }
 
@@ -280,6 +295,12 @@ export class Simulation {
     const engine = this.#engine();
     if (!canvas || !engine) return;
     const sync = canvas.clothSync(engine);
+    if (sync === 'under') {
+      // Not twice over: then the outer garment waits.
+      if (this.under === null && this.#underTries < 2) void this.#drapeUnder(engine);
+      this.state = 'waiting';
+      return;
+    }
     if (sync === 'switch') {
       this.#switch(canvas, engine);
       return;
@@ -356,6 +377,39 @@ export class Simulation {
     else this.#host.requestFrame();
   }
 
+  /**
+   * The design on screen is worn over another one that has no drape (v2 ticket 34): shows that
+   * one until its cloth is at rest, keeps its drape and comes back. Stops if the person chooses
+   * a design meanwhile.
+   */
+  async #drapeUnder(engine: Engine) {
+    const outfit = this.#outfit;
+    const outer = outfit?.shown();
+    const inner = engine.outfitWaits?.();
+    if (!outfit || !outer || inner === undefined) return;
+    this.under = outfit.name(inner);
+    this.#underTries += 1;
+    try {
+      // After the sync that found it.
+      await Promise.resolve();
+      outfit.show(inner);
+      while (outfit.shown()?.id === inner && !this.errorKey) {
+        await new Promise((resolve) => setTimeout(resolve, 100));
+        const canvas = this.#current();
+        const now = this.#engine();
+        if (this.state === 'paused' || this.state === 'off') this.play();
+        if (this.state !== 'rest' || !canvas || !now || canvas.clothSync(now) !== 'current') continue;
+        await this.keepShown();
+        if (outfit.shown()?.id !== inner) return;
+        this.under = null;
+        outfit.show(outer.id);
+        return;
+      }
+    } finally {
+      this.under = null;
+    }
+  }
+
   /** Pauses while the page is hidden. Returns a function that stops listening. */
   attach(): () => void {
     const onVisibility = () => {
@@ -387,6 +441,7 @@ export class Simulation {
       return;
     }
     this.#canvas = canvas;
+    if (info.vertices > 0 && engine.outfitWaits?.() === undefined && this.under === null) this.#underTries = 0;
     this.vertices = info.vertices;
     this.#frames = 0;
     this.#builds += 1;

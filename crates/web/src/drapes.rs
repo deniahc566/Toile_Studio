@@ -39,6 +39,10 @@ pub(crate) struct Drape {
     pub(crate) body: Measurements,
     /// The cloth was at rest. A design left before that is draped again for the line sheet.
     pub(crate) settled: bool,
+    /// A number of its own (v2 ticket 34): a garment draped over it says which.
+    pub(crate) stamp: u64,
+    /// The inner garment it was draped over, if it is the outer one of an outfit.
+    pub(crate) over: Option<std::rc::Rc<crate::outfit::Under>>,
 }
 
 impl Drape {
@@ -51,6 +55,7 @@ impl Drape {
             + size_of_val(&*setup.triangles)
             + size_of_val(&*setup.springs)
             + size_of_val(&*setup.lifts)
+            + size_of_val(&*setup.contacts)
             + pieces
             + size_of_val(&*self.state.positions)
             + size_of_val(&*self.state.velocities)
@@ -67,6 +72,8 @@ pub(crate) fn trimmed(setup: &ClothSetup) -> ClothSetup {
         pattern: setup.pattern.clone(),
         triangles: setup.triangles.clone(),
         springs: setup.springs.clone(),
+        // The sides of contacts of a garment worn over it (v2 ticket 34).
+        contacts: setup.contacts.clone(),
         pieces: setup.pieces.clone(),
         // Where the layers of pressed pleats are drawn (v2 ticket 24).
         lifts: setup.lifts.clone(),

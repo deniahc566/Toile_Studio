@@ -25,6 +25,7 @@ use toile_render::PieceMesh;
 use toile_render::viewport::MeshData;
 use wasm_bindgen::prelude::*;
 
+use crate::drape_stills::{Draped, Drawn, drawn_pieces};
 use crate::to_js;
 use crate::viewport_canvas::ViewportCanvas;
 
@@ -111,6 +112,8 @@ pub(crate) struct PlacedPieces {
     /// (engine revision, meshes version, selection version, texture version) of the GPU meshes.
     key: Option<(u64, u64, u64, u64)>,
     pieces: Vec<Placed>,
+    /// The pieces of the garment under the cloth (v2 ticket 34), after `pieces` in the renderer.
+    under: Vec<(Draped, Drawn)>,
     selection: Vec<PieceId>,
     selection_version: u64,
     /// The selected pieces are marked on the cloth too (v2 ticket 08: the design editor).
@@ -131,6 +134,11 @@ impl PlacedPieces {
     /// What the pieces were made from: changes when they do.
     pub(crate) fn key(&self) -> Option<(u64, u64, u64, u64)> {
         self.key
+    }
+
+    /// The pieces of the garment under the cloth, after those of [`Self::pieces`].
+    pub(crate) fn under(&self) -> impl Iterator<Item = &Draped> {
+        self.under.iter().map(|u| &u.0)
     }
 
     /// The placed pieces, in the order the renderer has them.
@@ -192,8 +200,26 @@ impl ViewportCanvas {
                 })
             })
             .collect();
+        // The garment under the cloth (v2 ticket 34), held still: all of it, or as the last
+        // framing of a picture found it under the cloth at rest.
+        self.placed.under = self.sim.under.as_ref().map_or_else(Vec::new, |under| {
+            let covered = self.under_covered.as_ref();
+            let pieces = under.pieces(engine, covered);
+            let drawn = drawn_pieces(engine, &pieces, &[]);
+            pieces
+                .into_iter()
+                .zip(drawn)
+                .map(|(mut piece, mut drawn)| {
+                    if let Some(covered) = covered {
+                        under.hide(piece.piece, covered, &mut drawn.indices);
+                        under.hide(piece.piece, covered, &mut piece.indices);
+                    }
+                    (piece, drawn)
+                })
+                .collect()
+        });
         drop((engine, meshes));
-        let meshes: Vec<PieceMesh<'_>> = self
+        let mut meshes: Vec<PieceMesh<'_>> = self
             .placed
             .pieces
             .iter()
@@ -208,6 +234,16 @@ impl ViewportCanvas {
                 surface: &placed.surface,
             })
             .collect();
+        meshes.extend(self.placed.under.iter().map(|(_, drawn)| PieceMesh {
+            mesh: MeshData {
+                positions: &drawn.positions,
+                normals: &drawn.normals,
+                indices: &drawn.indices,
+            },
+            uvs: &drawn.uvs,
+            selected: false,
+            surface: &drawn.surface,
+        }));
         self.renderer
             .set_pieces(&self.gpu.device, &self.gpu.queue, &meshes, &self.palette);
     }

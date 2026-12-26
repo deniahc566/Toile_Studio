@@ -32,6 +32,7 @@
 
 use std::collections::HashMap;
 
+use glam::Vec3;
 use js_sys::{Promise, Uint8Array};
 use toile_avatar::glb::AssetInfo;
 use toile_avatar::person::Material as PersonPart;
@@ -94,6 +95,8 @@ enum Source {
     Placed(Vec<[f32; 3]>),
     /// The cloth's slot of each mesh vertex.
     Slots(Vec<u32>),
+    /// The slot of each mesh vertex in the garment under the cloth (v2 ticket 34).
+    Under(Vec<u32>),
 }
 
 #[wasm_bindgen]
@@ -119,7 +122,7 @@ impl ViewportCanvas {
             .is_some()
             .then(|| self.person.clone().zip(person))
             .flatten();
-        let parts = self.export_parts(&default_fabric);
+        let mut parts = self.export_parts(&default_fabric);
         let images = self.export_images(&parts);
         if parts.is_empty() && avatar.is_none() {
             return Err(JsError::new("No piece is placed on the avatar."));
@@ -135,6 +138,7 @@ impl ViewportCanvas {
             .map(|cloth| crate::drapes::trimmed(cloth.setup()))
             .unwrap_or_default();
         let palette_avatar = self.palette.avatar;
+        let under = self.sim.under.clone();
         Ok(wasm_bindgen_futures::future_to_promise(async move {
             let cloth: Vec<[f32; 3]> = match read {
                 Some(read) => {
@@ -149,6 +153,21 @@ impl ViewportCanvas {
                 }
                 None => Vec::new(),
             };
+            // The garment under the cloth, drawn below it where the two meet.
+            if let Some(under) = &under {
+                let outer: Vec<Vec3> = cloth.iter().map(|&p| Vec3::from(p)).collect();
+                let drawn = if outer.len() == setup.positions.len() {
+                    under.covered(&setup, &outer).positions
+                } else {
+                    under.positions.clone()
+                };
+                for part in &mut parts {
+                    if let Source::Under(slots) = &part.source {
+                        let of = |&s: &u32| drawn[s as usize].to_array();
+                        part.source = Source::Placed(slots.iter().map(of).collect());
+                    }
+                }
+            }
             let avatar = match person {
                 Some((fitted, files)) => Some(Avatar::Person(fitted, files)),
                 None => avatar.map(Avatar::Mannequin),
@@ -168,12 +187,21 @@ impl ViewportCanvas {
         let engine = engine.sized();
         let meshes = self.meshes.borrow();
         let setup = self.sim.cloth_setup();
+        let under = self.sim.under.as_deref();
         let mut parts = Vec::new();
-        for piece in engine.pieces() {
+        // With the pieces of the garment under the cloth (v2 ticket 34).
+        let worn_under =
+            (under.iter().flat_map(|u| &u.setup.pieces)).filter_map(|p| engine.piece(p.piece));
+        for piece in engine.pieces().chain(worn_under) {
             let id = piece.id();
+            let below = under.and_then(|u| {
+                let slots = u.setup.pieces.iter().find(|p| p.piece == id)?;
+                Some((&u.setup, slots))
+            });
             let in_cloth = setup.and_then(|s| s.pieces.iter().find(|p| p.piece == id));
             let mut creases = Vec::new();
-            let (source, pattern, indices) = if let (Some(setup), Some(slots)) = (setup, in_cloth) {
+            let in_cloth = setup.zip(in_cloth);
+            let (source, pattern, indices) = if let Some((setup, slots)) = in_cloth.or(below) {
                 let mut local = HashMap::new();
                 for (vertex, &slot) in slots.slots.iter().enumerate() {
                     local.insert(slot, vertex as u32);
@@ -190,7 +218,12 @@ impl ViewportCanvas {
                     .map(|&s| setup.pattern[s as usize])
                     .collect();
                 creases = local_creases(setup, &local);
-                (Source::Slots(slots.slots.clone()), pattern, indices)
+                let source = if below.is_some() {
+                    Source::Under(slots.slots.clone())
+                } else {
+                    Source::Slots(slots.slots.clone())
+                };
+                (source, pattern, indices)
             } else {
                 let Some((positions, mesh)) =
                     self.placed_positions_of(engine, piece, &meshes.cache)
@@ -524,6 +557,8 @@ fn build_glb(
     for part in parts {
         let positions: Vec<[f32; 3]> = match &part.source {
             Source::Placed(positions) => positions.clone(),
+            // Made into placed positions before (`export_glb`).
+            Source::Under(_) => Vec::new(),
             Source::Slots(slots) => slots
                 .iter()
                 .map(|&s| cloth.get(s as usize).copied())

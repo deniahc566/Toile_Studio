@@ -74,10 +74,23 @@ impl ViewportCanvas {
                 let (setup, state) = drape
                     .as_ref()
                     .ok_or_else(|| JsError::new("No drape is kept."))?;
-                let pieces = draped_pieces(core, setup, state);
+                let mut pieces = draped_pieces(core, setup, state);
                 let mut drawn = drawn_pieces(core, &pieces, &worn);
                 let middle = middle_of(&pieces);
-                for (piece, drawn) in pieces.iter().zip(&mut drawn) {
+                let outer = pieces.len();
+                // With the garment under it (v2 ticket 34).
+                let under = self.sim.under.clone();
+                let covered = under.as_ref().map(|u| u.covered(setup, &state.positions));
+                if let (Some(under), Some(covered)) = (&under, &covered) {
+                    let inner = under.pieces(core, Some(covered));
+                    drawn.extend(drawn_pieces(core, &inner, &worn));
+                    pieces.extend(inner);
+                }
+                for (index, (piece, drawn)) in pieces.iter().zip(&mut drawn).enumerate() {
+                    if index >= outer {
+                        thicken(piece, drawn, middle);
+                        continue;
+                    }
                     thicken(piece, drawn, middle);
                     let over = covering(core, piece.piece);
                     let cover: Vec<[Vec3; 3]> = pieces
@@ -92,6 +105,12 @@ impl ViewportCanvas {
                     puff(piece, drawn, &flat_spots(core, piece.piece), &cover);
                 }
                 drop(drape);
+                if let (Some(under), Some(covered)) = (&under, &covered) {
+                    for (piece, drawn) in pieces.iter_mut().zip(&mut drawn).skip(outer) {
+                        under.hide(piece.piece, covered, &mut drawn.indices);
+                        under.hide(piece.piece, covered, &mut piece.indices);
+                    }
+                }
                 self.show_drape(core, &pieces, &drawn);
                 self.studio_shown = Some(colorway);
             }

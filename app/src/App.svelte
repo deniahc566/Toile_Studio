@@ -145,6 +145,11 @@ which asks first before a change takes a design off its template (ticket 15, Det
       return core && 'meshJobs' in core ? (core as unknown as Engine) : null;
     },
     { setNeeded: (needed) => meshes.setNeeded('simulation', needed) },
+    {
+      shown: () => engine.snapshot?.project?.designs.find((design) => design.shown) ?? null,
+      name: (id) => engine.snapshot?.project?.designs.find((design) => design.id === id)?.name ?? '',
+      show: (design) => engine.dispatch({ type: 'showDesign', design }),
+    },
   );
   /** The pane that the tabs show in portrait or a narrow window. */
   let paneTab: PaneTab = $state('2d');

@@ -309,6 +309,11 @@ impl Engine {
         self.generation
     }
 
+    /// The designs worn together, from inside to outside (v2 ticket 34, `outfit.rs`).
+    pub fn outfit(&self) -> &[DesignId] {
+        self.project.as_ref().map_or(&[], |p| &p.outfit)
+    }
+
     /// The design on screen, if the project has designs.
     pub fn shown_design(&self) -> Option<DesignId> {
         self.project.as_ref()?.shown_id()
@@ -383,6 +388,16 @@ impl Engine {
         self.project
             .as_ref()
             .map_or(Measurements::DEFAULT, Project::body)
+    }
+
+    /// The mannequin's measurements of a design: in an outfit, the outer one's.
+    pub fn mannequin_of_design(&self, design: DesignId) -> Measurements {
+        self.project.as_ref().map_or(Measurements::DEFAULT, |p| {
+            p.design_index(design)
+                .ok()
+                .and_then(|i| p.designs[p.mannequin_of(i)].body)
+                .unwrap_or(p.mannequin)
+        })
     }
 
     /// What the design on screen is made of, if it has a recipe: the template and the details,
