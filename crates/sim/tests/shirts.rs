@@ -130,13 +130,12 @@ fn rests(engine: &Engine, body: Measurements, pieces_wanted: usize, label: &str)
         lowest * 1e3,
     );
     assert!(rest.is_some(), "{label}: not at rest");
-    let closed = seam_limit(label);
-    assert!(gap < closed, "{label}: a seam is {gap} m open");
+    assert!(gap < 1e-3, "{label}: a seam is {gap} m open");
     assert!(nearest > 0.0, "{label}: a vertex is inside the body");
     lay(engine, &mut solver, label);
     let open = seam_gaps(solver.setup(), &solver.x).fold(0.0, f32::max);
     assert!(
-        open < closed,
+        open < 1e-3,
         "{label}: a seam of the laid collar is {open} m open"
     );
     dump(engine, &solver, label);
@@ -188,16 +187,6 @@ fn dump(engine: &Engine, solver: &CpuSolver, label: &str) {
 /// The seam allowance of the collar pieces, mm.
 const SEAM_ALLOWANCE: f32 = 10.0;
 
-/// How far a seam may be open at rest, m.
-fn seam_limit(label: &str) -> f32 {
-    // 1.09 mm since the mannequin's new legs (v2 ticket 38).
-    if label == "shirt vn-men M collar-peter-pan" {
-        1.1e-3
-    } else {
-        1e-3
-    }
-}
-
 /// The limits of `collar_is_seen` that a garment and size may miss.
 struct Limits {
     /// Places of the collar with cloth over them.
@@ -233,8 +222,6 @@ impl Limits {
             "shirt vn-men M collar-shirt" => limits.sides = 8.5e-3,
             // One vertex 8.4 mm over the cloth.
             "shift-dress vn-men M collar-peter-pan" => limits.either = 8.6e-3,
-            // 7.1 mm: since the mannequin's new legs (v2 ticket 38), 0.1 mm over.
-            "shirt vn-women XL collar-shirt" => limits.sides = 7.2e-3,
             _ => {}
         }
         limits
@@ -436,12 +423,12 @@ fn collar_is_seen(engine: &Engine, solver: &CpuSolver, label: &str) {
     );
     // Under 1 mm the two cloths flicker, or the garment comes through between the vertices.
     assert!(gaps[0] > 1e-3, "{label}: the free edge is in the cloth");
-    let limits = Limits::of(label);
     // "Lies on the garment": about 8 mm at most. It is not what a person cannot see (at a close
     // look 1 mm is about 2 px; the app draws no shadow, so the space shows only along an edge seen
     // from the side). A stiff collar bridges a few hollows of the cloth, so on its own side it is 9
     // vertices in 10; and every vertex is that near the cloth on its side or, where the two sides of
     // the garment differ (the collar is alike on both), on the other.
+    let limits = Limits::of(label);
     assert!(
         part(&gaps, 0.9) < limits.nine_in_ten && either < limits.either,
         "{label}: the free edge does not lie on the cloth"
