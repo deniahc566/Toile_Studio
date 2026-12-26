@@ -60,6 +60,8 @@ export async function jacketChecks(h) {
     await page.evaluate(() => (window.__toileFinalSamples = 4));
     await dialog.getByRole('button', { name: 'Make images' }).click();
     await dialog.getByText('3 images are ready.').waitFor({ timeout: 900_000 });
+    // A finer cloth that fails is not an error: the pictures then show the coarse cloth.
+    assert.equal(await dialog.getByText('Toile could not make the cloth finer', { exact: false }).count(), 0, 'the pictures show the coarse cloth');
     const [download] = await Promise.all([page.waitForEvent('download'), dialog.getByRole('button', { name: 'Download zip', exact: true }).click()]);
     const front = unzip(await readFile(await download.path())).find((file) => /Front/.test(file.name.split(' - ').pop()));
     await page.keyboard.press('Escape');
