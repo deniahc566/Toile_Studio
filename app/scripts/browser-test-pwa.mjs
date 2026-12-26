@@ -207,6 +207,14 @@ export async function pwaChecks({ check, browser, dist, types, openApp, waitForS
       const [pdf] = await Promise.all([again.waitForEvent('download', { timeout: 30_000 }), patternDialog.getByRole('button', { name: 'Make PDF' }).click()]);
       assert.equal(pdf.suggestedFilename().endsWith('.pdf'), true);
       assert.equal(new TextDecoder().decode((await readFile(await pdf.path())).subarray(0, 5)), '%PDF-', 'the pattern PDF is made offline');
+      // How it is drafted (v2 ticket 35): its panel and notes load now, also from the cache.
+      await patternDialog.waitFor({ state: 'detached' });
+      await again.goto(site.url);
+      await again.locator('[data-template="tshirt"]').click();
+      await again.getByTestId('studio').waitFor();
+      await again.getByRole('button', { name: 'Advanced', exact: true }).click();
+      await again.getByRole('menuitem', { name: 'How it is drafted' }).click();
+      await again.getByTestId('drafting').locator('[data-step]').first().waitFor();
       // The browser's own update check of the worker script (a soft update some time after a
       // navigation) does not come from the page, so the emulated offline mode does not stop it;
       // on a slow machine it reaches the server before this line. It is not a request of the app.
