@@ -1321,7 +1321,7 @@ A project is a collection. **One design is on screen**: the 3D view, the cloth, 
 
 In the collection view, **Outfit** chooses two designs: one **Underneath**, one **On top** (one command, `SetOutfit`, one undo step; saved in the file, version 28; `crates/engine/src/outfit.rs`). The outfit shows when the design on top is on screen, on that design's mannequin. The design underneath is edited on its own.
 
-- **Order of the drape:** the inner garment drapes alone, as always, and is then held still. If it has no drape, the app shows it first until it is at rest, then goes back ("T-shirt drapes first").
+- **Order of the drape:** the inner garment drapes alone, as always, and is then held still. If it has no drape that matches the design as it is now, the app shows it first until it is at rest, then goes back ("T-shirt drapes first"); any act of the person ends that return.
 - **The outer garment collides with it** through the body's distance field: the space between the body and the held cloth (plus 1.3 mm) counts as body (`crates/sim/src/under.rs`, `over`). The solver and `solver.wgsl` are the same, so a frame costs as one garment and GPU and CPU stay equal (0 m).
 - **Pressed where covered:** where the outer garment will cover it, the inner one is first pressed to the body (`press`). So a skirt on top gives a tucked T-shirt, and a T-shirt on top hangs over the skirt.
 - **Hidden in pictures:** mockups, final pictures, the 360° video, the line sheet and glTF draw the covered vertices 3 mm below the outer cloth and leave out the triangles that nobody can see (`cover`, a drawing trick). The live 3D view draws the whole pressed garment.

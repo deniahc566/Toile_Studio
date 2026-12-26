@@ -51,7 +51,7 @@ const SLOW = [
   ['v2 ticket 37, leggings: the card', 190], // on this machine: 93 to 187 s
   ['v2 ticket 27: the lining of the dress', 60], // 22 s on a shared machine
   // Not measured on a CI runner: times on a shared machine (2026-12-26).
-  ['v2 ticket 34: an outfit', 180],
+  ['v2 ticket 34: an outfit', 210],
   ['v2 ticket 34, WebGPU', 320],
 ];
 /** The mean of the others. */
