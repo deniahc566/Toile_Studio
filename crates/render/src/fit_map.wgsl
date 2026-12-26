@@ -16,7 +16,8 @@ struct Params {
     _pad2: u32,
 }
 
-// A triangle: the slots of its corners (w unused) and the inverse of its rest shape in the
+// A triangle: the slots of its corners (w: the bits of its fabric's stretch limit in %, 0:
+// none) and the inverse of its rest shape in the
 // warp/weft frame (toile_sim::Triangle::dm_inv: [a, b, c, d], row by row).
 struct FitTriangle {
     v: vec4<u32>,
@@ -44,7 +45,13 @@ fn triangle_strain(t: FitTriangle) -> f32 {
     let e2 = positions[t.v.z].xyz - x0;
     let fw = e1 * t.dm_inv.x + e2 * t.dm_inv.z;
     let ff = e1 * t.dm_inv.y + e2 * t.dm_inv.w;
-    return map_strain(sqrt(dot(fw, fw)), sqrt(dot(ff, ff)));
+    let value = map_strain(sqrt(dot(fw, fw)), sqrt(dot(ff, ff)));
+    // A knit (v2 ticket 37): the share of its stretch limit, marked by the offset.
+    let limit = bitcast<f32>(t.v.w);
+    if limit > 0.0 {
+        return 1000.0 + value * 100.0 / limit;
+    }
+    return value;
 }
 
 // The weight of a triangle: its rest area (up to a factor); 0 without a rest shape.

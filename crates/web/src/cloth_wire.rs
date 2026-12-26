@@ -505,6 +505,7 @@ fn read_setup(r: &mut Reader<'_>) -> Result<ClothSetup, WireError> {
         collide,
         // Only the page draws the cloth; the worker sends the solver's positions.
         lifts: Vec::new(),
+        covers: Vec::new(),
     };
     check_setup(&setup)?;
     Ok(setup)

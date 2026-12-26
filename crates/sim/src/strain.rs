@@ -6,6 +6,7 @@
 //!   `(max(|F_warp|, |F_weft|) − 1) × 100`, with `F_warp` and `F_weft` the columns of the
 //!   deformation gradient in the warp/weft frame ([`Triangle::dm_inv`], the rest shape). A
 //!   compressed triangle has a negative strain; a shear without stretch along the threads has 0.
+//!   With a stretch limit the value is [`KNIT_OFFSET`] + the share of the limit.
 //! - A slot's strain is the mean of its triangles' strains, weighted by their rest area (the
 //!   triangles in [`triangle_adjacency`] order: the order of the adjacency, as the GPU reads them).
 //!
@@ -18,6 +19,11 @@
 use glam::Vec3;
 
 use crate::setup::{ClothSetup, KIND_TRIANGLE, Triangle, split_entry};
+
+/// A fabric with a stretch limit (v2 ticket 37: a knit) is judged by how much of that limit it
+/// uses: its value is this plus the share in %, so that the view knows which it is. A cloth slot
+/// belongs to one piece, so a slot's mean never mixes the two.
+pub const KNIT_OFFSET: f32 = 1000.0;
 
 /// The strain the map shows for a triangle whose warp and weft are stretched by these ratios
 /// (`|F_warp|`, `|F_weft|`; 1: the rest length), in %. The hook of ticket 27.
@@ -32,7 +38,24 @@ pub fn triangle_strain(t: &Triangle, x: [Vec3; 3]) -> f32 {
     let e2 = x[2] - x[0];
     let fw = e1 * a + e2 * c;
     let ff = e1 * b + e2 * d;
-    map_strain(fw.dot(fw).sqrt(), ff.dot(ff).sqrt())
+    let strain = map_strain(fw.dot(fw).sqrt(), ff.dot(ff).sqrt());
+    let limit = stretch_limit(t);
+    if limit > 0.0 {
+        KNIT_OFFSET + strain * 100.0 / limit
+    } else {
+        strain
+    }
+}
+
+/// The stretch limit of a triangle's fabric, % (0: none), from the Green strain that the solver
+/// has. The kernel gets this number.
+pub fn stretch_limit(t: &Triangle) -> f32 {
+    let lock = t.stiffness[3];
+    if lock > 0.0 {
+        ((1.0 + 2.0 * lock).sqrt() - 1.0) * 100.0
+    } else {
+        0.0
+    }
 }
 
 /// The weight of a triangle in its slots' mean: its rest area (up to a constant factor), from
@@ -194,6 +217,26 @@ mod tests {
             positions,
             Vec::new(),
         )])
+    }
+
+    #[test]
+    fn a_knit_shows_its_share_of_the_stretch_limit() {
+        // v2 ticket 37: 20 % of a limit of 50 % is 40 % of it, marked by KNIT_OFFSET.
+        let mesh = strip(DVec2::X, 0.0, 120.0, 40.0, &[], 10.0);
+        let (warp, weft) = grain(0.0);
+        let positions = mesh
+            .positions
+            .iter()
+            .map(|p| Vec3::new(p.x as f32, -p.y as f32, 0.0) * 1.0e-3)
+            .collect();
+        let knit = Fabric {
+            stretch_limit: 50.0,
+            ..Fabric::COTTON
+        };
+        let setup = ClothSetup::build(&[piece(&mesh, knit, (warp, weft), positions, Vec::new())]);
+        for s in slot_strains(&setup, &stretched(&setup, 0.0, 0.2, 0.0)) {
+            assert!((s - (KNIT_OFFSET + 40.0)).abs() < 0.01, "{s}");
+        }
     }
 
     /// Each slot's position with the pattern stretched by `warp` and `weft` (ratios − 1) along

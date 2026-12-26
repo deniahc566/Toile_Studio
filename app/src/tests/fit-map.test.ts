@@ -53,13 +53,29 @@ describe('fit map legend', () => {
   it('the levels come from the engine table: less than 3 % fits, 3 to 10 % is tight, more than 10 % is too tight', () => {
     openNodeEngine();
     const scale = fitMapScale();
-    expect(scale).toEqual({ tight: 3, over: 10, max: 20, ticks: 5 });
+    expect(scale).toEqual({ tight: 3, over: 10, max: 20, ticks: 5, knitTight: 50, knitOver: 80, knitMax: 100, knitOffset: 1000 });
     expect(fitBins(scale)).toEqual([
       { kind: 'ok', range: 'less than 3 %' },
       { kind: 'tight', range: '3 to 10 %' },
       { kind: 'over', range: 'more than 10 %' },
     ]);
     expect([-1, 0, 2.9, 3, 9.9, 10, 40].map((s) => fitLevel(scale, s))).toEqual(['ok', 'ok', 'ok', 'tight', 'tight', 'over', 'over']);
+  });
+
+  it('judges a knit with a stretch limit by the share of the limit that it uses (v2 ticket 37)', async () => {
+    openNodeEngine();
+    const scale = fitMapScale();
+    expect(fitBins(scale, true)).toEqual([
+      { kind: 'ok', range: 'less than 50 %' },
+      { kind: 'tight', range: '50 to 80 %' },
+      { kind: 'over', range: 'more than 80 %' },
+    ]);
+    expect([997, 1040, 1060, 1090].map((s) => fitLevel(scale, s))).toEqual(['ok', 'ok', 'tight', 'over']);
+    const { rerender } = render(FitMapLegend, { props: { hasCloth: true, knit: true, woven: false } });
+    const titles = () => [...screen.getByTestId('fit-legend').querySelectorAll('figcaption')].map((f) => f.textContent?.replace(/\s+/g, ' ').trim());
+    expect(titles()).toEqual(['Share of the stretch limit %']);
+    await rerender({ hasCloth: true, knit: true, woven: true });
+    expect(titles()).toEqual(['Strain %', 'Share of the stretch limit %']);
   });
 
   it('shows the scale in % with its values and the three levels; without a cloth it says what to do', async () => {

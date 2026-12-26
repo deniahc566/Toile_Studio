@@ -32,6 +32,11 @@ pub struct Allowance {
     width: f64,
     /// The widths of single outline segments, by their start point, mm.
     segments: BTreeMap<PointId, f64>,
+    /// The elastics of outline segments (v2 ticket 37, `elastic.rs`), by their start point: the
+    /// elastic's length as a share of the edge's. Kept here to follow each segment through the
+    /// same edits as its width.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    elastic: BTreeMap<PointId, f64>,
 }
 
 impl Default for Allowance {
@@ -39,6 +44,7 @@ impl Default for Allowance {
         Self {
             width: DEFAULT_ALLOWANCE,
             segments: BTreeMap::new(),
+            elastic: BTreeMap::new(),
         }
     }
 }
@@ -47,14 +53,29 @@ impl Allowance {
     /// Only the overrides of the segments that `keep` takes.
     pub(super) fn retain(&mut self, keep: impl Fn(PointId) -> bool) {
         self.segments.retain(|&start, _| keep(start));
+        self.elastic.retain(|&start, _| keep(start));
     }
 
     /// The overrides under new segment keys.
     pub(super) fn rekey(&mut self, point: impl Fn(PointId) -> PointId) {
-        self.segments = std::mem::take(&mut self.segments)
-            .into_iter()
-            .map(|(id, width)| (point(id), width))
-            .collect();
+        let moved = |map: &mut BTreeMap<PointId, f64>| {
+            *map = std::mem::take(map)
+                .into_iter()
+                .map(|(id, value)| (point(id), value))
+                .collect();
+        };
+        moved(&mut self.segments);
+        moved(&mut self.elastic);
+    }
+
+    /// The elastic of the outline segment that starts at `start`, if it has one.
+    pub fn elastic(&self, start: PointId) -> Option<f64> {
+        self.elastic.get(&start).copied()
+    }
+
+    /// The elastics: (start point of the segment, ratio), in the order of the IDs.
+    pub fn elastics(&self) -> impl Iterator<Item = (PointId, f64)> + '_ {
+        self.elastic.iter().map(|(&id, &ratio)| (id, ratio))
     }
 
     /// The width of the piece, mm.
@@ -125,6 +146,15 @@ impl Piece {
         }
     }
 
+    /// Puts an elastic of `ratio` on the outline segment that starts at `start`, or (`None`)
+    /// takes it off. Returns true if something changed.
+    pub(crate) fn set_segment_elastic(&mut self, start: PointId, ratio: Option<f64>) -> bool {
+        match ratio {
+            Some(ratio) => self.allowance.elastic.insert(start, ratio) != Some(ratio),
+            None => self.allowance.elastic.remove(&start).is_some(),
+        }
+    }
+
     /// The new outline segment that starts at `new` gets the override of `segment`, if it has
     /// one: the second part of a segment cut at the new point, or the image of a segment when a
     /// piece is unfolded.
@@ -132,14 +162,23 @@ impl Piece {
         if let Some(&width) = self.allowance.segments.get(&segment) {
             self.allowance.segments.insert(new, width);
         }
+        if let Some(&ratio) = self.allowance.elastic.get(&segment) {
+            self.allowance.elastic.insert(new, ratio);
+        }
+    }
+
+    /// The new outline segment that starts at `new` gets the elastic of `segment`.
+    pub(crate) fn copy_elastic(&mut self, segment: PointId, new: PointId) {
+        let ratio = self.allowance.elastic(segment);
+        self.set_segment_elastic(new, ratio);
     }
 
     /// After a delete: removes the overrides of segments that are no longer on the outline.
     pub(crate) fn prune_allowance(&mut self) {
         let outline = &self.outline;
-        self.allowance
-            .segments
-            .retain(|start, _| outline.iter().any(|s| s.start == *start));
+        let on_outline = |start: &PointId| outline.iter().any(|s| s.start == *start);
+        self.allowance.segments.retain(|start, _| on_outline(start));
+        self.allowance.elastic.retain(|start, _| on_outline(start));
     }
 
     /// The checks of a piece from a file (`document.rs`): widths that are valid, and overrides
@@ -160,6 +199,11 @@ impl Piece {
                     "a seam allowance is for point {}, which does not start an outline segment",
                     start.0
                 ));
+            }
+        }
+        for (&start, &ratio) in &self.allowance.elastic {
+            if !crate::elastic::is_valid_ratio(ratio) || self.segment_index(start).is_none() {
+                return Err(format!("the elastic at point {} is not valid", start.0));
             }
         }
         Ok(())

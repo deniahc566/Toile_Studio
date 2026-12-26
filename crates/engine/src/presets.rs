@@ -194,9 +194,19 @@ impl FabricPreset {
             density: self.weight,
             thickness: self.thickness,
             friction: self.friction,
+            stretch_limit: STRETCH_LIMITS
+                .iter()
+                .find(|(key, _)| *key == self.key)
+                .map_or(0.0, |&(_, limit)| limit),
         }
     }
 }
+
+/// The presets that get stiffer past a stretch (v2 ticket 37) and that elongation, %. Assumed:
+/// no load–extension curve of these fabrics was read. A pattern maker's stretch classes call a
+/// knit of 50 % elongation very stretchy and a swim knit of 60 % or more super stretchy; each
+/// value is past the preset's own measured point (E100), so that its strip test does not change.
+pub const STRETCH_LIMITS: &[(&str, f64)] = &[("swim-knit", 60.0), ("cotton-spandex-jersey", 50.0)];
 
 /// The preset with this key.
 pub fn preset(key: &str) -> Option<&'static FabricPreset> {
@@ -457,6 +467,25 @@ pub const PRESETS: &[FabricPreset] = &[
         friction: 0.4,
         drape: Some(41.0),
         bending_from: BendingFrom::FittedToDrape,
+    },
+    FabricPreset {
+        key: "swim-knit",
+        family: KNIT,
+        color: "#1f6f78",
+        weight: 190.0,
+        bending: Bending::Kes {
+            warp: 0.02 * KNIT_BENDING_FACTOR,
+            weft: 0.015 * KNIT_BENDING_FACTOR,
+        },
+        stretch: Stretch::E100 {
+            warp: 35.0,
+            weft: 40.0,
+        },
+        shear: Shear::Kes(0.4),
+        thickness: 0.55,
+        friction: 0.4,
+        drape: None,
+        bending_from: BendingFrom::Assumed,
     },
     FabricPreset {
         key: "cotton-spandex-jersey",

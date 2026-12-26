@@ -25,13 +25,19 @@ import { brotliCompressSync, constants, gzipSync } from 'node:zlib';
  * 26: 3 181 805 bytes; nearly all of it the engine's .wasm); then for leather and thick fabrics
  * (v2 ticket 36: 3 197 106 bytes; their shader stages, presets and texts); then for the box pleats
  * of v2 ticket 24 (about 27 000: the folded start, the columns of the mesh and the drawn layers in
- * the engine's .wasm, their flats, their texts and the shade along a pressed fold; 3 223 658 bytes together).
- * then for turned hems, the fold angle of a seam and the camp collar of v2 ticket 25 (about 6 500:
- * the three detail files, their flats and texts; 3 230 175 bytes together), and for its second
- * round (about 13 000: the camp collar laid on the garment, the lapel facing; 3 242 981 bytes).
+ * the engine's .wasm, their flats, their texts and the shade along a pressed fold; 3 223 658 bytes together);
+ * then for interfacing and lining (v2 ticket 27: 3 250 593 bytes; nearly all of the 27 000 more is
+ * the engine's .wasm: the strips and what edits do to them, the drafted linings, the exports); then with
+ * stretch knits, elastic and the leggings (v2 ticket 37: 3 268 632 bytes; the engine, the template, its
+ * flat and the texts).
+ * then the outfit, one garment over another (v2 ticket 34: 3 288 247 bytes, about 20 000 more: the
+ * held garment in the body's field, pressed and drawn under the outer one, in the engine's .wasm, the
+ * command, the export with it and the texts; the collection's part loads on demand).
+ * then turned hems and the fold angle of a seam (v2 ticket 25: 3 293 979 bytes, about 6 000 more:
+ * the two detail files, their flats and texts).
  * About 15 000 bytes are left for small changes.
  */
-const LIMIT = 3_258_000;
+const LIMIT = 3_309_000;
 
 const dist = fileURLToPath(new URL('../dist/', import.meta.url));
 const worker = readFileSync(`${dist}sw.js`, 'utf8');

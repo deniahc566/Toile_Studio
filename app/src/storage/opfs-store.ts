@@ -246,6 +246,8 @@ export function checkFabric(value: unknown): MyFabric | null {
   if (typeof name !== 'string' || !name.trim() || name.length > NAME_LENGTH) return null;
   if (typeof color !== 'string' || !/^#[0-9a-f]{6}$/.test(color)) return null;
   if (!PROPERTIES.every((key) => typeof properties[key] === 'number' && Number.isFinite(properties[key]))) return null;
+  const limit = properties.stretchLimit;
+  if (limit !== undefined && !(typeof limit === 'number' && Number.isFinite(limit))) return null;
   if (preset !== null && typeof preset !== 'string') return null;
   if (measurements !== null && !isObject(measurements)) return null;
   if (typeof added !== 'number' || !Number.isSafeInteger(added) || added < 0) return null;
@@ -253,7 +255,10 @@ export function checkFabric(value: unknown): MyFabric | null {
     id,
     name: name.trim(),
     color,
-    properties: Object.fromEntries(PROPERTIES.map((key) => [key, properties[key]])) as unknown as MyFabric['properties'],
+    properties: {
+      ...(Object.fromEntries(PROPERTIES.map((key) => [key, properties[key]])) as unknown as MyFabric['properties']),
+      ...(limit ? { stretchLimit: limit } : {}),
+    },
     preset,
     measurements: measurements as MyFabric['measurements'],
     // The engine checks the pattern and the size.

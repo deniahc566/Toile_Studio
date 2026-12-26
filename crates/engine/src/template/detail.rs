@@ -49,7 +49,8 @@
 //!   another choice it is not in the list.
 //! - `notWith` (v2 ticket 24): details of other attach points that do not go together with this
 //!   one, `["pocket-patch-skirt"]`: with one of them on the design it is not in the list, and the
-//!   other way round.
+//!   other way round. `"lining"` in the list (v2 ticket 27): a lined design does not take the
+//!   detail, and a design with it takes no lining.
 //! - `measurements`, `options`, `values`, `points`, `pieces`, `seams`, `trims`, `sources`: added
 //!   to the template's, as the template file writes them. A name that the template has is an error (a
 //!   detail names its own things with its own words: `neckDepth`, not `depth`).

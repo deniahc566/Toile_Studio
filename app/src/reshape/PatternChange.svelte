@@ -301,7 +301,7 @@ the engine would make. Each place also has a number field. Apply is one command:
         {/if}
         <Button onclick={() => start({ kind: 'trace', piece: piece?.id ?? editor.selectedPieces[0]?.id ?? 0 })}>{t('trace.title')}</Button>
       </div>
-      {#if piece?.tracedFrom}
+      {#if piece?.tracedFrom && !piece.lining}
         <p class="note">{t('trace.from', { names: piece.tracedFrom.join(', ') })}</p>
       {/if}
     </InspectorSection>

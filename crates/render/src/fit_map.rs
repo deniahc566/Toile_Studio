@@ -51,6 +51,11 @@ pub struct FitScale {
     pub max: f32,
     /// The number of values under the legend's scale (0, 5, 10, 15, 20 %).
     pub ticks: u32,
+    /// For a fabric with a stretch limit (v2 ticket 37): the same three levels, in % of the
+    /// limit that the cloth uses.
+    pub knit_tight: f32,
+    pub knit_over: f32,
+    pub knit_max: f32,
 }
 
 /// The one table of the fit map: under 3 % the cloth fits, 3 to 10 % it is tight, from 10 % it is
@@ -60,14 +65,26 @@ pub const FIT_SCALE: FitScale = FitScale {
     over: 10.0,
     max: 20.0,
     ticks: 5,
+    knit_tight: 50.0,
+    knit_over: 80.0,
+    knit_max: 100.0,
 };
+
+/// A value at or above half of this is a knit's share of its stretch limit plus this
+/// (`toile_sim::strain::KNIT_OFFSET`, and the same number in the two shaders).
+pub const KNIT_OFFSET: f32 = 1000.0;
 
 impl FitScale {
     /// The level of a strain (%).
     pub fn level(&self, strain: f32) -> FitLevel {
-        if strain >= self.over {
+        let (strain, tight, over) = if strain >= 0.5 * KNIT_OFFSET {
+            (strain - KNIT_OFFSET, self.knit_tight, self.knit_over)
+        } else {
+            (strain, self.tight, self.over)
+        };
+        if strain >= over {
             FitLevel::Over
-        } else if strain >= self.tight {
+        } else if strain >= tight {
             FitLevel::Tight
         } else {
             FitLevel::Ok
@@ -123,6 +140,7 @@ pub(crate) struct ParamsUniform {
 pub(crate) struct FitUniform {
     colors: [[f32; 4]; 5],
     scale: [f32; 4],
+    knit: [f32; 4],
     hatch: [f32; 4],
 }
 
@@ -131,6 +149,12 @@ impl FitUniform {
         Self {
             colors,
             scale: [scale.tight, scale.over, scale.max, 0.0],
+            knit: [
+                scale.knit_tight,
+                scale.knit_over,
+                scale.knit_max,
+                KNIT_OFFSET,
+            ],
             hatch: [HATCH_WIDTH, HATCH_GAP, FIT_SHADING, 0.0],
         }
     }
@@ -393,6 +417,11 @@ mod tests {
         assert_eq!(scale.level(9.99), FitLevel::Tight);
         assert_eq!(scale.level(10.0), FitLevel::Over);
         assert_eq!(scale.level(50.0), FitLevel::Over);
+        // A knit (v2 ticket 37): 40 % of its limit fits, 60 % is tight, 90 % too tight.
+        assert_eq!(scale.level(KNIT_OFFSET - 3.0), FitLevel::Ok);
+        assert_eq!(scale.level(KNIT_OFFSET + 40.0), FitLevel::Ok);
+        assert_eq!(scale.level(KNIT_OFFSET + 60.0), FitLevel::Tight);
+        assert_eq!(scale.level(KNIT_OFFSET + 90.0), FitLevel::Over);
         assert!(scale.tight < scale.over && scale.over < scale.max);
     }
 

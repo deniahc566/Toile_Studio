@@ -738,6 +738,35 @@ impl Side {
         Path::closed(piece.points[&self.arc[0].start], segments)
     }
 
+    /// The parts of `from`'s interfaced strips that are on this side of the cut, on `piece`, the
+    /// piece of this side.
+    fn strips_of(&self, from: &Piece, piece: &Piece) -> Vec<crate::interfacing::Strip> {
+        let mut out = Vec::new();
+        let n = piece.outline.len();
+        for strip in from.interfaced_edges() {
+            let Some(covered) = from.span_indices(strip.from, strip.to) else {
+                continue;
+            };
+            let covered: BTreeSet<PointId> = covered
+                .into_iter()
+                .map(|i| from.outline[i].start)
+                .filter(|s| self.own.contains(s))
+                .map(|s| self.id(s))
+                .collect();
+            let has = |i: usize| covered.contains(&piece.outline[i % n].start);
+            // Each run of covered segments is a strip of its own.
+            for first in (0..n).filter(|&i| has(i) && !has(i + n - 1)) {
+                let past = (first..first + n).find(|&i| !has(i)).unwrap_or(first);
+                out.push(crate::interfacing::Strip {
+                    from: piece.outline[first].start,
+                    to: piece.outline[past % n].start,
+                    ..*strip
+                });
+            }
+        }
+        out
+    }
+
     /// The piece of this side, and the place of the middle of the line on its new edge.
     #[allow(clippy::too_many_arguments)]
     fn build(
@@ -790,6 +819,7 @@ impl Side {
             piece.bends.remove(start);
         }
         piece.allowance.rekey(|s| self.id(s));
+        piece.interfaced_edges = self.strips_of(from, &piece);
         for notch in &mut piece.notches {
             notch.put(self.id(notch.segment()), notch.fraction());
         }

@@ -47,6 +47,7 @@
 //! another seam of the project has no second one. `AddSeam` refuses a seam that is the mirror of a
 //! seam already there ([`CommandError::AlreadySewn`]).
 
+use crate::id::DesignId;
 use std::collections::BTreeSet;
 
 use serde::{Deserialize, Serialize};
@@ -528,6 +529,18 @@ impl crate::Engine {
             .map_or_else(Vec::new, Project::sewn_seams);
         // Of the design on screen (v2 ticket 12).
         seams.retain(|s| self.is_shown(s.a.piece) && self.is_shown(s.b.piece));
+        seams
+    }
+
+    /// The sewn seams of a design, on screen or not (v2 ticket 34).
+    pub fn design_seams(&self, design: DesignId) -> Vec<SewnSeam> {
+        let mut seams = self
+            .project
+            .as_ref()
+            .map_or_else(Vec::new, Project::sewn_seams);
+        seams.retain(|s| {
+            self.is_of_design(s.a.piece, design) && self.is_of_design(s.b.piece, design)
+        });
         seams
     }
 

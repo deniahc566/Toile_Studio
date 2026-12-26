@@ -58,6 +58,7 @@ Industry terms are technical nouns in STE. Use these spellings and meanings only
 | design | One garment in a project |
 | collection | The designs of one project |
 | line sheet | A page for buyers with each design and its colorways |
+| outfit | Two designs worn together: one underneath, one on top ("bộ đồ", "mặc trong", "mặc ngoài") |
 | grading | Making the pattern in other sizes |
 | POM | Point of measure |
 | mesh edge length | The target length of the mesh edges on a piece, in mm |
@@ -578,3 +579,27 @@ Common trade words; no Vietnamese source was checked: the user should review the
 | quilt pattern, cell size | đường trần, cỡ ô | plain words |
 | diamonds, squares, channels | ô trám, ô vuông, sọc ngang | plain words |
 | the library's heading: Leather and quilted cloth | Da, vải trần bông | plain words |
+
+### Terms added for v2 ticket 27: interfacing and lining (2026-12-25)
+
+"Interfacing" and "lining" are technical names (the -ing forms are allowed). "keo dựng" and "lót" are the words of the ticket; no other Vietnamese source was checked: the user should review them.
+
+| English | Tiếng Việt | Source |
+|---|---|---|
+| interfacing | keo dựng | the ticket's word |
+| light, medium, firm (interfacing) | mỏng, vừa, cứng | plain words |
+| edge interfacing, strip | keo dựng dọc cạnh, dải keo dựng | plain words |
+| lining (the layer), lining fabric | lớp lót, vải lót | the ticket's word |
+| above the hem | cao hơn gấu | plain words |
+
+### Terms added for v2 ticket 37: stretch garments (2026-12-25)
+
+No Vietnamese source was checked: the user should review them.
+
+| English | Tiếng Việt | Source |
+|---|---|---|
+| elastic (the band) | chun | the sewing word (North); "thun" is the stretch cloth |
+| stretch limit (where a knit gets stiffer) | giới hạn co giãn | plain words |
+| swim knit (nylon–elastane) | thun đồ bơi | shop words; no source checked |
+| leggings | quần legging | the English word as shops use it |
+| briefs | quần lót | common word |

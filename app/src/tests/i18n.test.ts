@@ -61,6 +61,7 @@ const SAME = new Set([
   'seam.side',
   'techPack.cmSize',
   'techPack.cmValue',
+  'techPack.percentValue',
   'techPack.degrees',
   'techPack.edgeAllowance',
   'fabric.grams',

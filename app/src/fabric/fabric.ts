@@ -59,6 +59,8 @@ export const RANGES = {
   density: [10, 2000],
   thickness: [0.01, 20],
   friction: [0, 2],
+  /** 0 is no limit; the engine refuses a limit under 5. */
+  stretchLimit: [0, 300],
 } as const;
 
 /** Fabric colors for the swatches: product data, not tokens. The first five are the library's. `name`: a key of the catalogs. */
@@ -115,7 +117,7 @@ export function pieceFabricLook(
 export function sameProperties(a: Partial<FabricProperties>, b: FabricProperties): boolean {
   return (Object.keys(a) as (keyof FabricProperties)[]).every((key) => {
     const value = a[key] ?? 0;
-    return Math.abs(b[key] - value) <= 1e-9 * Math.max(1, Math.abs(value));
+    return Math.abs((b[key] ?? 0) - value) <= 1e-9 * Math.max(1, Math.abs(value));
   });
 }
 

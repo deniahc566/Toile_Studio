@@ -517,6 +517,18 @@ impl View<'_> {
             segs[before].b = to;
             segs[before].handles = segs[before].handles.map(|(c, d)| (c, add(d, delta)));
         }
+        // A seam that the moves lay on the center line is straight: a crotch curve does not show
+        // on the garment laid flat (v2 ticket 37).
+        for (i, seg) in segs.iter_mut().enumerate() {
+            let next = &names[(i + 1) % count];
+            if moves.contains_key(&names[i])
+                && moves.contains_key(next)
+                && seg.a.x == 0.0
+                && seg.b.x == 0.0
+            {
+                seg.handles = None;
+            }
+        }
         let segs = map(&segs, |p| add(p, shift));
         let darts = darts
             .into_iter()

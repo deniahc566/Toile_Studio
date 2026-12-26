@@ -34,8 +34,8 @@ export interface DesignNames {
 /** An option of a design's template with its value. The catalogs have its name (`designOption.<name>`) and its choices' names (`designChoice.<name>.<choice>`). */
 export type DesignOption =
   | { name: string; kind: "choice"; choices: string[]; value: string; default: string; set: boolean }
-  /** cm; `set`: the recipe sets it (false: the default). */
-  | { name: string; kind: "number"; value: number; min: number; max: number; default: number; step: number; set: boolean };
+  /** In `unit` (cm, or % for a share); `set`: the recipe sets it (false: the default). */
+  | { name: string; kind: "number"; value: number; min: number; max: number; default: number; step: number; unit: "cm" | "%"; set: boolean };
 
 /** A design of the project (v2 ticket 01). */
 export interface DesignSnapshot {
@@ -62,6 +62,8 @@ export interface DesignSnapshot {
   look: ColorwaySnapshot['pieces'];
   pieces: PieceId[];
   seams: SeamId[];
+  /** The lining (v2 ticket 27): absent if the design takes none. `shorter`: how much above the hem, mm; null: no lining. */
+  lining?: { shorter: number | null };
 }
 
 /** An attach point of a design (v2 ticket 05): where details go. The kind is "neckline" or "armhole" for the T-shirt. */

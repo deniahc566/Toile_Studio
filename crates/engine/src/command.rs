@@ -215,6 +215,21 @@ pub enum Command {
     /// Turn the project's cloth collision on or off (ticket 46, `layer.rs`): on, the cloth
     /// collides with itself and with its other pieces; off, only with the avatar.
     SetClothCollision { on: bool },
+    /// v2 ticket 27 (`interfacing.rs`): the interfacing of whole pieces, or none. One undo step.
+    SetInterfacing {
+        pieces: Vec<PieceId>,
+        #[serde(default)]
+        weight: Option<crate::interfacing::Weight>,
+    },
+    /// v2 ticket 27: an interfaced strip `width` mm wide along an outline segment (by its start
+    /// point), or (`weight: None`) no strip there.
+    SetEdgeInterfacing {
+        segment: PointId,
+        #[serde(default)]
+        width: f64,
+        #[serde(default)]
+        weight: Option<crate::interfacing::Weight>,
+    },
 
     // Seam allowance (ticket 07). See `allowance.rs`.
     /// The seam allowance of pieces, mm (0 to 100; 0: none). One undo step for all the pieces.
@@ -225,6 +240,17 @@ pub enum Command {
         segments: Vec<PointId>,
         #[serde(default)]
         width: Option<f64>,
+    },
+    /// v2 ticket 37: an elastic on outline segments (by their start points) and internal lines,
+    /// cut to `ratio` (0.6 to 1) of each edge's length; `ratio: None` (or 1) takes it off. One
+    /// undo step. See `elastic.rs`.
+    SetElastic {
+        #[serde(default)]
+        segments: Vec<PointId>,
+        #[serde(default)]
+        lines: Vec<InternalLineId>,
+        #[serde(default)]
+        ratio: Option<f64>,
     },
     // Fabrics (ticket 18). See `fabric.rs`.
     /// Add a fabric to the project: a copy of the library preset `preset` (its key), named
@@ -323,6 +349,19 @@ pub enum Command {
         option: String,
         #[serde(default)]
         value: Option<crate::template::OptionValue>,
+    },
+
+    /// Give a design a lining `shorter` mm above its hem (v2 ticket 27), change it, or
+    /// (`shorter: None`) take it away. One undo step. `names`: the new pieces' names by key;
+    /// `fabric_name`: the name of a new lining fabric.
+    SetDesignLining {
+        design: crate::id::DesignId,
+        #[serde(default)]
+        shorter: Option<f64>,
+        #[serde(default)]
+        names: std::collections::BTreeMap<String, String>,
+        #[serde(default, rename = "fabricName")]
+        fabric_name: String,
     },
 
     // Trims (v2 ticket 17). See `trim.rs`. A trim does not take a design off its template.
@@ -433,6 +472,9 @@ pub enum Command {
     MoveDesign { design: DesignId, to: usize },
     /// Delete a design with its pieces, seams, trims, logos and colorways.
     DeleteDesign { design: DesignId },
+    /// Which designs are worn together (v2 ticket 34, `outfit.rs`): two, from inside to
+    /// outside, or none.
+    SetOutfit { designs: Vec<DesignId> },
 
     // Cut, join, duplicate, rotate and mirror (v2 ticket 28). See `reshape.rs`.
     /// Cut a piece in two along the straight lines through `points` (mm): the first and the last

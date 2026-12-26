@@ -101,3 +101,35 @@ describe('DesignPanel (v2 ticket 01)', () => {
     expect(screen.queryByRole('radio', { name: 'XL' })).toBeNull();
   });
 });
+
+describe('the lining (v2 ticket 27)', () => {
+  it('is added, changed and taken away from the keyboard, each in one undo step', async () => {
+    const engine = new EngineStore();
+    await engine.load(async () => openNodeEngine());
+    engine.dispatch({ type: 'newProject', name: 'Skirt' });
+    const template = designTemplates().find((t) => t.id === 'a-line-skirt')!;
+    const chart = sizeCharts().find((c) => c.id === 'vn-women')!;
+    engine.dispatch(addDesign(template, chart, 'Cotton'));
+    render(DesignPanel, { props: { editor: new Editor(() => engine), engine } });
+    const user = userEvent.setup();
+    const names = () => engine.snapshot!.project!.pieces.map((p) => p.name);
+    const plain = names();
+
+    screen.getByRole('button', { name: 'Add lining' }).focus();
+    await user.keyboard('{Enter}');
+    flushSync();
+    expect(engine.snapshot!.undo).toBe('undo.addLining');
+    expect(names()).toContain('Skirt front lining');
+    expect(engine.snapshot!.project!.fabrics.map((f) => f.name)).toContain('Lining');
+
+    const above = screen.getByRole('spinbutton', { name: 'Lining above the hem' }) as HTMLInputElement;
+    await user.clear(above);
+    await user.type(above, '5{Enter}');
+    flushSync();
+    expect(design(engine).lining).toEqual({ shorter: 50 });
+    expect(engine.snapshot!.undo).toBe('undo.changeLining');
+
+    await user.click(screen.getByRole('button', { name: 'Remove lining' }));
+    expect(names()).toEqual(plain);
+  });
+});

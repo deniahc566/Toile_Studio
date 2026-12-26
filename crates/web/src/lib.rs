@@ -30,6 +30,7 @@ mod hem;
 mod look;
 mod meshes;
 mod mockup;
+mod outfit;
 mod pattern_allowance;
 mod pattern_canvas;
 mod pattern_darts;
@@ -115,6 +116,8 @@ export interface FabricProperties {
   thickness: number;
   /** Friction coefficient against the avatar. */
   friction: number;
+  /** The stretch (%) past which the fabric gets much stiffer; absent or 0: never. */
+  stretchLimit?: number;
 }
 
 /** The stitched pattern of a quilted fabric (v2 ticket 36): its cells and the distance between two seams, mm. */
@@ -267,6 +270,10 @@ export type Command =
   /** Put pieces on a layer (ticket 46; 0 to 9): where pieces of the cloth overlap, a piece of a higher layer stays outside one of a lower layer. One undo step. */
   | { type: "setPieceLayer"; pieces: PieceId[]; layer: number }
   | { type: "setClothCollision"; on: boolean }
+  /** The interfacing of whole pieces (v2 ticket 27), or null: none. One undo step. */
+  | { type: "setInterfacing"; pieces: PieceId[]; weight?: Weight | null }
+  /** An interfaced strip `width` mm (5 to 300) wide along an outline segment (by its start point), or (weight null) none. One undo step. */
+  | { type: "setEdgeInterfacing"; segment: PointId; width?: number; weight?: Weight | null }
   /** Add a design from a built-in template (v2 ticket 01; designTemplates()): its pieces and seams, placed on the avatar, with the template's fabric, drafted for `size` with `options` (the others: their defaults). The mannequin gets the size's measurements. One undo step. */
   | { type: "addDesign"; template: string; size: DesignSize; options?: Record<string, OptionValue>; names: DesignNames }
   /** Put a design on screen (v2 ticket 12): the 3D view, the cloth, the pattern view, the toolbar, the panels and the exports have this design. Not an undo step. */
@@ -278,18 +285,24 @@ export type Command =
   | { type: "moveDesign"; design: DesignId; to: number }
   /** Delete a design with all that is its own. One undo step. */
   | { type: "deleteDesign"; design: DesignId }
+  /** Which two designs are worn together, from inside to outside, or none. One undo step. */
+  | { type: "setOutfit"; designs: DesignId[] }
   /** Draft a design for another size: its pieces and seams are made again; the mannequin gets the size. One undo step. */
   | { type: "setDesignSize"; design: DesignId; size: DesignSize }
   /** Set one option of a design (value null: the default): its pieces and seams are made again. One undo step. */
   | { type: "setDesignOption"; design: DesignId; option: string; value?: OptionValue | null; names?: Record<string, string> }
   /** Put a detail on an attach point of a design (v2 ticket 05; designDetails()): `detail` (an id) goes to `attach` (a kind: "neckline", "armhole") instead of the one there; null takes the detail off. The new detail has its options' defaults. The design's pieces and seams are made again; new pieces are named by `names` (a template key to a name in the language of the user). One undo step. */
   | { type: "setDesignDetail"; design: DesignId; attach: string; detail?: string | null; names?: Record<string, string> }
+  /** Give a design a lining `shorter` mm (0 to 200) above its hem, change it, or (null) take it away (v2 ticket 27). The new pieces are named by `names`, a new fabric by `fabricName`. One undo step. */
+  | { type: "setDesignLining"; design: DesignId; shorter?: number | null; names?: Record<string, string>; fabricName?: string }
   /** Set one option of the detail on an attach point of a design (value null: its default). One undo step. */
   | { type: "setDetailOption"; design: DesignId; attach: string; option: string; value?: OptionValue | null }
   /** The seam allowance of pieces, mm (ticket 07; 0 to 100, 0: none). One undo step. */
   | { type: "setAllowance"; pieces: PieceId[]; width: number }
   /** Give outline segments (by their start points) a seam allowance of their own, mm, or (width null) their piece's again. One undo step. */
   | { type: "setSegmentAllowance"; segments: PointId[]; width?: number | null }
+  /** v2 ticket 37: an elastic on outline segments and internal lines, cut to `ratio` (0.6 to 1) of each edge's length; absent, null or 1 takes it off. One undo step. */
+  | { type: "setElastic"; segments?: PointId[]; lines?: InternalLineId[]; ratio?: number | null }
   /** Add a fabric to the project (ticket 18): a copy of the library preset `preset` (its key, see fabricPresets()) named `name` (the preset's name in the language of the user; "name 2" if a fabric has it), put on `pieces`. One undo step. */
   | { type: "addFabric"; preset: string; name: string; pieces?: PieceId[] }
   /** Put a fabric of the project on pieces (null: the default fabric). One undo step. */
@@ -379,6 +392,8 @@ export interface ProjectSnapshot {
   clothCollision: boolean;
   /** The designs (v2 ticket 01), in the order they were made. */
   designs: DesignSnapshot[];
+  /** The designs worn together, from inside to outside: two, or none (v2 ticket 34). */
+  outfit: DesignId[];
   /** The bodies the project keeps (v2 ticket 02), in the order saved. */
   bodies: SavedBody[];
   /** The uploaded images (v2 ticket 11), in the order they were added, and their size together, bytes. */
@@ -550,6 +565,17 @@ export interface FabricSnapshot {
 }
 
 /** One piece. Lengths in mm, area in mm². The sizes are of the full piece, also for a folded piece (ticket 09); its points and segments are the drawn half. */
+/** An edge or an inner line with an elastic (v2 ticket 37). */
+export interface ElasticSnapshot {
+  /** The outline segment by its start point, or null for an internal line. */
+  segment: PointId | null;
+  line: InternalLineId | null;
+  /** The elastic's length as a share of the edge's. */
+  ratio: number;
+  /** The length of the edge on the drawn piece, mm. */
+  length: number;
+}
+
 export interface PieceSnapshot {
   id: PieceId;
   name: string;
@@ -579,6 +605,8 @@ export interface PieceSnapshot {
   fold: PointId | null;
   /** The seam allowance (ticket 07): widths, and why there is no cutting line. */
   allowance: AllowanceSnapshot;
+  /** The elastics of its edges and lines (v2 ticket 37); absent: none. */
+  elastics?: ElasticSnapshot[];
   /** The fabric of the piece (ticket 18), or null: the default fabric (defaultFabricPreset()). */
   fabric: FabricId | null;
   /** The darts and pleats (ticket 47), in the order they were added. */
@@ -586,10 +614,29 @@ export interface PieceSnapshot {
   pleats: PleatSnapshot[];
   /** Its layer in the cloth (ticket 46): 0 to 9, 0 by default. */
   layer: number;
+  /** The interfacing of the whole piece (v2 ticket 27), and strips along its edges. */
+  interfacing?: Weight;
+  interfacedEdges?: InterfacedEdge[];
+  /** The interfacing is the template's, and the 3D view does not show it. */
+  interfacingNotDraped?: boolean;
+  /** The piece is the lining of the one it names in `tracedFrom`. */
+  lining?: boolean;
   /** Its print (v2 ticket 11), or null. */
   print: PrintId | null;
   /** The pieces that this one was traced from (v2 ticket 30); it does not follow them. */
   tracedFrom?: string[];
+}
+
+export type Weight = "light" | "medium" | "firm";
+
+/** An interfaced strip (v2 ticket 27): from the outline point `from` to `to`, `width` mm into the piece. */
+export interface InterfacedEdge {
+  from: PointId;
+  to: PointId;
+  width: number;
+  weight: Weight;
+  /** The template's strip that the 3D view does not show. */
+  notDraped?: boolean;
 }
 
 /** A dart (ticket 47): three outline points in a row (its legs meet at the apex) and its numbers, mm and degrees. Its edge runs from the outline point before the dart to the point after it. */
@@ -823,6 +870,18 @@ pub(crate) fn message_error(message: &toile_engine::Message) -> JsValue {
         let _ = js_sys::Reflect::set(&error, &"values".into(), &values);
     }
     error.into()
+}
+
+/// The narrowest and the widest strip of interfacing, mm, and the most that a lining is shorter
+/// than its garment, mm.
+#[wasm_bindgen(js_name = stripWidths)]
+pub fn strip_widths() -> Vec<f64> {
+    vec![toile_engine::MIN_STRIP_WIDTH, toile_engine::MAX_STRIP_WIDTH]
+}
+
+#[wasm_bindgen(js_name = maxLiningShorter)]
+pub fn max_lining_shorter() -> f64 {
+    toile_engine::MAX_SHORTER
 }
 
 /// The highest layer of a piece (ticket 46, `toile_engine::MAX_LAYER`).

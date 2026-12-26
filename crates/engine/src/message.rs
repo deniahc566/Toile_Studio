@@ -85,6 +85,8 @@ impl fmt::Display for Message {
 
 /// The labels of the undo steps (`Snapshot::undo`, `Snapshot::redo`).
 pub const UNDO_LABELS: &[&str] = &[
+    "undo.changeElastic",
+    "undo.removeElastic",
     // Cut, join, duplicate, rotate and mirror (v2 ticket 28).
     "undo.cutPiece",
     "undo.transferDart",
@@ -123,6 +125,9 @@ pub const UNDO_LABELS: &[&str] = &[
     "undo.centerGrainline",
     "undo.changeDart",
     "undo.changeDesignOption",
+    "undo.addLining",
+    "undo.removeLining",
+    "undo.changeLining",
     "undo.changeDetailOption",
     "undo.changeDesignSize",
     "undo.changeFabric",
@@ -130,6 +135,7 @@ pub const UNDO_LABELS: &[&str] = &[
     "undo.changeQuilt",
     "undo.changeGrainAngle",
     "undo.changeLayer",
+    "undo.changeInterfacing",
     "undo.changeClothCollision",
     "undo.changeLength",
     "undo.changeLogo",
@@ -158,6 +164,7 @@ pub const UNDO_LABELS: &[&str] = &[
     "undo.deleteNotches",
     "undo.deleteDesign",
     "undo.duplicateDesign",
+    "undo.outfit",
     "undo.moveDesign",
     "undo.renameDesign",
     "undo.deletePiece",

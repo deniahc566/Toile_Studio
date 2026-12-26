@@ -61,6 +61,10 @@ pub(crate) struct Project {
     /// The trims (v2 ticket 17, `trim.rs`), in the order they were made.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub(crate) trims: Vec<crate::trim::Trim>,
+    /// The designs worn together (v2 ticket 34, `outfit.rs`), from inside to outside; written
+    /// only when set.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) outfit: Vec<crate::id::DesignId>,
     /// The design on screen (v2 ticket 12, `collection.rs`): view state, which the file keeps
     /// outside `project`.
     #[serde(skip)]
@@ -92,6 +96,7 @@ impl Project {
             looks: Default::default(),
             grading: None,
             trims: Vec::new(),
+            outfit: Vec::new(),
             shown: None,
             lost_seams: 0,
             smoothed: 0.0,
@@ -123,12 +128,14 @@ impl Project {
                 | Command::SetDesignSize { .. }
                 | Command::SetDesignOption { .. }
                 | Command::SetDesignDetail { .. }
+                | Command::SetDesignLining { .. }
                 | Command::SetDetailOption { .. }
                 | Command::SetDesignTrim { .. }
                 | Command::DuplicateDesign { .. }
                 | Command::RenameDesign { .. }
                 | Command::MoveDesign { .. }
                 | Command::DeleteDesign { .. }
+                | Command::SetOutfit { .. }
         );
         // The pieces and seams before the command (cheap: shared pieces), to see whether it
         // edits a design's pieces (`design.rs`).
@@ -154,11 +161,19 @@ impl Project {
             // The layer of a piece and the cloth collision (ticket 46): layer.rs.
             Command::SetPieceLayer { pieces, layer } => self.apply_layer(&pieces, layer),
             Command::SetClothCollision { on } => Ok(self.apply_cloth_collision(on)),
+            // Interfacing (v2 ticket 27): interfacing.rs.
+            Command::SetInterfacing { pieces, weight } => self.apply_interfacing(&pieces, weight),
+            Command::SetEdgeInterfacing {
+                segment,
+                width,
+                weight,
+            } => self.apply_edge_interfacing(segment, width, weight),
             // Designs (v2 ticket 01): design.rs.
             design @ (Command::AddDesign { .. }
             | Command::SetDesignSize { .. }
             | Command::SetDesignOption { .. }
             | Command::SetDesignDetail { .. }
+            | Command::SetDesignLining { .. }
             | Command::SetDetailOption { .. }
             | Command::SetDesignTrim { .. }) => self.apply_design(design, ids),
             // The collection (v2 ticket 12): collection.rs.
@@ -166,10 +181,13 @@ impl Project {
             | Command::RenameDesign { .. }
             | Command::MoveDesign { .. }
             | Command::DeleteDesign { .. }) => self.apply_collection(collection, ids),
+            Command::SetOutfit { designs } => self.apply_outfit(designs),
             // Trims (v2 ticket 17): trim.rs.
             trim @ (Command::AddTrim { .. }
             | Command::SetTrim { .. }
             | Command::DeleteTrims { .. }) => self.apply_trim(trim, ids),
+            // Elastic (v2 ticket 37): elastic.rs.
+            elastic @ Command::SetElastic { .. } => self.apply_elastic(elastic),
             // Seam allowance (ticket 07): allowance.rs.
             allowance @ (Command::SetAllowance { .. } | Command::SetSegmentAllowance { .. }) => {
                 self.apply_allowance(allowance)
@@ -263,6 +281,7 @@ impl Project {
             );
             self.tidy_decorations();
             self.tidy_trims();
+            self.tidy_outfit();
             // The steps of points that are gone (v2 ticket 33).
             for piece in &mut self.pieces {
                 if graded && piece.has_stale_steps() {
@@ -377,6 +396,7 @@ impl Project {
             mannequin: self.body(),
             cloth_collision: self.cloth_collision,
             designs: self.design_snapshots(),
+            outfit: self.outfit.clone(),
             bodies: self.bodies.clone(),
             images: self.image_snapshots(),
             image_bytes: self.image_bytes(),
@@ -413,8 +433,13 @@ fn piece_snapshot(piece: &Arc<Piece>, fabrics: &[crate::fabric::Fabric]) -> Piec
         placement: piece.placement().cloned(),
         fold: piece.fold(),
         allowance: crate::allowance::allowance_snapshot(piece),
+        elastics: crate::elastic::elastic_snapshots(piece),
         fabric: piece.fabric(),
         layer: piece.layer(),
+        interfacing: piece.interfacing(),
+        interfaced_edges: piece.interfaced_edges().copied().collect(),
+        interfacing_not_draped: !piece.interfacing_draped(),
+        lining: piece.is_lining(),
         darts: crate::darts::dart_snapshots(piece),
         pleats: crate::darts::pleat_snapshots(piece),
         print: piece.print(),

@@ -79,6 +79,7 @@ pub(crate) const BUILT_IN: &[(&str, &str)] = &[
         include_str!("../../flats/a-line-skirt.json"),
     ),
     ("shift-dress", include_str!("../../flats/shift-dress.json")),
+    ("leggings", include_str!("../../flats/leggings.json")),
     (
         "neckline-round",
         include_str!("../../flats/neckline-round.json"),

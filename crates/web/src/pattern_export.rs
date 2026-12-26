@@ -27,6 +27,8 @@ export interface PatternVariant {
   lines: number[][];
   /** Internal lines with a fold angle: degrees, -180 to 180, positive toward the right side. */
   folds: { points: number[]; angle: number }[];
+  /** The edges and lines with an elastic: their points, the ratio and the elastic to cut for one cut piece, mm (both halves of a piece on a fold). Absent: none. */
+  elastics?: { points: number[]; ratio: number; length: number }[];
   /** Button (and buttonhole) places: [x, y, diameter], mm. */
   buttons: [number, number, number][];
 }
@@ -46,6 +48,9 @@ export interface PatternPiece {
   onFold: boolean;
   /** One drawing per size, the sizes growing outward; each size of a graded design is anchored at (0, 0) (the fold line or the middle of the grainline, and the top). */
   variants: PatternVariant[];
+  /** The interfacing of the piece and of strips along its edges (v2 ticket 27). */
+  interfacing: Weight | null;
+  strips: { width: number; weight: Weight }[];
 }
 
 /** What patternData gives. */

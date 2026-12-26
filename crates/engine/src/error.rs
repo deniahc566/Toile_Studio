@@ -76,6 +76,10 @@ pub enum CommandError {
     AllowanceNotValid,
     /// A seam allowance for the fold segment of a folded piece, which is not an edge.
     AllowanceOnFold,
+    /// An elastic ratio outside the range (v2 ticket 37).
+    ElasticNotValid,
+    /// An elastic on the fold segment of a folded piece, which is not an edge.
+    ElasticOnFold,
     // Fabrics (ticket 18, fabric.rs).
     FabricNotFound(FabricId),
     /// The library has no preset with this key.
@@ -93,6 +97,8 @@ pub enum CommandError {
     MannequinNotValid(toile_avatar::OutOfRange),
     /// A layer above the highest (ticket 46, `layer.rs`).
     LayerNotValid,
+    /// An interfaced strip too narrow or too wide (v2 ticket 27, `interfacing.rs`).
+    InterfacingWidthNotValid,
     // Darts and pleats (ticket 47, darts.rs).
     DartNotFound(DartId),
     PleatNotFound(PleatId),
@@ -172,6 +178,8 @@ pub enum CommandError {
     },
     // Designs (v2 ticket 01, design.rs).
     DesignNotFound(crate::id::DesignId),
+    /// An outfit that is not two different designs (v2 ticket 34, `outfit.rs`).
+    Outfit,
     /// The project keeps no body of this name (v2 ticket 02, `body.rs`).
     BodyNotFound(String),
     /// No built-in template has this id.
@@ -180,6 +188,10 @@ pub enum CommandError {
     SizeNotFound(String),
     /// The design's pieces do not follow its recipe any more.
     DesignDetached,
+    /// The design has no piece that takes a lining.
+    LiningNotOffered,
+    /// The lining's hem is out of range.
+    LiningNotValid,
     /// The template has no such option, or does not take the value.
     DesignOptionNotValid(String),
     /// No built-in detail has this id, or the template cannot take it (v2 ticket 05).
@@ -244,6 +256,9 @@ pub const KEYS: &[&str] = &[
     "error.acrossFold",
     "error.allowanceNotValid",
     "error.allowanceOnFold",
+    "error.elasticNotValid",
+    "error.elasticOnFold",
+    "error.stretchLimitNotValid",
     "error.fabricNotFound",
     "error.presetNotFound",
     "error.colorNotValid",
@@ -251,6 +266,9 @@ pub const KEYS: &[&str] = &[
     "error.fabricValueNotValid",
     "error.mannequinNotValid",
     "error.layerNotValid",
+    "error.interfacingWidthNotValid",
+    "error.liningNotOffered",
+    "error.liningNotValid",
     "error.dartNotFound",
     "error.pleatNotFound",
     "error.notStraight",
@@ -306,6 +324,7 @@ pub const KEYS: &[&str] = &[
     "error.gradeLoose",
     "error.roundTooLarge",
     "error.designNotFound",
+    "error.outfitNotValid",
     "error.bodyNotFound",
     "error.templateNotFound",
     "error.sizeNotFound",
@@ -382,12 +401,22 @@ impl CommandError {
                 Message::new("error.allowanceNotValid").number("max", MAX_ALLOWANCE)
             }
             Self::AllowanceOnFold => Message::new("error.allowanceOnFold"),
+            Self::ElasticNotValid => Message::new("error.elasticNotValid")
+                .number("min", crate::elastic::ELASTIC_RANGE.0 * 100.0),
+            Self::ElasticOnFold => Message::new("error.elasticOnFold"),
             Self::FabricNotFound(fabric) => id("error.fabricNotFound", "fabric", fabric.0),
             Self::PresetNotFound(key) => {
                 Message::new("error.presetNotFound").text("preset", key.clone())
             }
             Self::ColorNotValid => Message::new("error.colorNotValid"),
             Self::QuiltNotValid => Message::new("error.quiltNotValid"),
+            Self::FabricValueNotValid(value @ crate::fabric::FabricValue::StretchLimit) => {
+                // 0 is also valid: no limit.
+                let (min, max) = value.range();
+                Message::new("error.stretchLimitNotValid")
+                    .number("min", min)
+                    .number("max", max)
+            }
             Self::FabricValueNotValid(value) => {
                 let (min, max) = value.range();
                 Message::new("error.fabricValueNotValid")
@@ -413,6 +442,9 @@ impl CommandError {
                     .number("min", min)
                     .number("max", max)
             }
+            Self::InterfacingWidthNotValid => Message::new("error.interfacingWidthNotValid")
+                .number("min", crate::interfacing::MIN_STRIP_WIDTH)
+                .number("max", crate::interfacing::MAX_STRIP_WIDTH),
             Self::LayerNotValid => {
                 Message::new("error.layerNotValid").number("max", crate::layer::MAX_LAYER as f64)
             }
@@ -474,6 +506,12 @@ impl CommandError {
                 Message::new("error.sizeNotFound").text("size", size.clone())
             }
             Self::DesignDetached => Message::new("error.designDetached"),
+            Self::Outfit => Message::new("error.outfitNotValid"),
+            Self::LiningNotOffered => Message::new("error.liningNotOffered"),
+            // In cm, as the field has it.
+            Self::LiningNotValid => Message::new("error.liningNotValid")
+                .number("min", crate::lining::MIN_SHORTER / 10.0)
+                .number("max", crate::lining::MAX_SHORTER / 10.0),
             Self::DesignOptionNotValid(option) => {
                 Message::new("error.designOptionNotValid").text("option", option.clone())
             }

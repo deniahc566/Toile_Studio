@@ -661,6 +661,12 @@ impl Piece {
         piece.points.insert(fold_start, self.points[&fold_start]);
         piece.outline.splice(index..=index, chain);
         piece.prune_allowance();
+        // The interfaced strips of the half get their images (v2 ticket 27).
+        for strip in &self.interfaced_edges {
+            if let (Some(&from), Some(&to)) = (images.get(&strip.to), images.get(&strip.from)) {
+                piece.set_strip(from, to, Some((strip.width, strip.weight)));
+            }
+        }
         // The darts and pleats of the half get their images (ticket 47).
         piece.mirror_runs(&images, ids);
         // Each notch on a real segment gets an image on the reversed image of that segment.

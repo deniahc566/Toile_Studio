@@ -36,5 +36,5 @@
 **Not met:**
 - The lapel (above).
 - Touch and Apple Pencil were not tried (the box stays unticked). Keyboard: the number fields only.
-- A turned hem does not go with pleats, side slits or inseam pockets. A turned long sleeve, a turned hem on trousers or on the dress hem: not made.
+- A turned hem does not go with a lining, pleats, side slits or inseam pockets. A turned long sleeve, a turned hem on trousers or on the dress hem: not made.
 - A facing turned in by its seam was measured on the T-shirt's front neck only.

@@ -26,6 +26,7 @@ mod design;
 mod document;
 pub mod draft;
 mod edit;
+mod elastic;
 mod error;
 pub mod fabric;
 mod flat;
@@ -36,14 +37,17 @@ mod history;
 mod hit;
 mod id;
 mod image;
+mod interfacing;
 mod layer;
 pub mod line_draft;
+mod lining;
 mod mannequin;
 mod marks;
 pub mod measure;
 mod mesh_edge;
 pub mod message;
 mod offset;
+mod outfit;
 mod pattern;
 mod piece;
 mod placement;
@@ -75,6 +79,7 @@ pub use design::{
 pub use design::{DesignHandle, DesignPlace};
 pub use document::{FILE_FORMAT, FILE_VERSION, LoadError, MAX_FILE_BYTES};
 pub use edit::{HandleEnd, SegmentKind};
+pub use elastic::{ELASTIC_RANGE, ElasticBand, ElasticSnapshot};
 pub use error::{CommandError, MAX_NAME_LENGTH};
 pub use fabric::{
     BendingFrom, DEFAULT_PRESET, Fabric, FabricPreset, FabricProperties, FabricSnapshot, PRESETS,
@@ -92,7 +97,9 @@ pub use image::{
     Image, ImageBytes, ImageError, ImageFormat, ImageInfo, MAX_IMAGE_BYTES, MAX_IMAGE_SIDE,
     MAX_PROJECT_IMAGE_BYTES,
 };
+pub use interfacing::{Added, MAX_STRIP_WIDTH, MIN_STRIP_WIDTH, Strip, Weight};
 pub use layer::MAX_LAYER;
+pub use lining::{DEFAULT_SHORTER, LINING_FABRIC, LINING_SUFFIX, Lining, MAX_SHORTER, MIN_SHORTER};
 pub use mannequin::check_mannequin;
 pub use marks::{NotchHit, OutlineHit, RunHit};
 pub use measure::{
@@ -104,7 +111,7 @@ pub use grade::{GradingSnapshot, MAX_SIZES, OWN_SIZE, SizeEntry, SizeGap};
 pub use mesh_edge::{DEFAULT_MESH_EDGE_LENGTH, MAX_MESH_EDGE_LENGTH, MIN_MESH_EDGE_LENGTH};
 pub use message::Message;
 pub use offset::{AllowanceError, MITER_LIMIT};
-pub use pattern::{Pattern, PatternError, PatternFold, PatternPiece, PatternVariant};
+pub use pattern::{Pattern, PatternError, PatternFold, PatternPiece, PatternStrip, PatternVariant};
 pub use piece::{
     AUTOMATIC_LENGTH, Allowance, Curve, DART_ANGLE, DART_LENGTH, DART_WIDTH, Dart, DartShape,
     DartSize, EDGE_MARGIN, EdgeLine, FullDart, FullLine, FullNotch, FullPleat, FullSegment,
@@ -304,6 +311,11 @@ impl Engine {
         self.generation
     }
 
+    /// The designs worn together, from inside to outside (v2 ticket 34, `outfit.rs`).
+    pub fn outfit(&self) -> &[DesignId] {
+        self.project.as_ref().map_or(&[], |p| &p.outfit)
+    }
+
     /// The design on screen, if the project has designs.
     pub fn shown_design(&self) -> Option<DesignId> {
         self.project.as_ref()?.shown_id()
@@ -378,6 +390,13 @@ impl Engine {
         self.project
             .as_ref()
             .map_or(Measurements::DEFAULT, Project::body)
+    }
+
+    /// The mannequin's measurements of a design: in an outfit, the outer one's.
+    pub fn mannequin_of_design(&self, design: DesignId) -> Measurements {
+        self.project.as_ref().map_or(Measurements::DEFAULT, |p| {
+            p.body_at(p.design_index(design).ok())
+        })
     }
 
     /// What the design on screen is made of, if it has a recipe: the template and the details,
@@ -1114,6 +1133,7 @@ mod tests {
                         density: 400.0,
                         thickness: 0.9,
                         friction: 0.3,
+                        stretch_limit: 0.0,
                     },
                 },
                 json!({ "type": "editFabric", "fabric": 9, "name": "Denim", "color": "#34425e", "properties": { "stretchWarp": 2900.0, "stretchWeft": 1700.0, "shear": 60.0, "bendWarp": 60.0, "bendWeft": 40.0, "density": 400.0, "thickness": 0.9, "friction": 0.3 } }),
@@ -1256,7 +1276,7 @@ mod tests {
             .unwrap();
         assert_eq!(
             serde_json::to_value(engine.snapshot()).unwrap(),
-            json!({ "revision": 1, "project": { "name": "Untitled", "pieceCount": 0, "pieces": [], "seams": [], "fabrics": [], "mannequin": { "kind": "female", "height": 175.0, "bust": 88.0, "waist": 70.0, "hip": 96.0, "neck": 39.4, "shoulder": 35.6, "backLength": 44.5, "armLength": 59.1, "underBust": 75.9, "upperArm": 26.1, "thigh": 50.8, "crotchHeight": 70.6 }, "clothCollision": false, "designs": [], "bodies": [], "images": [], "imageBytes": 0, "prints": [], "logos": [], "colorways": [], "trims": [] }, "undo": null, "redo": null })
+            json!({ "revision": 1, "project": { "name": "Untitled", "pieceCount": 0, "pieces": [], "seams": [], "fabrics": [], "mannequin": { "kind": "female", "height": 175.0, "bust": 88.0, "waist": 70.0, "hip": 96.0, "neck": 39.4, "shoulder": 35.6, "backLength": 44.5, "armLength": 59.1, "underBust": 75.9, "upperArm": 26.1, "thigh": 50.8, "crotchHeight": 70.6 }, "clothCollision": false, "designs": [], "outfit": [], "bodies": [], "images": [], "imageBytes": 0, "prints": [], "logos": [], "colorways": [], "trims": [] }, "undo": null, "redo": null })
         );
         engine
             .apply(add(vec![p(0.0, 0.0), p(30.0, 0.0), p(0.0, 40.0)]))
@@ -1300,6 +1320,7 @@ mod tests {
                     "mannequin": { "kind": "female", "height": 175.0, "bust": 88.0, "waist": 70.0, "hip": 96.0, "neck": 39.4, "shoulder": 35.6, "backLength": 44.5, "armLength": 59.1, "underBust": 75.9, "upperArm": 26.1, "thigh": 50.8, "crotchHeight": 70.6 },
                     "clothCollision": false,
                     "designs": [],
+                    "outfit": [],
                     "bodies": [],
                     "images": [],
                     "imageBytes": 0,
@@ -1453,7 +1474,11 @@ mod tests {
             CommandError::DartValueNotValid(DartValue::Angle),
             CommandError::SeamOnDart,
             CommandError::LayerNotValid,
+            CommandError::InterfacingWidthNotValid,
+            CommandError::LiningNotOffered,
+            CommandError::LiningNotValid,
             CommandError::DesignNotFound(DesignId(1)),
+            CommandError::Outfit,
             CommandError::BodyNotFound("Lan".into()),
             CommandError::TemplateNotFound("coat".into()),
             CommandError::SizeNotFound("vn-women XXL".into()),
@@ -1518,6 +1543,9 @@ mod tests {
             CommandError::Grade("error.gradeSizes"),
             CommandError::Grade("error.gradeName"),
             CommandError::Grade("error.gradeLoose"),
+            CommandError::ElasticNotValid,
+            CommandError::ElasticOnFold,
+            CommandError::FabricValueNotValid(fabric::FabricValue::StretchLimit),
         ];
         // Each error key once, and the measurement error with its own keys.
         assert_eq!(errors.len(), error::KEYS.len() + 1);

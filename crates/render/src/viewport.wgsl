@@ -44,6 +44,9 @@ struct Fit {
     colors: array<vec4<f32>, 5>,
     // x: the strain where "tight" starts, y: where "over" starts, z: the strain at map-4 (%), w: unused.
     scale: vec4<f32>,
+    // A knit (a value of w/2 or more is w plus its share of the stretch limit, %): x, y, z as
+    // `scale`, of that share.
+    knit: vec4<f32>,
     // x: the hatch line width, y: the distance between two lines (CSS px); z: how much of the
     // lighting the map takes (0: flat colors, 1: lit like the cloth); w: unused.
     hatch: vec4<f32>,
@@ -300,8 +303,8 @@ fn fit_vs(vertex: FitIn) -> FitOut {
 
 // The color of a strain on the scale map-0 (0 %) … map-4 (`fit.scale.z`), stops evenly spaced,
 // mixed in sRGB like the legend's CSS gradient.
-fn fit_color(strain: f32) -> vec3<f32> {
-    let t = clamp(strain / fit.scale.z, 0.0, 1.0) * 4.0;
+fn fit_color(strain: f32, max_value: f32) -> vec3<f32> {
+    let t = clamp(strain / max_value, 0.0, 1.0) * 4.0;
     let i = min(u32(floor(t)), 3u);
     let f = t - f32(i);
     let low = srgb_encode(fit.colors[i].rgb);
@@ -319,7 +322,11 @@ fn hatch_lines(along: f32, gap: f32, width: f32) -> f32 {
 @fragment
 fn fit_fs(in: FitOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
     let n = facing_normal(in.normal, in.other, front, in.world);
-    let albedo = fit_color(in.strain);
+    // A knit is judged by its own stretch limit (v2 ticket 37).
+    let is_knit = in.strain >= 0.5 * fit.knit.w;
+    let value = select(in.strain, in.strain - fit.knit.w, is_knit);
+    let limits = select(fit.scale.xyz, fit.knit.xyz, is_knit);
+    let albedo = fit_color(value, limits.z);
     // The cloth's lighting, partly: the shape reads, the colors stay near the legend's.
     var color = mix(albedo, lit(albedo, vec4<f32>(0.12, 0.03, 12.0, 0.0), n, in.world), fit.hatch.z);
     let ratio = frame.viewport.z;
@@ -328,10 +335,10 @@ fn fit_fs(in: FitOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f
     let p = in.position.xy;
     let rising = hatch_lines((p.x + p.y) * 0.70710677, gap, width);
     let falling = hatch_lines((p.x - p.y) * 0.70710677, gap, width);
-    if in.strain >= fit.scale.y {
+    if value >= limits.y {
         // Over: dense crossed lines in paper (map-0) on the dark end of the scale.
         color = mix(color, fit.colors[0].rgb, max(rising, falling) * 0.85);
-    } else if in.strain >= fit.scale.x {
+    } else if value >= limits.x {
         // Tight: lines along one diagonal in ink (map-4).
         color = mix(color, fit.colors[4].rgb, falling * 0.8);
     }

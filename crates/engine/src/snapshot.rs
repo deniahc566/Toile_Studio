@@ -36,6 +36,8 @@ pub struct ProjectSnapshot {
     pub cloth_collision: bool,
     /// The designs, in the order they were made (v2 ticket 01).
     pub designs: Vec<crate::design::DesignSnapshot>,
+    /// The designs worn together, from inside to outside: two, or none (v2 ticket 34).
+    pub outfit: Vec<crate::id::DesignId>,
     /// The bodies the project keeps ("Save as my body", v2 ticket 02), in the order saved.
     pub bodies: Vec<crate::body::SavedBody>,
     /// The uploaded images, in the order they were added (v2 ticket 11), and their size
@@ -91,10 +93,24 @@ pub struct PieceSnapshot {
     pub fold: Option<PointId>,
     /// The seam allowance (ticket 07): the widths, and why there is no cutting line.
     pub allowance: crate::allowance::AllowanceSnapshot,
+    /// The elastics of its edges and lines (v2 ticket 37).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub elastics: Vec<crate::elastic::ElasticSnapshot>,
     /// The fabric of the piece (ticket 18), or `None`: the default fabric.
     pub fabric: Option<crate::id::FabricId>,
     /// Its layer (ticket 46): 0 to 9, 0 by default.
     pub layer: u32,
+    /// The interfacing of the whole piece and of strips along its edges (v2 ticket 27).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub interfacing: Option<crate::interfacing::Weight>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub interfaced_edges: Vec<crate::interfacing::Strip>,
+    /// The interfacing is the template's and the 3D view does not show it.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub interfacing_not_draped: bool,
+    /// The piece is the lining of the one it names in `traced_from`.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub lining: bool,
     /// The darts and the pleats (ticket 47), in the order they were added.
     pub darts: Vec<crate::darts::DartSnapshot>,
     pub pleats: Vec<crate::darts::PleatSnapshot>,

@@ -147,7 +147,7 @@ impl Piece {
         let removed: BTreeSet<PointId> =
             a.segments.iter().chain(&b.segments).map(|s| s.0).collect();
         // Allowances: a segment of the other piece keeps its width.
-        let widths: Vec<(PointId, f64)> = arc(
+        let widths: Vec<(PointId, f64, Option<f64>)> = arc(
             &moved,
             index(&moved, theirs.to),
             index(&moved, theirs.from),
@@ -155,7 +155,10 @@ impl Piece {
         )
         .iter()
         .zip(&theirs_kept)
-        .map(|(old, new)| (new.start, moved.segment_allowance(old.start)))
+        .map(|(old, new)| {
+            let width = moved.segment_allowance(old.start);
+            (new.start, width, moved.allowance().elastic(old.start))
+        })
         .collect();
         joined.outline = mine_kept.clone();
         joined.outline.extend(theirs_kept.iter().copied());
@@ -181,7 +184,8 @@ impl Piece {
 
         let kept_mine: BTreeSet<PointId> = mine_kept.iter().map(|s| s.start).collect();
         joined.allowance.retain(|s| kept_mine.contains(&s));
-        for (start, width) in widths {
+        for (start, width, elastic) in widths {
+            joined.set_segment_elastic(start, elastic);
             if width != self.allowance.width() {
                 joined.set_segment_allowance(start, Some(width));
             }
@@ -198,6 +202,31 @@ impl Piece {
                 notch.put(segment, notch.fraction());
                 joined.notches.push(notch);
             }
+        }
+        // Interfacing: the strips off the seam, of both; the stronger weight of the two.
+        let off_the_seam = |piece: &Piece, s: &crate::interfacing::Strip| {
+            piece.span_indices(s.from, s.to).is_some_and(|indices| {
+                indices
+                    .into_iter()
+                    .all(|i| !removed.contains(&piece.outline[i].start))
+            })
+        };
+        joined.interfaced_edges.retain(|s| off_the_seam(self, s));
+        let renamed_to = |p: PointId| rename(&junctions, p);
+        joined.interfaced_edges.extend(
+            moved
+                .interfaced_edges
+                .iter()
+                .filter(|s| off_the_seam(&moved, s))
+                .map(|s| crate::interfacing::Strip {
+                    from: renamed_to(s.from),
+                    to: renamed_to(s.to),
+                    ..*s
+                }),
+        );
+        if other.interfacing > self.interfacing {
+            joined.interfacing = other.interfacing;
+            joined.interfacing_not_draped = other.interfacing_not_draped;
         }
         // A dart or a pleat that starts or ends at the seam has a point that is now the other's.
         let renamed = |p: PointId| rename(&junctions, p);
@@ -299,7 +328,10 @@ impl Piece {
         {
             return false;
         }
-        if self.segment_allowance(u) != self.segment_allowance(v) {
+        if self.segment_allowance(u) != self.segment_allowance(v)
+            || self.allowance().elastic(u) != self.allowance().elastic(v)
+            || self.strips_on(u) != self.strips_on(v)
+        {
             return false;
         }
         let length = |piece: &Piece, s: PointId| {
@@ -317,6 +349,7 @@ impl Piece {
             };
             notch.put(u, (at / (first + second)).clamp(0.0, 1.0));
         }
+        self.unsplit_strips(v);
         let i = self.segment_index(v).expect("an outline point");
         self.outline.remove(i);
         self.points.remove(&v);
@@ -344,6 +377,7 @@ impl Piece {
                     || kept(j)
                     || self.internal_lines[i].fold_angle() != self.internal_lines[j].fold_angle()
                     || self.internal_lines[i].turned() != self.internal_lines[j].turned()
+                    || self.internal_lines[i].elastic() != self.internal_lines[j].elastic()
                 {
                     continue;
                 }

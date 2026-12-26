@@ -29,6 +29,8 @@ pub struct Fabric {
     pub thickness_mm: f32,
     /// Coulomb friction coefficient against the avatar (ticket 15).
     pub friction: f32,
+    /// The elongation (%) past which the cloth gets much stiffer (v2 ticket 37: a knit); 0: never.
+    pub stretch_limit: f32,
 }
 
 impl Fabric {
@@ -50,6 +52,7 @@ impl Fabric {
         density_gsm: 140.0,
         thickness_mm: 0.3,
         friction: 0.3,
+        stretch_limit: 0.0,
     };
 
     /// How much of the bending stiffness stays after a fold: not measured by the library's
@@ -80,6 +83,7 @@ impl From<&FabricProperties> for Fabric {
             density_gsm: properties.density as f32,
             thickness_mm: properties.thickness as f32,
             friction: properties.friction as f32,
+            stretch_limit: properties.stretch_limit as f32,
         }
     }
 }

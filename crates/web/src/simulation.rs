@@ -45,6 +45,7 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::Arc;
+use toile_engine::{Strip, Weight};
 
 use glam::DVec2;
 use js_sys::{Float32Array, Promise};
@@ -73,6 +74,7 @@ use crate::cpu_cloth::{CpuCloth, WorkerLink};
 use crate::drapes::{Drape, Made, nothing_kept, trimmed};
 use crate::garment::Spots;
 use crate::gpu::GpuShared;
+use crate::outfit::{Below, Under, below, next_stamp, stamp_below};
 use crate::studio::StudioDrape;
 use crate::{Engine, ViewportCanvas, message_error, to_js};
 
@@ -108,8 +110,8 @@ export interface ClothCarried {
   fresh: number;
 }
 
-/** "switch" (v2 ticket 12): the cloth is another design's than the one on screen; keep its drape (keepDrape()), remove it and ask again. "current": the cloth is built from the current meshes and placements. "rebuild": call buildCloth(). "remesh" (ticket 19): only meshes changed; read the cloth's state (readClothState()), then call buildCloth() to go on from it. "refabric" (ticket 30): the same for a change of a piece's fabric or grainline (the mesh may change with it), of its layer or of the project's cloth collision (ticket 46). "meshing": wait, a mesh is being made. "body": wait, the canvas does not have the field of the avatar it shows yet (ViewportCanvas.setBody; ticket 44: the project's avatar), or, without WebGPU, a cloth worker that works (setClothWorker, ticket 41). */
-export type ClothSync = "switch" | "current" | "rebuild" | "remesh" | "refabric" | "meshing" | "body";
+/** "under" (v2 ticket 34): the design on screen is worn over another one, which has no drape yet (Engine.outfitWaits()). "switch" (v2 ticket 12): the cloth is another design's than the one on screen; keep its drape (keepDrape()), remove it and ask again. "current": the cloth is built from the current meshes and placements. "rebuild": call buildCloth(). "remesh" (ticket 19): only meshes changed; read the cloth's state (readClothState()), then call buildCloth() to go on from it. "refabric" (ticket 30): the same for a change of a piece's fabric or grainline (the mesh may change with it), of its layer or of the project's cloth collision (ticket 46). "meshing": wait, a mesh is being made. "body": wait, the canvas does not have the field of the avatar it shows yet (ViewportCanvas.setBody; ticket 44: the project's avatar), or, without WebGPU, a cloth worker that works (setClothWorker, ticket 41). */
+export type ClothSync = "under" | "switch" | "current" | "rebuild" | "remesh" | "refabric" | "meshing" | "body";
 
 /** Returned by ViewportCanvas.clothMotion(). */
 export interface ClothMotion {
@@ -171,8 +173,14 @@ pub(crate) struct Simulation {
     design: Option<DesignId>,
     /// Goes up when the cloth is built, reset or cleared: a state read before is not its state.
     epoch: u64,
+    /// The inner garment that the cloth is draped over (v2 ticket 34, `outfit.rs`).
+    pub(crate) under: Option<Rc<Under>>,
     /// The cloth's state read back for a re-mesh (ticket 19).
     carry: Rc<RefCell<Carry>>,
+    /// What the cloth's design was made of at the build (`outfit::made_from`).
+    of: u64,
+    /// The body's field with the garment under the cloth on it (v2 ticket 34).
+    under_field: Option<Arc<Body>>,
 }
 
 /// The most contacts of a CPU reference run ([`ViewportCanvas::cloth_reference_contacts`]).
@@ -217,6 +225,11 @@ struct Built {
     warp: toile_engine::geometry::Point,
     /// Ticket 46.
     layer: u32,
+    /// The elastics of its edges and lines (v2 ticket 37): another one goes on from the cloth's
+    /// state with a new rest shape.
+    elastic: Vec<toile_engine::ElasticBand>,
+    /// v2 ticket 27: a change of it changes the cloth's stiffness.
+    interfacing: (Option<Weight>, Vec<Strip>),
     /// The internal lines with a fold angle (v2 ticket 23). Another angle drapes the cloth again
     /// from its start: a flat fold starts folded, which a drape in another shape cannot go on to.
     folds: Vec<(InternalLineId, f64)>,
@@ -274,6 +287,8 @@ impl Built {
             && self.fabric == other.fabric
             && self.warp == other.warp
             && self.layer == other.layer
+            && self.elastic == other.elastic
+            && self.interfacing == other.interfacing
     }
 
     /// True if the cloth goes on from its state with this piece in place of `before`: the piece and
@@ -387,7 +402,14 @@ impl ViewportCanvas {
             let link = link.ok_or_else(|| message_error(&Message::new("simulation.notReady")))?;
             // The setup collides with the canvas's field, if it has one.
             if let BodyState::Ready(body, field) = &self.sim.body {
-                link.send_body(body, field);
+                match &setup.body {
+                    // The field with the inner garment on it (v2 ticket 34).
+                    Some(other) if !Arc::ptr_eq(body, other) => {
+                        let bytes = js_sys::Uint8Array::from(&other.to_bytes()[..]);
+                        link.send_body(other, &bytes);
+                    }
+                    _ => link.send_body(body, field),
+                }
             }
             let cloth = CpuCloth::new(&self.gpu, link, setup, params, state);
             return Ok(Cloth::Cpu(cloth));
@@ -424,7 +446,8 @@ impl ViewportCanvas {
         core: &toile_engine::Engine,
         mut pieces: Vec<ClothPiece<'_>>,
         firm: bool,
-    ) -> (ClothSetup, usize) {
+        inner: Option<&Drape>,
+    ) -> (ClothSetup, usize, Option<(Under, Arc<Body>)>) {
         let seams = cloth_seams(core, &pieces);
         unpin_sewn(&mut pieces, &seams);
         let mut folds = add_folds(core, &self.avatar, &mut pieces, firm);
@@ -434,10 +457,33 @@ impl ViewportCanvas {
             .with_cloth_collision(core.cloth_collision())
             // A collar keeps its shape round the neck (v2 ticket 21).
             .with_held(|piece| core.worn(piece).is_some());
+        // A lining must not show through the seams (v2 ticket 27).
+        let lining = |id| core.piece(id).is_some_and(|piece| piece.is_lining());
+        let mut under = None;
         if let BodyState::Ready(body, _) = &self.sim.body {
+            // Over another garment (v2 ticket 34): the body with that one on it. Its lining is
+            // inside it.
+            under = inner.map(|drape| {
+                let before = (self.sim.under.as_deref()).zip(self.sim.under_field.as_ref());
+                Under::new(drape, body, &setup, before, |id| !lining(id))
+            });
+            let body = under.as_ref().map_or(body, |(_, field)| field);
             setup = setup.with_body(body.clone());
         }
-        (setup, seams.len())
+        // A stretch knit is skin-tight: an opening shows as a light line along the seam, so its
+        // seams are covered too (v2 ticket 37).
+        let knit =
+            |id| (core.piece_fabric(id)).is_some_and(|(fabric, _)| fabric.stretch_limit > 0.0);
+        let lined = setup.pieces.iter().any(|piece| lining(piece.piece));
+        if lined || setup.pieces.iter().any(|piece| knit(piece.piece)) {
+            setup = setup.with_seam_covers(lining);
+            if !lined {
+                // Only the knit's seams: a woven garment beside it is drawn as before.
+                let pieces = &setup.pieces;
+                setup.covers.retain(|c| knit(pieces[c.0 as usize].piece));
+            }
+        }
+        (setup, seams.len(), under)
     }
 
     /// The cloth's pieces meshed again with `scale` times their edge length, going on from
@@ -474,7 +520,10 @@ impl ViewportCanvas {
             })
             .collect();
         // It goes on from the drape: a turned hem is held firmly in it (v2 ticket 25).
-        let (setup, _) = self.setup_of(core, pieces, true);
+        let inner = self.sim.under.as_ref().map(|under| under.stamp);
+        let drapes = engine.drapes.borrow();
+        let inner = drapes.values().find(|d| Some(d.stamp) == inner);
+        let (setup, _, _) = self.setup_of(core, pieces, true, inner);
         let (mut state, _) = carry_state(drape.0, drape.1, &setup, &[]);
         setup.put_back(&mut state);
         Ok((setup, state))
@@ -577,6 +626,11 @@ fn current_pieces(engine: &Engine) -> (Vec<Built>, usize, usize) {
                 fabric,
                 warp: piece.grainline().warp(),
                 layer: piece.layer(),
+                elastic: piece.elastic_bands(),
+                interfacing: (
+                    piece.interfacing(),
+                    piece.interfaced_edges().copied().collect(),
+                ),
                 folds: folds_of(piece),
                 pressed: pressed_of(piece),
             });
@@ -740,6 +794,12 @@ impl ViewportCanvas {
             _ => None,
         };
         let shown = engine.core.borrow().shown_design();
+        // Over another garment (v2 ticket 34): its drape's stamp.
+        let under_stamp = shown.and_then(|design| {
+            let core = engine.core.borrow();
+            let avatar = self.avatar.measurements();
+            stamp_below(&core, &engine.drapes.borrow(), design, &avatar)
+        });
         // The size of the cloth that may be carried on.
         let mut carried_size = self.sim.size.clone();
         let mut old_outlines = std::mem::take(&mut self.sim.outlines);
@@ -751,6 +811,8 @@ impl ViewportCanvas {
             && let Some(drape) = engine.drapes.borrow().get(&id)
             && drape.made == engine.core.borrow().designs_made_of()
             && drape.body.kind == self.avatar.measurements().kind
+            // Draped over the same garment: else it may be inside the new one.
+            && drape.over.as_ref().map(|u| u.stamp) == under_stamp
         {
             carry = Some((drape.setup.clone(), drape.state.clone()));
             old_outlines.clone_from(&drape.outlines);
@@ -760,6 +822,10 @@ impl ViewportCanvas {
         // the seams of a much larger or smaller size stay open.
         let size = cloth_size(engine.core.borrow().size_table());
         if carried_size != size {
+            carry = None;
+        }
+        // Another garment under it: from its placement, outside that one.
+        if self.sim.cloth.is_some() && self.sim.under.as_ref().map(|u| u.stamp) != under_stamp {
             carry = None;
         }
         let new_outlines = outlines(engine.core.borrow().sized(), &built_from);
@@ -783,12 +849,19 @@ impl ViewportCanvas {
         // The project's cloth collision off (ticket 46): the cloth collides with the body only,
         // and its layers do not move it.
         let collision = core.cloth_collision();
-        let (setup, seams) = self.setup_of(core, pieces, false);
-        drop(meshes);
+        crate::outfit::forget_stale(&engine.core.borrow(), &mut engine.drapes.borrow_mut());
+        let drapes = engine.drapes.borrow();
+        let inner = drapes.values().find(|d| Some(d.stamp) == under_stamp);
+        let (setup, seams, under) = self.setup_of(core, pieces, false, inner);
+        drop((drapes, meshes));
 
         self.clear_cloth();
+        let (under, field) = under.unzip();
+        self.sim.under = under.map(Rc::new);
+        self.sim.under_field = field;
         self.sim.built_from = built_from;
         self.sim.size = size;
+        self.sim.of = shown.map_or(0, |id| crate::outfit::made_from(&engine.core.borrow(), id));
         self.sim.built_avatar = Some(self.avatar.measurements());
         self.sim.built_collision = collision;
         self.sim.sewn = sewn;
@@ -853,6 +926,26 @@ impl ViewportCanvas {
         }
         let (list, meshing, _) = current_pieces(engine);
         let avatar = self.avatar.measurements();
+        // The garment under it (v2 ticket 34): it drapes first, and another drape of it builds
+        // the cloth again.
+        let mut under_changed = false;
+        {
+            let core = engine.core.borrow();
+            let drapes = engine.drapes.borrow();
+            if let Some(design) = core.shown_design()
+                && !matches!(self.sim.body, BodyState::Waiting)
+            {
+                let now = match below(&core, &drapes, design, &core.mannequin()) {
+                    Below::Waits(_) if meshing == 0 => return "under".to_owned(),
+                    Below::Waits(_) => None,
+                    Below::Nothing => Some(None),
+                    Below::Drape(inner) => Some(drapes.get(&inner).map(|d| d.stamp)),
+                };
+                under_changed = now.is_some_and(|now| {
+                    self.sim.cloth.is_some() && self.sim.under.as_ref().map(|u| u.stamp) != now
+                });
+            }
+        }
         // The canvas shows the avatar of the project's measurements, and has its field.
         let project = engine.core.borrow().mannequin();
         let same_avatar = self.sim.cloth.is_none() || self.sim.built_avatar == Some(avatar);
@@ -891,7 +984,7 @@ impl ViewportCanvas {
             || self.wants_cloth_worker()
         {
             "body"
-        } else if !same_avatar && !(same_pieces && same_kind) {
+        } else if under_changed || !same_avatar && !(same_pieces && same_kind) {
             "rebuild"
         } else if !same_avatar {
             // Another avatar under the same garment (v2 ticket 04: a design's size sets the
@@ -937,6 +1030,8 @@ impl ViewportCanvas {
         let made = self.sim.made.clone();
         let size = self.sim.size.clone();
         let settled = self.sim.settled();
+        let of = self.sim.of;
+        let over = self.sim.under.clone();
         let drapes = engine.drapes.clone();
         // A project opened meanwhile has other designs.
         let core = engine.core.clone();
@@ -960,8 +1055,12 @@ impl ViewportCanvas {
                 size,
                 body,
                 settled,
+                of,
+                stamp: next_stamp(),
+                over,
+                covered: Default::default(),
             };
-            drapes.borrow_mut().insert(design, drape);
+            crate::outfit::keep(&mut drapes.borrow_mut(), design, drape);
             Ok(JsValue::TRUE)
         })
     }
@@ -1063,6 +1162,9 @@ impl ViewportCanvas {
             self.sim.built_from.clear();
             self.placed.invalidate();
         }
+        self.sim.under = None;
+        self.sim.under_field = None;
+        self.under_covered = None;
         self.sim.rest.clear();
         self.sim.at_rest = false;
         self.sim.last = None;
@@ -1342,6 +1444,8 @@ mod tests {
                 .properties(),
             warp: Point::new(0.0, 1.0),
             layer: 0,
+            elastic: Vec::new(),
+            interfacing: (None, Vec::new()),
             folds: Vec::new(),
             pressed: Vec::new(),
         }

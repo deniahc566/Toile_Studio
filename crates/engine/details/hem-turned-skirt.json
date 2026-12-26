@@ -5,7 +5,7 @@
   "version": 1,
   "attach": "hem",
   "for": ["a-line-skirt"],
-  "notWith": ["slit-side-skirt", "pocket-inseam-skirt", "pleats-box-skirt", "pleats-knife-skirt"],
+  "notWith": ["slit-side-skirt", "pocket-inseam-skirt", "pleats-box-skirt", "pleats-knife-skirt", "lining"],
   "sources": {},
   "options": [
     {"name": "turnUp", "min": 3, "max": 7, "default": 4, "step": 0.5, "handle": {"edge": ["skirtFront.hem", "skirtFrontElastic.hem"], "at": 0.5}}

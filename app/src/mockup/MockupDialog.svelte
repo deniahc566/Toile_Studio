@@ -6,6 +6,7 @@ the work, so the files are not saved by themselves. This code loads when a menu 
 (ExportMenu.svelte), not with the app.
 -->
 <script lang="ts">
+  import { wornStretch } from '../viewport/fit-map.js';
   import Download from '@lucide/svelte/icons/download';
   import Images from '@lucide/svelte/icons/images';
   import Share from '@lucide/svelte/icons/share';
@@ -45,6 +46,9 @@ the work, so the files are not saved by themselves. This code loads when a menu 
   const LIGHT_NAMES = { softbox: 'mockup.light.softbox', window: 'mockup.light.window', dramatic: 'mockup.light.dramatic' } as const;
   let light = $state<LightSetup>('softbox');
   let fineCloth = $state(true);
+  // Not with a stretch knit (v2 ticket 37): a tight garment with a finer mesh does not come to rest, and it bunches.
+  // Only the fabrics of the pieces in the pictures: the shown design's, or all without one.
+  const stretchKnit = $derived(wornStretch(engine.snapshot?.project).knit);
   // The canvas is not reactive: its status is, and says when there is one.
   const supported = $derived.by(() => {
     void viewport.status;
@@ -155,7 +159,7 @@ the work, so the files are not saved by themselves. This code loads when a menu 
             light: LIGHTS.indexOf(light),
             // The browser test takes fewer: in software each sample costs seconds.
             samples: (globalThis as { __toileFinalSamples?: number }).__toileFinalSamples ?? (kind === 'images' ? FINAL_SAMPLES : FINAL_VIDEO_SAMPLES),
-            fine: fineCloth,
+            fine: fineCloth && !stretchKnit,
             gradient: shown === 'shaded',
           }
         : null;
@@ -300,7 +304,11 @@ the work, so the files are not saved by themselves. This code loads when a menu 
             />
           </div>
           {#if quality === 'final'}
-            <Toggle label={t('mockup.fineCloth')} bind:checked={fineCloth} />
+            {#if stretchKnit}
+              <p class="status">{t('mockup.noFineCloth')}</p>
+            {:else}
+              <Toggle label={t('mockup.fineCloth')} bind:checked={fineCloth} />
+            {/if}
             <div class="field">
               <span class="label">{t('mockup.light')}</span>
               <SegmentedControl

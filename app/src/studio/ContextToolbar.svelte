@@ -32,6 +32,7 @@ sideways hid them). `end` holds what is not an option of the subject (the 3D | P
 </script>
 
 {#snippet control(option: ToolbarOption)}
+  {#if option.note}<p class="hint" id="note-{option.id}">{option.note}</p>{/if}
   {#if option.kind === 'select'}
     <Select
       label={option.label}
@@ -81,7 +82,7 @@ sideways hid them). `end` holds what is not an option of the subject (the 3D | P
       {#each option.swatches as swatch (swatch.color)}
         <ColorSwatch color={swatch.color} name={swatch.name} pressed={option.value === swatch.color} onclick={() => option.onchange(swatch.color)} />
       {/each}
-      <Button size="dense" pressed={option.value === null} onclick={() => option.onchange(null)}>{option.auto}</Button>
+      <Button aria-describedby={option.note ? `note-${option.id}` : undefined} size="dense" pressed={option.value === null} onclick={() => option.onchange(null)}>{option.auto}</Button>
     </div>
   {:else if option.kind === 'group'}
     <!-- v2 ticket 17: the trims, in a panel. -->
@@ -192,6 +193,11 @@ sideways hid them). `end` holds what is not an option of the subject (the 3D | P
   /* These widths keep the design's options and More in two rows in a window 1180 px wide. */
   .option :global(.tl-select) {
     width: 200px;
+  }
+  .hint {
+    max-width: 24ch;
+    margin: 0;
+    color: var(--ink-muted);
   }
   .number {
     display: block;

@@ -1,5 +1,6 @@
 // What a tech pack says, in the language in use (v2 ticket 13): the engine's data (`TechPack`) as a
 // list of blocks, which `pdf.ts` lays out on pages. Pure.
+import { WEIGHT_WORD } from '../interfacing/interfacing.js';
 import type { MessageValues } from '@toile/ui';
 import type { FlatView, TechPack, TechPackMeasure, TechPackPiece, TechPackSide } from '../generated/toile_web.js';
 import type { MessageKey } from '../i18n/i18n.svelte.js';
@@ -68,7 +69,7 @@ export function techPackDoc(input: DocInput): TechPackDoc {
   const pieceNames = (piece: TechPackPiece) => piece.names.join(', ');
 
   const option = (o: TechPack['options'][number]) =>
-    `${key(`designOption.${o.name}`)}: ${o.choice !== null ? key(`designChoice.${o.name}.${o.choice}`) : t('techPack.cmValue', { value: number(o.number ?? 0, 1) })}`;
+    `${key(`designOption.${o.name}`)}: ${o.choice !== null ? key(`designChoice.${o.name}.${o.choice}`) : t(o.unit === '%' ? 'techPack.percentValue' : 'techPack.cmValue', { value: number(o.number ?? 0, 1) })}`;
 
   const blocks: Block[] = [];
   blocks.push({
@@ -209,6 +210,26 @@ export function techPackDoc(input: DocInput): TechPackDoc {
     blocks.push({ kind: 'text', muted: true, text: t('techPack.trimsNote', { size: own }) });
   }
 
+  if (pack.elastics.length > 0) {
+    blocks.push({ kind: 'heading', text: t('techPack.elastic') });
+    blocks.push({
+      kind: 'table',
+      columns: [
+        { title: t('techPack.piece'), width: 2.4 },
+        { title: t('techPack.elasticEdge'), width: 1.2 },
+        { title: t('techPack.elasticRatio'), width: 0.8, align: 'right' },
+        ...columns.map((title) => ({ title, width: 0.8, align: 'right' as const })),
+      ],
+      rows: pack.elastics.map((elastic) => [
+        elastic.names.join(', '),
+        key(`designEdge.${elastic.edge}`),
+        `${number(elastic.ratio * 100, 0)} %`,
+        ...elastic.lengths.map((length) => (length === null ? '–' : cm(length))),
+      ]),
+    });
+    blocks.push({ kind: 'text', muted: true, text: t('techPack.elasticNote') });
+  }
+
   blocks.push({ kind: 'heading', text: t('techPack.pieces') });
   blocks.push({
     kind: 'table',
@@ -224,6 +245,8 @@ export function techPackDoc(input: DocInput): TechPackDoc {
         piece.onFold ? t('techPack.onFold') : '',
         piece.mirrored ? t('techPack.mirrored') : '',
         piece.darts > 0 ? t('techPack.darts', { count: piece.darts }) : '',
+        piece.interfacing ? t('pdf.interfacing', { weight: t(WEIGHT_WORD[piece.interfacing]) }) : '',
+        ...piece.strips.map((s) => t('pdf.interfacingStrip', { width: Math.round(s.width), weight: t(WEIGHT_WORD[s.weight]) })),
       ];
       return [pieceNames(piece), String(piece.cut), fabricName(pack.fabrics[piece.fabric]?.name ?? null), how.filter(Boolean).join(' · ') || '–', allowances(piece, texts)];
     }),
