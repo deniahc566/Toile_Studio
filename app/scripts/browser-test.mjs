@@ -1687,7 +1687,7 @@ try {
   await (await import('./browser-test-fit.mjs')).fitMapChecks({ check, openDrawing, waitForStatus, afterFrames, decodePng, shot, axe }); // ticket 33
 
   // ---- Vietnamese (ticket 39) ----
-  await (await import('./browser-test-person.mjs')).personChecks({ check, openApp, openPlain, waitForStatus, waitForCanvasData, shot, axe }); // v2 ticket 22
+  await (await import('./browser-test-person.mjs')).personChecks({ browser, check, openApp, openPlain, waitForStatus, waitForCanvasData, shot, axe }); // v2 ticket 22
   await (await import('./browser-test-i18n.mjs')).i18nChecks({ check, openApp, waitForStatus, url, axe, shot, canvasInfo, pageXY, afterFrames });
 
   // ---- The UI/UX pass for iPad (ticket 62): header, inspector, split, touch targets ----
