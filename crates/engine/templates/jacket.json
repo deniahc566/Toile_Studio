@@ -1854,11 +1854,11 @@
    "size": 2,
    "count": 2,
    "first": 1.5,
-   "last": "frontHemLevel - 3.5 - neckDepth - 10",
+   "last": "max(0, frontHemLevel - 3.5 - neckDepth - 10)",
    "offset": "overlap",
    "source": {
     "ref": "assumed",
-    "note": "two buttons, the first at the bottom of the neckline, 10 cm apart"
+    "note": "two buttons, the first at the bottom of the neckline, 8.5 cm apart"
    }
   },
   {

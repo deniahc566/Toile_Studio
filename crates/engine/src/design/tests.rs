@@ -6,7 +6,9 @@ use std::collections::BTreeMap;
 use serde_json::{Value, json};
 
 use super::*;
+use crate::template::ResolvedOptionKind;
 use crate::{Command, Engine, LoadError, Snapshot};
+use toile_avatar::Measurement;
 
 fn names() -> DesignNames {
     DesignNames {
@@ -2402,4 +2404,124 @@ fn the_jacket_takes_no_lining_yet() {
         design(&snapshot).no_lining.as_deref(),
         Some("design.liningJacket")
     );
+}
+
+/// Drafts `template` in `size` with every choice and, together, every number at each of its ends
+/// (which may depend on the choices and the measurements).
+fn draft_at_every_end(template: &str, size: &DesignSize) -> usize {
+    let draft = |options: &BTreeMap<String, OptionValue>| {
+        let mut engine = Engine::new();
+        engine
+            .apply(Command::NewProject { name: "P".into() })
+            .unwrap();
+        engine
+            .apply(Command::AddDesign {
+                template: template.into(),
+                size: size.clone(),
+                options: options.clone(),
+                names: names(),
+            })
+            .unwrap_or_else(|e| panic!("{template} {size:?} {options:?}: {e:?}"));
+        engine.snapshot()
+    };
+    let resolved = |snapshot: &Snapshot| design(snapshot).options.clone();
+    let mut choices = vec![BTreeMap::new()];
+    for option in resolved(&draft(&BTreeMap::new())) {
+        if let ResolvedOptionKind::Choice { choices: of, .. } = option.kind {
+            choices = choices
+                .iter()
+                .flat_map(|set| {
+                    of.iter().map(|value| {
+                        let mut set = set.clone();
+                        set.insert(option.name.clone(), choice(value));
+                        set
+                    })
+                })
+                .collect();
+        }
+    }
+    let mut drafts = 0;
+    for set in choices {
+        let numbers: Vec<(String, [f64; 2])> = resolved(&draft(&set))
+            .into_iter()
+            .filter_map(|option| match option.kind {
+                ResolvedOptionKind::Number { min, max, .. } => Some((option.name, [min, max])),
+                ResolvedOptionKind::Choice { .. } => None,
+            })
+            .collect();
+        for ends in 0..1_u32 << numbers.len() {
+            let mut set = set.clone();
+            for (i, (name, range)) in numbers.iter().enumerate() {
+                let value = range[(ends >> i & 1) as usize];
+                set.insert(name.clone(), OptionValue::Number(value));
+            }
+            draft(&set);
+            drafts += 1;
+        }
+    }
+    drafts
+}
+
+/// v2 ticket 35: the waistcoat and the jacket draft at the ends of all their sliders together, at
+/// the smallest and the largest size and for bodies far from the charts.
+#[test]
+fn the_waistcoat_and_the_jacket_draft_at_every_end_of_their_sliders() {
+    let mut sizes = Vec::new();
+    for chart in ["vn-women", "vn-men"] {
+        for size in ["S", "XL"] {
+            sizes.push(DesignSize::Chart {
+                chart: chart.into(),
+                size: size.into(),
+            });
+        }
+        let kind = DesignSize::Chart {
+            chart: chart.into(),
+            size: "M".into(),
+        }
+        .measurements()
+        .unwrap()
+        .kind;
+        // height, bust, waist, hip, neck, shoulder, back length, arm length
+        for [
+            height,
+            bust,
+            waist,
+            hip,
+            neck,
+            shoulder,
+            back_length,
+            arm_length,
+        ] in [
+            [150.0, 76.0, 56.0, 82.0, 29.0, 34.0, 32.0, 48.0],
+            [195.0, 124.0, 112.0, 128.0, 46.0, 48.0, 50.0, 70.0],
+            [195.0, 80.0, 62.0, 86.0, 34.0, 38.0, 48.0, 68.0],
+            [150.0, 120.0, 108.0, 124.0, 42.0, 42.0, 34.0, 50.0],
+            [165.0, 112.0, 72.0, 100.0, 36.0, 40.0, 38.0, 56.0],
+            [165.0, 86.0, 96.0, 92.0, 38.0, 40.0, 40.0, 58.0],
+            [165.0, 92.0, 70.0, 122.0, 35.0, 38.0, 40.0, 56.0],
+            [178.0, 116.0, 80.0, 94.0, 43.0, 48.0, 46.0, 64.0],
+        ] {
+            let mut measurements =
+                toile_avatar::Measurements::proportional_of(kind, height, bust, waist, hip);
+            for (measurement, value) in [
+                (Measurement::Neck, neck),
+                (Measurement::Shoulder, shoulder),
+                (Measurement::BackLength, back_length),
+                (Measurement::ArmLength, arm_length),
+            ] {
+                measurements.set_value(measurement, value);
+            }
+            match measurements.check() {
+                Ok(()) => sizes.push(DesignSize::Body { measurements }),
+                Err(e) => println!("not a body: {chart} {height} {bust} {waist} {hip}: {e:?}"),
+            }
+        }
+    }
+    println!("{} sizes", sizes.len());
+    assert!(sizes.len() >= 12, "{} sizes", sizes.len());
+    for size in &sizes {
+        for template in ["waistcoat", "jacket"] {
+            assert!(draft_at_every_end(template, size) >= 8);
+        }
+    }
 }

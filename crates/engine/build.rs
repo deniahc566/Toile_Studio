@@ -11,6 +11,9 @@ fn main() {
         fs::create_dir_all(out.join(folder)).expect("a folder in OUT_DIR");
         for entry in fs::read_dir(folder).expect("the folder of built-in files") {
             let path = entry.expect("a file").path();
+            if path.extension().is_none_or(|e| e != "json") {
+                continue;
+            }
             let json = fs::read_to_string(&path).expect("a UTF-8 file");
             let name = path.file_name().expect("a file name");
             fs::write(out.join(folder).join(name), compact(&json)).expect("write to OUT_DIR");

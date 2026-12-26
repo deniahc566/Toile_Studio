@@ -515,7 +515,7 @@ export const NOTES_VI: Readonly<Record<string, string>> = {
   'the inner sleeve: the rest of the sleeve, under the arm': 'mang tay nhỏ: phần còn lại của tay áo, dưới cánh tay',
   'the cap line under the arm': 'đường đầu tay dưới nách',
   'the cap is eased into the armhole': 'đầu tay cầm vào vòng nách',
-  'two buttons, the first at the bottom of the neckline, 10 cm apart': 'hai cúc, cúc đầu ở đáy đường cổ, cách nhau 10 cm',
+  'two buttons, the first at the bottom of the neckline, 8.5 cm apart': 'hai cúc, cúc đầu ở đáy đường cổ, cách nhau 8,5 cm',
   // The waistcoat (v2 ticket 35).
   'close over a shirt; the dress source gives 1.5 cm': 'ôm sát, mặc ngoài sơ mi; nguồn cho đầm ghi 1,5 cm',
   "a waistcoat's armhole is deeper than the block's": "vòng nách áo gi-lê sâu hơn rập cơ bản",

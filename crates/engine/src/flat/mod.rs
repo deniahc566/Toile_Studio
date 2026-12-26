@@ -73,151 +73,82 @@ pub const FLAT_FORMAT: &str = "toile-flat";
 
 /// The flats that come with Toile, by the id of their template or detail.
 pub(crate) const BUILT_IN: &[(&str, &str)] = &[
-    (
-        "t-shirt",
-        include_str!(concat!(env!("OUT_DIR"), "/flats/t-shirt.json")),
-    ),
-    (
-        "shirt",
-        include_str!(concat!(env!("OUT_DIR"), "/flats/shirt.json")),
-    ),
-    (
-        "a-line-skirt",
-        include_str!(concat!(env!("OUT_DIR"), "/flats/a-line-skirt.json")),
-    ),
-    (
-        "shift-dress",
-        include_str!(concat!(env!("OUT_DIR"), "/flats/shift-dress.json")),
-    ),
-    (
-        "leggings",
-        include_str!(concat!(env!("OUT_DIR"), "/flats/leggings.json")),
-    ),
-    (
-        "waistcoat",
-        include_str!(concat!(env!("OUT_DIR"), "/flats/waistcoat.json")),
-    ),
-    (
-        "jacket",
-        include_str!(concat!(env!("OUT_DIR"), "/flats/jacket.json")),
-    ),
-    (
-        "neckline-round",
-        include_str!(concat!(env!("OUT_DIR"), "/flats/neckline-round.json")),
-    ),
-    (
-        "neckline-v",
-        include_str!(concat!(env!("OUT_DIR"), "/flats/neckline-v.json")),
-    ),
-    (
-        "neckline-boat",
-        include_str!(concat!(env!("OUT_DIR"), "/flats/neckline-boat.json")),
-    ),
-    (
-        "neckline-square",
-        include_str!(concat!(env!("OUT_DIR"), "/flats/neckline-square.json")),
-    ),
+    ("t-shirt", built_in!("/flats/t-shirt.json")),
+    ("shirt", built_in!("/flats/shirt.json")),
+    ("a-line-skirt", built_in!("/flats/a-line-skirt.json")),
+    ("shift-dress", built_in!("/flats/shift-dress.json")),
+    ("leggings", built_in!("/flats/leggings.json")),
+    ("waistcoat", built_in!("/flats/waistcoat.json")),
+    ("jacket", built_in!("/flats/jacket.json")),
+    ("neckline-round", built_in!("/flats/neckline-round.json")),
+    ("neckline-v", built_in!("/flats/neckline-v.json")),
+    ("neckline-boat", built_in!("/flats/neckline-boat.json")),
+    ("neckline-square", built_in!("/flats/neckline-square.json")),
     (
         "sleeve-sleeveless",
-        include_str!(concat!(env!("OUT_DIR"), "/flats/sleeve-sleeveless.json")),
+        built_in!("/flats/sleeve-sleeveless.json"),
     ),
-    (
-        "sleeve-cap",
-        include_str!(concat!(env!("OUT_DIR"), "/flats/sleeve-cap.json")),
-    ),
-    (
-        "sleeve-turned",
-        include_str!(concat!(env!("OUT_DIR"), "/flats/sleeve-turned.json")),
-    ),
+    ("sleeve-cap", built_in!("/flats/sleeve-cap.json")),
+    ("sleeve-turned", built_in!("/flats/sleeve-turned.json")),
     (
         "hem-turned-skirt",
-        include_str!(concat!(env!("OUT_DIR"), "/flats/hem-turned-skirt.json")),
+        built_in!("/flats/hem-turned-skirt.json"),
     ),
-    (
-        "sleeve-short",
-        include_str!(concat!(env!("OUT_DIR"), "/flats/sleeve-short.json")),
-    ),
+    ("sleeve-short", built_in!("/flats/sleeve-short.json")),
     (
         "sleeve-three-quarter",
-        include_str!(concat!(env!("OUT_DIR"), "/flats/sleeve-three-quarter.json")),
+        built_in!("/flats/sleeve-three-quarter.json"),
     ),
-    (
-        "sleeve-long",
-        include_str!(concat!(env!("OUT_DIR"), "/flats/sleeve-long.json")),
-    ),
-    (
-        "sleeve-puff",
-        include_str!(concat!(env!("OUT_DIR"), "/flats/sleeve-puff.json")),
-    ),
-    (
-        "neckline-ruffle",
-        include_str!(concat!(env!("OUT_DIR"), "/flats/neckline-ruffle.json")),
-    ),
-    (
-        "sleeve-ruffle",
-        include_str!(concat!(env!("OUT_DIR"), "/flats/sleeve-ruffle.json")),
-    ),
+    ("sleeve-long", built_in!("/flats/sleeve-long.json")),
+    ("sleeve-puff", built_in!("/flats/sleeve-puff.json")),
+    ("neckline-ruffle", built_in!("/flats/neckline-ruffle.json")),
+    ("sleeve-ruffle", built_in!("/flats/sleeve-ruffle.json")),
     (
         "ruffle-hem-skirt",
-        include_str!(concat!(env!("OUT_DIR"), "/flats/ruffle-hem-skirt.json")),
+        built_in!("/flats/ruffle-hem-skirt.json"),
     ),
     (
         "ruffle-hem-dress",
-        include_str!(concat!(env!("OUT_DIR"), "/flats/ruffle-hem-dress.json")),
+        built_in!("/flats/ruffle-hem-dress.json"),
     ),
-    (
-        "slit-side-skirt",
-        include_str!(concat!(env!("OUT_DIR"), "/flats/slit-side-skirt.json")),
-    ),
-    (
-        "slit-side-dress",
-        include_str!(concat!(env!("OUT_DIR"), "/flats/slit-side-dress.json")),
-    ),
+    ("slit-side-skirt", built_in!("/flats/slit-side-skirt.json")),
+    ("slit-side-dress", built_in!("/flats/slit-side-dress.json")),
     (
         "pocket-chest-t-shirt",
-        include_str!(concat!(env!("OUT_DIR"), "/flats/pocket-chest-t-shirt.json")),
+        built_in!("/flats/pocket-chest-t-shirt.json"),
     ),
     (
         "pocket-chest-shirt",
-        include_str!(concat!(env!("OUT_DIR"), "/flats/pocket-chest-shirt.json")),
+        built_in!("/flats/pocket-chest-shirt.json"),
     ),
     (
         "pocket-patch-skirt",
-        include_str!(concat!(env!("OUT_DIR"), "/flats/pocket-patch-skirt.json")),
+        built_in!("/flats/pocket-patch-skirt.json"),
     ),
     (
         "pocket-patch-dress",
-        include_str!(concat!(env!("OUT_DIR"), "/flats/pocket-patch-dress.json")),
+        built_in!("/flats/pocket-patch-dress.json"),
     ),
     (
         "pocket-inseam-skirt",
-        include_str!(concat!(env!("OUT_DIR"), "/flats/pocket-inseam-skirt.json")),
+        built_in!("/flats/pocket-inseam-skirt.json"),
     ),
     (
         "pocket-inseam-dress",
-        include_str!(concat!(env!("OUT_DIR"), "/flats/pocket-inseam-dress.json")),
+        built_in!("/flats/pocket-inseam-dress.json"),
     ),
-    (
-        "sleeve-cuff",
-        include_str!(concat!(env!("OUT_DIR"), "/flats/sleeve-cuff.json")),
-    ),
-    (
-        "collar-shirt",
-        include_str!(concat!(env!("OUT_DIR"), "/flats/collar-shirt.json")),
-    ),
-    (
-        "collar-mandarin",
-        include_str!(concat!(env!("OUT_DIR"), "/flats/collar-mandarin.json")),
-    ),
+    ("sleeve-cuff", built_in!("/flats/sleeve-cuff.json")),
+    ("collar-shirt", built_in!("/flats/collar-shirt.json")),
+    ("collar-mandarin", built_in!("/flats/collar-mandarin.json")),
     (
         "collar-peter-pan",
-        include_str!(concat!(env!("OUT_DIR"), "/flats/collar-peter-pan.json")),
+        built_in!("/flats/collar-peter-pan.json"),
     ),
     // Nothing of its own to draw: the flat closes the pressed pleats of the pieces and draws
     // their folds (v2 ticket 24).
     (
         "pleats-box-skirt",
-        include_str!(concat!(env!("OUT_DIR"), "/flats/pleats-box-skirt.json")),
+        built_in!("/flats/pleats-box-skirt.json"),
     ),
 ];
 
