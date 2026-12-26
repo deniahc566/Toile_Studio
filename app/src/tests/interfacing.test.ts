@@ -12,7 +12,7 @@ describe('interfacing and lining in the inspector', () => {
   });
 
   it('keeps a lining out of a choice of fabric for the garment', () => {
-    const outer = { id: 1 };
+    const outer = { id: 1, lining: false };
     const lining = { id: 2, lining: true };
     expect(withoutLinings([outer, lining])).toEqual([outer]);
     expect(withoutLinings([lining])).toEqual([lining]);

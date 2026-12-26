@@ -25,10 +25,12 @@ import { brotliCompressSync, constants, gzipSync } from 'node:zlib';
  * 26: 3 181 805 bytes; nearly all of it the engine's .wasm); then for leather and thick fabrics
  * (v2 ticket 36: 3 197 106 bytes; their shader stages, presets and texts); then for the box pleats
  * of v2 ticket 24 (about 27 000: the folded start, the columns of the mesh and the drawn layers in
- * the engine's .wasm, their flats, their texts and the shade along a pressed fold; 3 223 658 bytes together).
+ * the engine's .wasm, their flats, their texts and the shade along a pressed fold; 3 223 658 bytes together);
+ * then for interfacing and lining (v2 ticket 27: 3 250 593 bytes; nearly all of the 27 000 more is
+ * the engine's .wasm: the strips and what edits do to them, the drafted linings, the exports).
  * About 15 000 bytes are left for small changes.
  */
-const LIMIT = 3_239_000;
+const LIMIT = 3_266_000;
 
 const dist = fileURLToPath(new URL('../dist/', import.meta.url));
 const worker = readFileSync(`${dist}sw.js`, 'utf8');
