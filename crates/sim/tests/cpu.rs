@@ -51,6 +51,7 @@ fn hanging(mesh: &Mesh, fabric: Fabric) -> ClothPiece<'_> {
         layer: 0,
         elastic: Vec::new(),
         interfacing: Vec::new(),
+        on_arm: false,
     }
 }
 

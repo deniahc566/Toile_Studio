@@ -1477,6 +1477,17 @@ It is drafted from the dress block of the other templates (the sources are Vietn
 
 Limits: there is no lapel and no collar. The welts are sewn on the front; there is no pocket bag. A man's waistcoat is drafted on the same block with the men's chart. When the size or an option changes, the cloth starts again from its placement.
 
+## The shirt's upper back (v2, ticket 39)
+
+A woven hardly stretches (cotton poplin: 3 100 N/m along the warp), and a mesh of 2 cm triangles of such cloth cannot take the round of the back and shoulders: the shirt stayed in sharp folds across the upper back, the left side unlike the right. So in a garment with sleeves, the pieces of a woven fabric drape with at most 300 N/m of stretch stiffness along the warp and the weft and at least 5.0e-5 N·m (warp) and 3.2e-5 N·m (weft) of bending stiffness (`SLEEVED_STRETCH` and `SLEEVED_BEND` in `crates/sim/src/setup.rs`; for poplin that is a tenth of the stretch and six times the bending). Both numbers were chosen by the drape, not measured.
+
+- "With sleeves": a piece is placed on an arm, or seams join it to such a piece (`ClothPiece::on_arm`). "Woven": more than 1 500 N/m along a thread.
+- Only the triangles and the bending hinges take these numbers. Shear, mass, friction, seams and layer contacts stay the fabric's.
+- A piece with a pressed fold (a turned hem) keeps its own stretch: with the softer one the folded layers did not come to rest.
+- Knits and garments without sleeves drape bit for bit as before. The solvers did not change, so CPU and GPU read the same setup.
+- **Judging fit.** The fit map reads the stretch from the positions (`strain.rs`), not from a stiffness, and Toile has no pressure or tension value and no fit warning. Where the body forces the cloth to stretch, a shirt that is too small reads about as it did with the fabric's own stiffness: a fitted S on the body of an L (women, poplin) gives a mean of 1.7 % at the chest (before 1.9 %) and 1.5 % at the upper arm (before 1.4 %), one that fits 0.3 %. Two differences: the sewn seams now close (a shirt far too small showed open sleeve seams before, up to 21 mm), and one case reads less at the chest (below). A shirt that fits now reads a little more than before under its own weight (chest 0.3 % instead of 0.1 %). The finer cloth of a final picture is built by the same setup, so it has the same numbers.
+- Tests: `tests/shirts.rs`: `upper_back_is_smooth` (the plain shirt, women and men, S to XL) and `a_shirt_two_sizes_too_small_reads_as_too_small`.
+
 ## Input rules (Apple Pencil, touch, mouse)
 
 `app/src/input/pointer-policy.svelte.ts` decides for every canvas pointer before a tool or navigation sees it. One `InputSession` (made in `App.svelte`) is shared by all canvases.
