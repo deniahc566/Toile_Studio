@@ -765,7 +765,7 @@ impl Shape {
         // further.
         let limbs = (f.arm - 1.0).max(0.0) * (UPPER_ARM + FOREARM + 0.1)
             + (f.upper_arm - 1.0).max(0.0) * 0.05
-            + (f.thigh * f.girths[HIP] - 1.0).max(0.0) * 0.18;
+            + (f.thigh * f.girths[HIP] - 1.0).max(0.0) * 0.09;
         // The base body's box is the female one's: the male base reaches further out (the
         // shoulders, the thicker arm) and forward.
         let kind_out = (self.base.shoulder.x - SHOULDER.x).max(0.0) + (self.base.hand - 1.0) * 0.1;
@@ -976,9 +976,12 @@ impl Shape {
         let thigh_factor = self.factors.thigh;
         let (hip, knee) = (self.hip_joint_unit(), KNEE);
         // The top of the thigh: it grows less than the hip, and reaches up toward the waist.
-        let end = hip.lerp(knee, (hip.y - HIP_CONE_END) / (hip.y - knee.y));
+        // The end of a cone that would run to the knee: above it the surface is that cone's (a
+        // very full thigh keeps its size there).
+        let t = (hip.y - HIP_CONE_END) / (hip.y - knee.y);
         let radius = self.thigh_top_radius();
-        let cone = round_cone(p, hip, end, radius, 0.92 * radius);
+        let at_end = (radius + (0.050 * self.base.leg - radius) * t).max(0.92 * radius);
+        let cone = round_cone(p, hip, hip.lerp(knee, t), radius, at_end);
         // It is deeper than wide, and flush with the belly and the seat.
         let upper = ellipsoid(
             p - DVec3::new(0.072323 * hip_factor, 0.80, -0.012),
