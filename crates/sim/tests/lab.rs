@@ -468,6 +468,43 @@ fn stretch_weft_strip_follows_the_stretch_law_at_5_20_and_100_gf_per_cm() {
 }
 
 #[test]
+fn stretch_a_knit_past_its_limit_gets_stiffer() {
+    // v2 ticket 37: the cotton–spandex jersey (weft: E100 45 %, limit 50 %) under 300 gf/cm,
+    // three times its measured load: the strip follows the law with the hardening term, and so
+    // stretches far less than the linear law would let it.
+    let fabric = Fabric::preset("cotton-spandex-jersey").unwrap();
+    assert_eq!(fabric.stretch_limit, 50.0);
+    let load = gf_per_cm(300.0);
+    let k = fabric.stretch_weft as f64;
+    let lock = 0.5 * (1.5 * 1.5 - 1.0);
+    let tension = |stretch: f64| {
+        let e = 0.5 * (stretch * stretch - 1.0);
+        let past = (e - lock).max(0.0);
+        stretch * k * (e + 4.0 * past * past / lock)
+    };
+    let (mut low, mut high) = (1.0f64, 3.0f64);
+    for _ in 0..60 {
+        let middle = 0.5 * (low + high);
+        if tension(middle) < load {
+            low = middle;
+        } else {
+            high = middle;
+        }
+    }
+    let expected = low - 1.0;
+    let linear = green_strain(load, k);
+    let run = stretch(fabric, 90.0, load, 5.0);
+    println!(
+        "knit past its limit: strain {:.1} %, with the hardening {:.1} %, linear {:.1} %",
+        run.strain * 100.0,
+        expected * 100.0,
+        linear * 100.0
+    );
+    assert!(expected > 0.5 && expected < 0.85 * linear);
+    assert!((run.strain / expected - 1.0).abs() < 0.05, "{}", run.strain);
+}
+
+#[test]
 fn stretch_a_fabric_from_its_e100_stretches_e100_at_100_gf_per_cm() {
     // A woven shirting as FAST gives it: E100 3 % along the warp, 5 % along the weft. Converted
     // with the solver's stretch law (not the secant 98.07 N/m / E100), it stretches E100.
@@ -1248,7 +1285,7 @@ const DRAPE_SEEDS: u64 = 5;
 /// `every_preset_drapes_at_5_mm_as_its_table_says` and `every_preset_on_a_mesh_twice_as_fine`
 /// measure it (they check this table within 3 points). Every row comes from
 /// `every_preset_drapes_at_5_mm_as_its_table_says`.
-const DRAPE_AT_5_MM: [(&str, f64); 33] = [
+const DRAPE_AT_5_MM: [(&str, f64); 34] = [
     ("silk-organza", 90.7),
     ("polyester-chiffon", 44.4),
     ("cotton-voile", 55.0),
@@ -1262,6 +1299,7 @@ const DRAPE_AT_5_MM: [(&str, f64); 33] = [
     ("cotton-oxford", 66.1),
     ("linen", 76.3),
     ("cotton-jersey", 41.0),
+    ("swim-knit", 36.8),
     ("cotton-spandex-jersey", 36.7),
     ("cotton-pique", 47.1),
     ("rib-knit", 36.0),

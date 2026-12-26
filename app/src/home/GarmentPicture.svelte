@@ -27,6 +27,10 @@ name says what it is. A rendered 3D picture of each template comes with the mock
     <path class="outline" d="M46 14 Q60 26 74 14 L84 18 Q79 30 83 42 L77 60 L81 68 Q86 80 88 92 L94 128 L26 128 L32 92 Q34 80 39 68 L43 60 L37 42 Q41 30 36 18 Z" />
     <path class="seam" d="M43 60 L77 60 M83 44 L70 49 M50 47 L52 60 L50 75 M70 47 L68 60 L70 75" />
     <path class="stitch" d="M27 123 L93 123" />
+  {:else if kind === 'leggings'}
+    <path class="outline" d="M40 16 L80 16 Q89 34 88 52 L80 128 L69 128 L61 62 L59 62 L51 128 L40 128 L32 52 Q31 34 40 16 Z" />
+    <path class="seam" d="M39 22 L81 22 M60 16 L60 62" />
+    <path class="stitch" d="M41 123 L50.6 123 M69.4 123 L79 123" />
   {:else if kind === 'bodice'}
     <path class="outline" d="M44 14 Q60 32 76 14 L94 20 Q88 38 97 54 L91 126 L29 126 L23 54 Q32 38 26 20 Z" />
     <path class="seam" d="M44 126 L47.5 90 L51 126 M69 126 L72.5 90 L76 126" />

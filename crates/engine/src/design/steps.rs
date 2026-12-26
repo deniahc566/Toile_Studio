@@ -61,6 +61,9 @@ pub struct DraftingStep {
     /// None for a curve: its formulas have its values.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub value: Option<StepValue>,
+    /// "%" for an option that is a share (v2 ticket 37).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub unit: Option<&'static str>,
     /// The choice that picked the formula from a table.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub chosen: Option<Chosen>,
@@ -420,6 +423,7 @@ fn steps(template: &Template, drafted: &Drafted, pieces: &[Placed]) -> Drafting 
         to: None,
         formulas: Vec::new(),
         value: None,
+        unit: None,
         chosen: None,
         source: None,
         set: false,
@@ -460,7 +464,10 @@ fn steps(template: &Template, drafted: &Drafted, pieces: &[Placed]) -> Drafting 
                 out.set = set(&step.name);
                 // The default is in the option's range: a formula out of it is at its end.
                 let default = drafted.options.iter().find(|o| o.name == step.name);
-                if let Some(ResolvedOptionKind::Number { default, .. }) = default.map(|o| &o.kind) {
+                if let Some(ResolvedOptionKind::Number { default, unit, .. }) =
+                    default.map(|o| &o.kind)
+                {
+                    out.unit = (*unit == "%").then_some(*unit);
                     out.formulas.iter_mut().for_each(|f| f.value = *default);
                 }
                 drawn_by(&step.name)

@@ -265,6 +265,10 @@ impl Piece {
                 notch.put(end, 0.0);
             }
         }
+        // The legs are sewn shut: no elastic holds them (v2 ticket 37).
+        for leg in [start, apex] {
+            self.set_segment_elastic(leg, None);
+        }
         self.darts.push(Dart::new(id, [start, apex, end]));
         Ok(())
     }

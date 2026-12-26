@@ -218,6 +218,9 @@ struct Built {
     warp: toile_engine::geometry::Point,
     /// Ticket 46.
     layer: u32,
+    /// The elastics of its edges and lines (v2 ticket 37): another one goes on from the cloth's
+    /// state with a new rest shape.
+    elastic: Vec<toile_engine::ElasticBand>,
     /// v2 ticket 27: a change of it changes the cloth's stiffness.
     interfacing: (Option<Weight>, Vec<Strip>),
     /// The internal lines with a fold angle (v2 ticket 23). Another angle drapes the cloth again
@@ -269,6 +272,7 @@ impl Built {
             && self.fabric == other.fabric
             && self.warp == other.warp
             && self.layer == other.layer
+            && self.elastic == other.elastic
             && self.interfacing == other.interfacing
     }
 
@@ -434,8 +438,18 @@ impl ViewportCanvas {
         }
         // A lining must not show through the seams (v2 ticket 27).
         let lining = |id| core.piece(id).is_some_and(|piece| piece.is_lining());
-        if setup.pieces.iter().any(|piece| lining(piece.piece)) {
+        // A stretch knit is skin-tight: an opening shows as a light line along the seam, so its
+        // seams are covered too (v2 ticket 37).
+        let knit =
+            |id| (core.piece_fabric(id)).is_some_and(|(fabric, _)| fabric.stretch_limit > 0.0);
+        let lined = setup.pieces.iter().any(|piece| lining(piece.piece));
+        if lined || setup.pieces.iter().any(|piece| knit(piece.piece)) {
             setup = setup.with_seam_covers(lining);
+            if !lined {
+                // Only the knit's seams: a woven garment beside it is drawn as before.
+                let pieces = &setup.pieces;
+                setup.covers.retain(|c| knit(pieces[c.0 as usize].piece));
+            }
         }
         (setup, seams.len())
     }
@@ -576,6 +590,7 @@ fn current_pieces(engine: &Engine) -> (Vec<Built>, usize, usize) {
                 fabric,
                 warp: piece.grainline().warp(),
                 layer: piece.layer(),
+                elastic: piece.elastic_bands(),
                 interfacing: (
                     piece.interfacing(),
                     piece.interfaced_edges().copied().collect(),
@@ -1343,6 +1358,7 @@ mod tests {
                 .properties(),
             warp: Point::new(0.0, 1.0),
             layer: 0,
+            elastic: Vec::new(),
             interfacing: (None, Vec::new()),
             folds: Vec::new(),
             pressed: Vec::new(),

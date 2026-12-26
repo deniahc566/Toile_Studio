@@ -59,6 +59,8 @@ pub enum ResolvedOptionKind {
         max: f64,
         default: f64,
         step: f64,
+        /// "cm", or "%" for a share (v2 ticket 37).
+        unit: &'static str,
     },
 }
 
@@ -146,6 +148,8 @@ pub struct DraftedPiece {
     /// The seam allowance of the piece, mm, and of single segments (by index).
     pub allowance: f64,
     pub segment_allowances: Vec<(usize, f64)>,
+    /// Outline segments with an elastic (v2 ticket 37): the segment and its ratio.
+    pub segment_elastics: Vec<(usize, f64)>,
     /// The interfacing of the whole piece and of single segments: segment, width (mm), weight
     /// (v2 ticket 27).
     pub interfacing: Option<crate::interfacing::Weight>,
@@ -547,6 +551,7 @@ impl Template {
                 max,
                 default,
                 step,
+                percent,
             } => {
                 let min = state.eval(min, &format!("{at}.min"))?;
                 let max = state.eval(max, &format!("{at}.max"))?;
@@ -586,6 +591,7 @@ impl Template {
                             max,
                             default,
                             step: *step,
+                            unit: if *percent { "%" } else { "cm" },
                         },
                         set: given.is_some(),
                     },
@@ -697,6 +703,25 @@ impl Template {
                 segment_allowances.push((index, width * 10.0));
             }
         }
+        let mut segment_elastics = Vec::new();
+        for (edge, ratio) in &piece.edge_elastics {
+            let edge = &piece.edges[*edge];
+            let at_ratio = format!("{at}.elastic.{}", edge.name);
+            let ratio = state.eval(ratio, &at_ratio)?;
+            if !(crate::elastic::ELASTIC_RANGE.0..=1.0).contains(&ratio) {
+                return Err(error(
+                    at_ratio,
+                    TemplateErrorKind::Invalid(format!(
+                        "an elastic is from 0.6 to 1 of its edge (it is {ratio:.2})"
+                    )),
+                ));
+            }
+            if ratio < 1.0 {
+                for index in span(edge.from, edge.to, n) {
+                    segment_elastics.push((index, ratio));
+                }
+            }
+        }
         let mut strips = Vec::new();
         for (edge, width, weight) in &piece.strips {
             let edge = &piece.edges[*edge];
@@ -797,6 +822,7 @@ impl Template {
             pleats,
             allowance: piece.allowance * 10.0,
             segment_allowances,
+            segment_elastics,
             interfacing: piece.interfacing,
             interfacing_not_draped: piece.interfacing_not_draped,
             strips,
@@ -1399,6 +1425,12 @@ fn split_at(piece: &mut DraftedPiece, side: DraftedSide, distance: f64) -> (usiz
     if let Some(&(_, width)) = piece.segment_allowances.iter().find(|(s, _)| *s == segment) {
         piece.segment_allowances.push((q, width));
     }
+    for (s, _) in &mut piece.segment_elastics {
+        shift(s);
+    }
+    if let Some(&(_, ratio)) = piece.segment_elastics.iter().find(|(s, _)| *s == segment) {
+        piece.segment_elastics.push((q, ratio));
+    }
     for (s, f) in &mut piece.notches {
         if *s > segment {
             *s += 1;
@@ -1466,6 +1498,9 @@ fn mirror_piece(piece: &mut DraftedPiece) {
     piece.curves = curves;
     piece.fold = piece.fold.map(|f| n - 1 - f);
     for (segment, _) in &mut piece.segment_allowances {
+        *segment = n - 1 - *segment;
+    }
+    for (segment, _) in &mut piece.segment_elastics {
         *segment = n - 1 - *segment;
     }
     for (segment, _, _) in &mut piece.strips {

@@ -155,6 +155,8 @@ const MOTION_WORKGROUP: u32 = 256u;
 const MAX_DRAG_POINTS: u32 = 64u;
 // energy.rs `FOLD_CAP`: the largest sin²(θ / 2) a hinge's energy follows exactly.
 const FOLD_CAP: f32 = 0.99;
+// energy.rs `HARDENING` (v2 ticket 37).
+const HARDENING: f32 = 4.0;
 // energy.rs `AREA_FLOOR`: the share of its rest area below which a triangle's area term starts
 // (ticket 42).
 const AREA_FLOOR: f32 = 0.7;
@@ -718,8 +720,20 @@ fn membrane(t: Triangle, corner: u32, x0: vec3<f32>, x1: vec3<f32>, x2: vec3<f32
     let ww = dot(fw, fw);
     let wf = dot(fw, ff);
     let fff = dot(ff, ff);
-    let s00 = kw * (0.5 * (ww - 1.0));
-    let s11 = kf * (0.5 * (fff - 1.0));
+    var s00 = kw * (0.5 * (ww - 1.0));
+    var s11 = kf * (0.5 * (fff - 1.0));
+    // Past the stretch limit (v2 ticket 37).
+    let lock = t.stiffness.w;
+    var cw = kw;
+    var cf = kf;
+    if lock > 0.0 {
+        let w = max(0.5 * (ww - 1.0) - lock, 0.0);
+        let f = max(0.5 * (fff - 1.0) - lock, 0.0);
+        s00 += kw * HARDENING * w * w / lock;
+        s11 += kf * HARDENING * f * f / lock;
+        cw += 2.0 * kw * HARDENING * w / lock;
+        cf += 2.0 * kf * HARDENING * f / lock;
+    }
     let s01 = ks * wf;
     let stress = max(s00 * g0 * g0 + 2.0 * s01 * g0 * g1 + s11 * g1 * g1, 0.0);
     // The area term (ticket 42; energy.rs `membrane_force`), folded into the StVK sums.
@@ -742,7 +756,7 @@ fn membrane(t: Triangle, corner: u32, x0: vec3<f32>, x1: vec3<f32>, x2: vec3<f32
     var out: Block;
     out.gradient = fw * (t00 * g0 + t01 * g1) + ff * (t01 * g0 + t11 * g1);
     let q = fw * g1 + ff * g0;
-    out.hessian = outer(fw, fw * (kw * g0 * g0)) + outer(ff, ff * (kf * g1 * g1)) + outer(q, q * ks)
+    out.hessian = outer(fw, fw * (cw * g0 * g0)) + outer(ff, ff * (cf * g1 * g1)) + outer(q, q * ks)
         + diagonal(stress) + block;
     return out;
 }
@@ -945,7 +959,13 @@ fn membrane_energy(t: Triangle, x0: vec3<f32>, x1: vec3<f32>, x2: vec3<f32>) -> 
     let e01 = 0.5 * wf;
     let kw = t.stiffness.x;
     let kf = t.stiffness.y;
-    let stvk = 0.5 * kw * e00 * e00 + 0.5 * kf * e11 * e11 + 2.0 * t.stiffness.z * e01 * e01;
+    var stvk = 0.5 * kw * e00 * e00 + 0.5 * kf * e11 * e11 + 2.0 * t.stiffness.z * e01 * e01;
+    let lock = t.stiffness.w;
+    if lock > 0.0 {
+        let w = max(e00 - lock, 0.0);
+        let f = max(e11 - lock, 0.0);
+        stvk += HARDENING * (kw * w * w * w + kf * f * f * f) / (3.0 * lock);
+    }
     let jj = ww * fff - wf * wf;
     if jj < AREA_FLOOR * AREA_FLOOR && jj > 0.0 {
         let j = sqrt(jj);

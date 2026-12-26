@@ -97,3 +97,15 @@ export function turnAndCurvePoints(line: readonly Point[], closed: boolean): { t
   }
   return { turn, curve };
 }
+
+/** The point half way along a polyline and the direction of the line there, degrees. */
+export function halfWay(points: ArrayLike<number>): { x: number; y: number; angle: number } {
+  const lengths: number[] = [];
+  for (let i = 0; i + 3 < points.length; i += 2) lengths.push(Math.hypot(points[i + 2] - points[i], points[i + 3] - points[i + 1]));
+  let left = lengths.reduce((sum, length) => sum + length, 0) / 2;
+  let i = 0;
+  while (i < lengths.length - 1 && left > lengths[i]) left -= lengths[i++];
+  const [x0, y0, x1, y1] = [points[2 * i], points[2 * i + 1], points[2 * i + 2], points[2 * i + 3]];
+  const t = lengths[i] > 0 ? left / lengths[i] : 0;
+  return { x: x0 + (x1 - x0) * t, y: y0 + (y1 - y0) * t, angle: (Math.atan2(y1 - y0, x1 - x0) * 180) / Math.PI };
+}

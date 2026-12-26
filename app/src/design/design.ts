@@ -17,6 +17,7 @@ export function templateText(key: string): string {
 export function designPicture(template: string | null): GarmentKind {
   if (template === 't-shirt') return 'tshirt';
   if (template === 'a-line-skirt') return 'skirt';
+  if (template === 'leggings') return 'leggings';
   if (template === 'shirt') return 'shirt';
   return template === 'shift-dress' ? 'dress' : 'bodice';
 }
@@ -129,6 +130,15 @@ export function newTemplateProject(projects: DesignProjects, id: string): boolea
   const name = templateName(id);
   const fabric = template.fabric ? templateText(`preset.${template.fabric}.name`) : name;
   return projects.newFromTemplate(name, addDesign(template, chart, fabric));
+}
+
+/**
+ * True if a piece of `pieces` is one of leggings in swim knit: they slide down in small sizes and a
+ * seam stays open in large ones (v2 ticket 37, tried), so the choice of fabric says so.
+ */
+export function softForLeggings(pieces: { id: number; fabric: number | null }[], project: ProjectSnapshot): boolean {
+  const leggings = project.designs.filter((d) => d.template === 'leggings').flatMap((d) => d.pieces);
+  return pieces.some((piece) => leggings.includes(piece.id) && project.fabrics.find((f) => f.id === piece.fabric)?.preset === 'swim-knit');
 }
 
 /** The fabrics in which box pleats do not hold: the waistband folds down (v2 ticket 24, tried). */
