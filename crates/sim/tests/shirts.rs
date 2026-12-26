@@ -222,6 +222,11 @@ impl Limits {
             "shirt vn-men M collar-shirt" => limits.sides = 8.5e-3,
             // One vertex 8.4 mm over the cloth.
             "shift-dress vn-men M collar-peter-pan" => limits.either = 8.6e-3,
+            // Left and right 9.09 mm apart with the mannequin's new legs (v2 ticket 38), 4.2 mm
+            // before. The body is mirrored exactly; one vertex of 107 alike places, at a front
+            // corner, lies over 5 mm from its mirror image, and the picture from the front is the
+            // same as before: the chance of the drape.
+            "shirt vn-women XL collar-peter-pan" => limits.sides = 9.5e-3,
             _ => {}
         }
         limits

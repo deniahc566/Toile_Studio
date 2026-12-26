@@ -2007,6 +2007,49 @@ fn the_leggings_seams_have_the_same_length_on_both_sides() {
     }
 }
 
+#[test]
+fn the_leggings_knee_stays_narrower_than_the_mid_thigh() {
+    // v2 ticket 38: a slim thigh on a tall body, and the fullest thigh.
+    for (height, hip, thigh) in [(195.0, 82.0, 36.5), (165.0, 128.0, 80.0)] {
+        let base = size("M").measurements().unwrap();
+        let mut measurements = toile_avatar::Measurements::proportional_of(
+            base.kind, height, base.bust, base.waist, hip,
+        );
+        measurements.thigh = thigh;
+        let mut engine = Engine::new();
+        engine
+            .apply(Command::NewProject { name: "P".into() })
+            .unwrap();
+        engine
+            .apply(Command::AddDesign {
+                template: "leggings".into(),
+                size: DesignSize::Body { measurements },
+                options: BTreeMap::new(),
+                names: names(),
+            })
+            .unwrap();
+        let pieces: Vec<_> = engine.pieces().collect();
+        // Around one leg at the outline points `side` and `inseam`: the front and the back that
+        // are not mirrored copies.
+        let around = |side: usize, inseam: usize| -> f64 {
+            [0, 3]
+                .map(|piece| {
+                    let points: Vec<_> = pieces[piece].segments().map(|(_, at, _)| at).collect();
+                    (points[side].x - points[inseam].x).abs()
+                })
+                .iter()
+                .sum()
+        };
+        // Half way to the knee, the knee, the calf.
+        let [mid, knee, calf] = [around(4, 11), around(5, 10), around(6, 9)];
+        assert!(
+            mid > knee * 1.15,
+            "{thigh} on {height}: mid {mid}, knee {knee}"
+        );
+        assert!(calf < mid, "{thigh} on {height}: mid {mid}, calf {calf}");
+    }
+}
+
 /// The fold angles of the internal lines of the piece with this template name.
 fn fold_angles(engine: &Engine, key: &str) -> Vec<f64> {
     let project = engine.snapshot().project.unwrap();
