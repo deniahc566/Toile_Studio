@@ -50,6 +50,24 @@ export async function stretchChecks(h) {
     assert.ok(result.maxMove > 0.02, `the cloth moved ${result.maxMove} m`);
     assert.equal(result.maxDifference, 0, `max difference ${result.maxDifference} m`);
 
+    // The fit map (part of the ticket): a knit is judged by its share of the stretch limit, on
+    // the GPU as on the CPU reference, and a well fitting legging is not "too tight".
+    await waitForState(page, 'rest', 900_000);
+    await page.getByRole('button', { name: 'Fit map', exact: true }).click();
+    await page.getByTestId('fit-legend').getByText('Share of the stretch limit').waitFor();
+    const fit = await page.evaluate(async () => {
+      await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      return window.__toileFitMap.cloth();
+    });
+    const worst = fit.gpu.reduce((most, v, i) => Math.max(most, Math.abs(v - fit.cpu[i])), 0);
+    const shares = fit.gpu.map((v) => v - 1000).sort((a, b) => a - b);
+    const at = (q) => shares[Math.floor(q * (shares.length - 1))];
+    const part = (low, high) => shares.filter((s) => s >= low && s < high).length / shares.length;
+    console.log(`      fit map: GPU vs CPU ${worst.toExponential(1)}; share of the limit: 5 % of the cloth under ${at(0.05).toFixed(0)}, half under ${at(0.5).toFixed(0)}, 95 % under ${at(0.95).toFixed(0)}, most ${at(1).toFixed(0)}; fits ${(100 * part(-500, 50)).toFixed(0)} %, tight ${(100 * part(50, 80)).toFixed(0)} %, too tight ${(100 * part(80, 1e9)).toFixed(1)} %`);
+    assert.ok(worst < 0.05, `the GPU and the CPU differ by ${worst}`);
+    assert.ok(shares[0] > -500, 'every slot is a knit');
+    assert.ok(part(80, 1e9) < 0.02, 'too tight');
+
     assert.deepEqual(problems, []);
     await context.close();
   });
@@ -61,12 +79,20 @@ export async function stretchChecks(h) {
     await page.getByRole('menuitem', { name: 'New from template' }).click();
     await page.getByRole('menuitem', { name: 'Leggings' }).click();
     await page.evaluate(() => (location.hash = '#/design'));
+    // A dark blue cloth shows the shape in the pictures.
+    await page.getByRole('toolbar', { name: 'Library' }).getByRole('radio', { name: 'Fabrics' }).click();
+    const code = page.locator('.library .panel').getByLabel('Color code');
+    await code.fill('#33486b');
+    await code.press('Enter');
+    await page.getByRole('button', { name: 'Close the library' }).click();
     await openLeggings(page);
     await page.getByRole('button', { name: 'Fit map', exact: true }).click();
     await page.locator(CANVAS_3D).focus();
     await page.keyboard.press('1');
     await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
-    await shot(page, 'leggings-fit-map');
+    // Without the message about a slow simulation (this machine draws in software).
+    await page.evaluate(() => document.querySelectorAll('.tl-toaster').forEach((t) => t.remove()));
+        await shot(page, 'leggings-fit-map');
     await page.getByRole('button', { name: 'Fit map', exact: true }).click();
     await page.getByRole('button', { name: 'Export', exact: true }).click();
     await page.getByRole('menuitem', { name: 'Export mockup images' }).click();

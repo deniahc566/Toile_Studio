@@ -605,6 +605,7 @@ export const en = {
   'simulation.noMesh': 'Toile cannot mesh any piece. Show mesh (M) shows why.',
 
   'fit.strain': 'Strain',
+  'fit.ofLimit': 'Share of the stretch limit',
   'fit.less': 'less than {value} %',
   'fit.between': '{low} to {high} %',
   'fit.more': 'more than {value} %',

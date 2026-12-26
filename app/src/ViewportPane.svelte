@@ -49,7 +49,7 @@ follows each change by itself, so the simple pane has no Simulate button either.
   import { noGraphicsAdvice, type GpuStore } from './gpu.svelte.js';
   import { ArrangeInput } from './viewport/arrange-input.js';
   import FitMapLegend from './viewport/FitMapLegend.svelte';
-  import { fitMapTestHook } from './viewport/fit-map.js';
+  import { fitMapTestHook, wornStretch } from './viewport/fit-map.js';
   import PlacementMarkers from './viewport/PlacementMarkers.svelte';
   import type { ViewSettings } from './viewport/view-settings.svelte.js';
   import { mannequinKey, type ViewportView } from './viewport/viewport-view.svelte.js';
@@ -279,7 +279,7 @@ follows each change by itself, so the simple pane has no Simulate button either.
       <PlacementMarkers markers={view.markers} selected={selectedPoint} />
       {@render overlay?.()}
       {#if fitMap}
-        <FitMapLegend hasCloth={simulation?.hasCloth ?? false} />
+        <FitMapLegend hasCloth={simulation?.hasCloth ?? false} {...wornStretch(engine.snapshot?.project)} />
       {/if}
       {#if message || pointsShown}
         <p class="hint" data-testid="placement-hint">{message ?? pointsHint}</p>
