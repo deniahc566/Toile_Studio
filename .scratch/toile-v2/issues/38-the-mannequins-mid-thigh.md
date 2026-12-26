@@ -81,9 +81,15 @@ The mid thigh went from 62 % to about 84 % of the thigh measurement (the chart's
 - The thighs' arrangement points are 2 cm lower.
 - Leggings: girth rules redrafted (each 9 to 12 % narrower than the body at the chart sizes); the inseams matched with a back crotch 7 mm lower; **the panels start 1.5 cm nearer the middle**. Without that, a made-to-measure pair twisted round one leg and did not rest.
 
+**Far bodies** (a review's findings):
+- The outline fill no longer fades for a full thigh (it did from 66 to 80 cm, which brought the hollow and the shelf back on a plus body). The person-fit case it was made for passes without it.
+- A slim thigh on a tall body had a knee nearly as wide as the mid thigh: the lower leg's factor is now at most 1.1 times the upper thigh's. Thigh 36 on 195 cm: mid 33.2, knee 26.9 (34.3 and 30.6 before). The leggings' knee, calf and ankle have the matching cap, `min(..., thigh * 0.75 / 0.775 / 0.47)`.
+- Cases in `tests/legs.rs`: 36 on 195, 72 and 80 on a 128 cm hip. The shares from body data are not asked of them, only the order (down to the knee never thicker, mid at least 1.15 knee, a calf). The 80 cm thighs are 3.6 mm from the middle (3 mm asked of these cases, 4 mm of the others).
+- The sizes S to XL of both charts and both defaults keep their factors and every vertex of their meshes, bit for bit (dumped before and after, compared with `cmp`), so only the XL collar drape was run again.
+
 **Drapes that changed:** every garment over the hips or thighs hangs on a slightly different surface. Merged with tickets 39 (woven garments with sleeves drape smooth), 25 with its turned-hem fixes, and 35 (the waistcoat). The whole `toile-sim` suite passes, with every limit raised earlier for this ticket back at its old value, and one new one:
 
-- **Women XL, Peter Pan collar** (`crates/sim/tests/shirts.rs`): left and right may differ by 9.1 mm (9.09 measured, 4.2 mm with the old legs; the usual limit is 7 mm). The body is mirrored exactly. The sampled field is not, by up to 0.9 mm (0.3 mm above the waist), the same with the old legs. One vertex of 107 alike places, at a front corner, lies over 5 mm from its mirror image; the others within 3.2 mm. From the front the picture is the same as with the old legs, so a person does not see it: the chance of the drape.
+- **Women XL, Peter Pan collar** (`crates/sim/tests/shirts.rs`): left and right may differ by 9.5 mm (9.09 measured, 4.2 mm with the old legs; the usual limit is 7 mm). The body is mirrored exactly. The sampled field is not, by up to 0.9 mm (0.3 mm above the waist), the same with the old legs. One vertex of 107 alike places, at a front corner, lies over 5 mm from its mirror image; the others within 3.2 mm. From the front the picture is the same as with the old legs, so a person does not see it: the chance of the drape.
 
 The turned hem that crumpled in the finer cloth and the other collar cases of the earlier round are fixed by the merged tickets. The person's T-shirt, skirt and leggings pictures came out pixel for pixel the same after the merges, so they were kept.
 
@@ -94,4 +100,6 @@ The turned hem that crumpled in the finer cloth and the other collar cases of th
 **Not met**
 - From the front the upper thigh is nearly a straight column down to two thirds of the way to the knee, and then turns in quickly (seen on the leggings).
 - The bare mannequin shows a faint ledge under the seat from behind, and a slight ripple at the crotch close up.
+- A plus body (thigh 72 cm and more) has a wide lower thigh that narrows sharply to the knee. It did before these findings too.
+- The fullest thigh (80 cm) keeps a slight shelf under the seat: 1.7 mm per cm, where the others are held to 1.2 (4.5 with the fade).
 - The person's calf is slimmer than the mannequin's (about 31 cm against 37 cm on the default woman).

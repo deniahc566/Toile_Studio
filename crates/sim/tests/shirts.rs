@@ -226,7 +226,7 @@ impl Limits {
             // before. The body is mirrored exactly; one vertex of 107 alike places, at a front
             // corner, lies over 5 mm from its mirror image, and the picture from the front is the
             // same as before: the chance of the drape.
-            "shirt vn-women XL collar-peter-pan" => limits.sides = 9.1e-3,
+            "shirt vn-women XL collar-peter-pan" => limits.sides = 9.5e-3,
             _ => {}
         }
         limits

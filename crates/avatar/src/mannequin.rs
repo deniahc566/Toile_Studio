@@ -271,6 +271,8 @@ const LEG_GAP: f64 = 0.0135;
 const THIGH_OUT: f64 = 0.55;
 /// Where the truncated cone from the hip joint ends and the thigh's sections take over.
 const HIP_CONE_END: f64 = 0.80;
+/// The most the factor of the lower leg is over the upper thigh's (the sizes are at most 1.02).
+const LOWER_OVER_UPPER: f64 = 1.1;
 /// The fillet between the legs and the torso, metres (of the base body).
 const LEG_BLEND: f64 = 0.10;
 
@@ -391,7 +393,7 @@ pub struct Shape {
     /// The left arm of the unit body (at its own heights).
     arm: Arm,
     /// The trunk's distance is the base body's at moved heights times this (≤ 1): a stretch
-    /// makes distances up to that much longer, so the field stays a bound.
+    /// makes distances up to that much longer. It counts the stretch only, not [`Self::filled`].
     lipschitz: f64,
     /// What fills the outline from the front and from the side ([`SIDE_SPAN`], [`BACK_SPAN`]).
     fill: [Fill; 2],
@@ -574,14 +576,16 @@ impl Shape {
                 .into_iter()
                 .fold(f64::MIN, f64::max)
         });
-        // A thigh far fuller than any size is its own outline: it keeps it (the person's skin
-        // follows the sizes, not such a thigh).
-        let sizes = 1.0 - smoothstep([66.0, 80.0], self.measurements.thigh).0;
-        [side, back].map(|fill| fill.map(|w| w * sizes))
+        [side, back]
     }
 
     /// The point of the unfilled body that stands for the left side's point `b` (base heights):
     /// the outer side moved in by the side's fill, the back moved forward by the back's.
+    ///
+    /// The move changes the slope of the field where the fill changes fast: the fill's own slope
+    /// is 0.3 to 0.6 on the sizes and up to 1.6 (a full thigh on a narrow hip), and
+    /// the `lipschitz` factor does not count it. Measured near the surface, the largest slope of
+    /// the field is the same with the fill as without it.
     fn filled(&self, b: DVec3) -> DVec3 {
         let [side, back] = &self.fill;
         let at = |fill: &Fill, [from, to]: [f64; 2]| {
@@ -622,7 +626,8 @@ impl Shape {
     }
 
     /// The signed distance from `p` to the surface (negative inside), metres. Close to a true
-    /// distance near the surface; a bound further away.
+    /// distance near the surface, and about one further away: not a strict bound (the slope of
+    /// the field goes over 1 at places, up to about 2.3 by the ellipsoids of the torso).
     pub fn distance(&self, p: DVec3) -> f64 {
         self.unit_distance(p / self.scale) * self.scale
     }
@@ -1071,11 +1076,21 @@ impl Shape {
         smooth_min(top, lower, 0.025)
     }
 
+    /// The factor of the upper thigh's section. The thigh grows half as much as the hip. A very
+    /// narrow hip does not make it thinner any more: the thigh's factor would grow to make up
+    /// for it, and with it the sphere at the hip joint, which would then stand out of the hip's
+    /// girth.
+    fn upper_thigh_factor(&self) -> f64 {
+        self.factors.thigh * (0.5 + 0.5 * self.factors.girths[HIP].max(0.8)) * self.base.thigh
+    }
+
     /// The factor of the leg from the knee down on the unit body (see [`THIGH_SHARE`]): 1 for
-    /// the base body.
+    /// the base body. It follows a thigh far from the usual one only half, but never so little
+    /// that the knee comes near the mid thigh (a slim thigh on a tall body).
     fn lower_leg_factor(&self) -> f64 {
         let (m, default) = (self.measurements, self.base.default);
-        (m.thigh / default.thigh * m.height / default.height).sqrt() / self.scale
+        let half = (m.thigh / default.thigh * m.height / default.height).sqrt() / self.scale;
+        half.min(LOWER_OVER_UPPER * self.upper_thigh_factor() / self.base.leg)
     }
 
     /// The middle (x, z) and the half width and depth of the left leg's section at the base
@@ -1087,12 +1102,8 @@ impl Shape {
         let hip_factor = self.factors.girths[HIP];
         let [low, high] = THIGH_SHARE;
         let upper = smoothstep([low, high], y).0;
-        // The thigh grows half as much as the hip. A very narrow hip does not make it thinner
-        // any more: the thigh's factor would grow to make up for it, and with it the sphere at
-        // the hip joint, which would then stand out of the hip's girth.
-        let top = self.factors.thigh * (0.5 + 0.5 * hip_factor.max(0.8));
         let lower = self.lower_leg_factor() * self.base.leg;
-        let factor = lower + (top * self.base.thigh - lower) * upper;
+        let factor = lower + (self.upper_thigh_factor() - lower) * upper;
         let (rx, rz) = (rx * factor, rz * factor);
         let cx = cx * (1.0 + upper * (hip_factor - 1.0));
         let gap = 1.0 - smoothstep([CROTCH - 0.02, CROTCH + 0.02], y).0;
@@ -1620,10 +1631,6 @@ pub fn hull_perimeter(mut points: Vec<DVec2>) -> f64 {
     (0..n).map(|i| hull[i].distance(hull[(i + 1) % n])).sum()
 }
 
-// ---- SDF primitives (after Inigo Quilez) ----
-
-/// Polynomial smooth minimum: a fillet of about `k` metres where two parts meet.
-#[inline(always)]
 /// Over `span`, what `outline` lacks of the taut line over it (its upper convex hull), at
 /// [`SPAN_STEPS`] even steps.
 fn taut([from, to]: [f64; 2], outline: impl Fn(f64) -> f64) -> Fill {
@@ -1651,6 +1658,10 @@ fn taut([from, to]: [f64; 2], outline: impl Fn(f64) -> f64) -> Fill {
     fill
 }
 
+// ---- SDF primitives (after Inigo Quilez) ----
+
+/// Polynomial smooth minimum: a fillet of about `k` metres where two parts meet.
+#[inline(always)]
 fn smooth_min(a: f64, b: f64, k: f64) -> f64 {
     let h = (k - (a - b).abs()).max(0.0) / k;
     a.min(b) - h * h * k * 0.25
