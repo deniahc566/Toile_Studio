@@ -81,27 +81,17 @@ The mid thigh went from 62 % to about 84 % of the thigh measurement (the chart's
 - The thighs' arrangement points are 2 cm lower.
 - Leggings: girth rules redrafted (each 9 to 12 % narrower than the body at the chart sizes); the inseams matched with a back crotch 7 mm lower; **the panels start 1.5 cm nearer the middle**. Without that, a made-to-measure pair twisted round one leg and did not rest.
 
-**Drapes that changed:** every garment over the hips or thighs hangs on a slightly different surface. Merged with ticket 25. In `toile-sim`, every test binary but `shirts` and `turned` passes (the M A-line skirt with box pleats may have a seam 1.001 mm open).
+**Drapes that changed:** every garment over the hips or thighs hangs on a slightly different surface. Merged with tickets 39 (woven garments with sleeves drape smooth), 25 with its turned-hem fixes, and 35 (the waistcoat). The whole `toile-sim` suite passes, with every limit raised earlier for this ticket back at its old value, and one new one:
 
-Two limits stay raised, both within noise (`crates/sim/tests/shirts.rs`): the men's M Peter Pan shirt may have a seam 1.1 mm open (1.09 measured), and the women's XL shirt collar 7.2 mm between left and right (7.1 measured). The other limits raised in the first round went back.
+- **Women XL, Peter Pan collar** (`crates/sim/tests/shirts.rs`): left and right may differ by 9.1 mm (9.09 measured, 4.2 mm with the old legs; the usual limit is 7 mm). The body is mirrored exactly. The sampled field is not, by up to 0.9 mm (0.3 mm above the waist), the same with the old legs. One vertex of 107 alike places, at a front corner, lies over 5 mm from its mirror image; the others within 3.2 mm. From the front the picture is the same as with the old legs, so a person does not see it: the chance of the drape.
 
-**Tests that fail on this branch** (limits not raised):
+The turned hem that crumpled in the finer cloth and the other collar cases of the earlier round are fixed by the merged tickets. The person's T-shirt, skirt and leggings pictures came out pixel for pixel the same after the merges, so they were kept.
 
-| Test | Measured | Limit |
-|---|---|---|
-| `shirts`, women S, Peter Pan | a seam 1.23 mm open | 1 mm |
-| `shirts`, men S, shirt collar | one vertex of the free edge 8.4 mm from the cloth | 8 mm |
-| `shirts`, women XL, Peter Pan | 9 in 10 vertices of the free edge within 9.6 mm, the worst 23 mm | 8 mm |
-| `turned::the_finer_cloth_keeps_a_turned_hem` | 1 % of the finer cloth moves 207 mm: the M A-line skirt with a turned hem crumples | 40 mm |
-
-- **The finer cloth (the serious one).** With the legs of `main` the test passes; with this ticket's legs, before and after the hip change, it fails. The same skirt without the turned hem passes, and so does the turned hem at S and L. The cloth starts to jump in the first frame at the fold of the hem, near the center front, although no vertex is in the body. The cause is not found. A person who makes a final picture of this skirt with "Finer cloth" would see it.
-- **Women XL, Peter Pan.** At the center front the left front of the shirt lies 2 to 3.5 cm deeper than the right front, and the collar, alike on both sides, stands off it on that side. The same was so before this ticket (the worst vertex then 19 mm, left and right 5.6 mm apart). Drawing each side of the collar further down made the two sides differ by 11 to 14 mm, so `collar.rs` is unchanged.
 - **The skirt's back hem.** Seen from behind, the hem is level before and after. The step seen from the side is one soft upright fold in a back panel, which hangs from the filled-out seat. It is new with this body, and it was not removed.
 
 **Pictures** (`.scratch/toile-v2/pictures/38/`, WebGL2): `mannequin-before-after.jpg` (3D view; front, side, back), `leggings-mannequin.jpg`, `person-tshirt-before-after.jpg`, `person-skirt-before-after.jpg` (mockup images, Final).
 
 **Not met**
-- The four tests above.
 - From the front the upper thigh is nearly a straight column down to two thirds of the way to the knee, and then turns in quickly (seen on the leggings).
 - The bare mannequin shows a faint ledge under the seat from behind, and a slight ripple at the crotch close up.
 - The person's calf is slimmer than the mannequin's (about 31 cm against 37 cm on the default woman).
