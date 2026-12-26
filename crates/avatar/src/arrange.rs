@@ -430,7 +430,8 @@ fn bands(shape: &Shape) -> Vec<Band> {
             origin: hip_joint,
             axis: thigh_up,
             band: [-thigh_length + 0.03 * s, -0.12 * s],
-            at: -thigh_length * 0.55,
+            // Low enough that a piece there stays clear of where the thighs are near each other.
+            at: -thigh_length * 0.6,
             sides: front_back("thigh-left-front", "thigh-left-back"),
         },
     ]
