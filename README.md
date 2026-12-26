@@ -1468,6 +1468,14 @@ Final pictures also turn a cut edge as thick as the fabric (`hem.rs`), and a qui
 - Pictures of a garment in a stretch knit do not use the finer cloth: it does not come to rest and bunches.
 - Briefs, a bra and a swimsuit are not made.
 
+## Waistcoat (v2, ticket 35)
+
+The template **Waistcoat** (Áo gi-lê): a V neck, deep armholes, five buttons, a point on each front, two welt pockets and a back in a lining fabric. Women's sizes start with princess seams, men's sizes with a plain front; **Front shape** changes this. The options are the fit, the length below the waist, the neck depth and the length of the front points. **More > Add lining** lines the fronts and the back.
+
+It is drafted from the dress block of the other templates (the sources are Vietnamese drafting pages that were read only in a search summary). No published waistcoat method was found: every waistcoat value is assumed, and "How it is drafted" marks each one.
+
+Limits: there is no lapel and no collar. The welts are sewn on the front; there is no pocket bag. A man's waistcoat is drafted on the same block with the men's chart. When the size or an option changes, the cloth starts again from its placement.
+
 ## Input rules (Apple Pencil, touch, mouse)
 
 `app/src/input/pointer-policy.svelte.ts` decides for every canvas pointer before a tool or navigation sees it. One `InputSession` (made in `App.svelte`) is shared by all canvases.
