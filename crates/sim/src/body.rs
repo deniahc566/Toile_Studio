@@ -108,13 +108,13 @@ impl Body {
     pub fn of_shape(shape: &toile_avatar::Shape) -> Body {
         let (min, max) = shape.bounds();
         let [below, above] = FIELD_ROOM;
-        Body::from_distance(
-            |p| shape.distance(p),
-            min - below,
-            max + above,
-            BODY_CELL,
-            0.0,
-        )
+        let (mut low, mut high) = (min - below, max + above);
+        // The body is mirrored about x = 0: so are the grid's nodes (v2 ticket 40), a whole
+        // number of cells to each side. Short of the last node by a hair, so that rounding adds
+        // none.
+        let half = ((-low.x).max(high.x) / BODY_CELL - 1.0e-6).ceil() * BODY_CELL;
+        (low.x, high.x) = (-half, half - 1.0e-9);
+        Body::from_distance(|p| shape.distance(p), low, high, BODY_CELL, 0.0)
     }
 
     /// Samples `distance` (signed, metres, negative inside; about a true distance near the
