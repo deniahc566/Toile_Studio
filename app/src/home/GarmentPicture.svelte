@@ -35,6 +35,10 @@ name says what it is. A rendered 3D picture of each template comes with the mock
     <path class="outline" d="M44 16 L60 70 L76 16 L85 19 Q80 48 94 56 L90 112 L78 110 L68 128 L60 118 L52 128 L42 110 L30 112 L26 56 Q40 48 35 19 Z" />
     <path class="seam" d="M40 17.5 Q38 50 47 70 L49 122 M80 17.5 Q82 50 73 70 L71 122 M60 70 L60 118 M33 96 L45 95 M75 95 L87 96" />
     {#each [76, 86, 96, 106] as y (y)}<circle class="seam" cx="60" cy={y} r="1.5" />{/each}
+  {:else if kind === 'jacket'}
+    <path class="outline" d="M46 16 L60 64 L74 16 L86 20 L98 32 L113 96 L101 101 L88 58 L86 86 L90 120 L65 122 Q61 122 60 118 Q59 122 55 122 L30 120 L34 86 L32 58 L19 101 L7 96 L22 32 L34 20 Z" />
+    <path class="seam" d="M34 20 Q38 42 32 58 M86 20 Q82 42 88 58 M60 64 L60 118 M36 98 L48 98 M72 98 L84 98" />
+    {#each [70, 84] as y (y)}<circle class="seam" cx="60" cy={y} r="1.8" />{/each}
   {:else if kind === 'bodice'}
     <path class="outline" d="M44 14 Q60 32 76 14 L94 20 Q88 38 97 54 L91 126 L29 126 L23 54 Q32 38 26 20 Z" />
     <path class="seam" d="M44 126 L47.5 90 L51 126 M69 126 L72.5 90 L76 126" />

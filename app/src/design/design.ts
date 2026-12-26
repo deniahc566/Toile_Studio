@@ -20,6 +20,7 @@ export function designPicture(template: string | null): GarmentKind {
   if (template === 'leggings') return 'leggings';
   if (template === 'shirt') return 'shirt';
   if (template === 'waistcoat') return 'waistcoat';
+  if (template === 'jacket') return 'jacket';
   return template === 'shift-dress' ? 'dress' : 'bodice';
 }
 

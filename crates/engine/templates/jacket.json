@@ -379,7 +379,7 @@
    "value": "bust / 10 + 4.2",
    "source": {
     "ref": "assumed",
-    "note": "the sleeve's opening: Vn/10 + 4.2"
+    "note": "the sleeve's opening: a tenth of the bust plus 4.2 cm"
    }
   },
   {
