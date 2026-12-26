@@ -17,7 +17,7 @@
 
 ## Result, step 1: the waistcoat (2026-12-26)
 
-Pictures in `.scratch/toile-v2/pictures/35/`: `women-S-M-XL.jpg`, `men-S-M-XL.jpg` (front, side, back; final pictures of the app without WebGPU), `outfit-over-shirt.jpg`, `lined-M.jpg`, `shirt-crease.jpg`. No box above is ticked: each one is about the jacket too.
+Pictures in `.scratch/toile-v2/pictures/35/`: `women-S-M-XL.jpg`, `men-S-M-XL.jpg` (front, side, back; final pictures of the app without WebGPU), `outfit-over-shirt.jpg`, `lined-M.jpg`, `person-M.jpg` (women and men M on the person model), `flats-M.jpg`, `shirt-crease.jpg` (from the native drape: M, without the yoke, without sleeves, loose). No box above is ticked: each one is about the jacket too.
 
 **Chosen.**
 - A template `waistcoat`: V neck, deep armholes, five buttons, a point on each front, two welts, a back with a center seam in the lining fabric (polyester taffeta, the library's blue). Princess seams (bust dart turned into the seam) on women's charts, a plain front on men's; an option changes it.
@@ -32,6 +32,8 @@ Pictures in `.scratch/toile-v2/pictures/35/`: `women-S-M-XL.jpg`, `men-S-M-XL.jp
 - GPU and CPU: 0 m over 30 frames (unlined M).
 - Browser, without WebGPU: M, men M and XL, and lined M at rest with seams under 1 mm open and nothing inside the body; tech pack and pattern PDF are made.
 - Lined, points of the garment outside the lining, native: M 1 (on the back), S 4, XL 5 (the test of M allows 3). At S one lining seam is 1.02 mm open (limit 1 mm).
+
+**Checks** (after merging ticket 25 as it is on main): `toile-sim` all files in release (before the merge, which changes one browser check only); engine 567 tests (1 ignored), web; app 641 tests and svelte-check; clippy and fmt; first load 3 301 529 bytes (limit 3 309 000); browser checks `ticket 03`, `39`, `12`, `34`, `06`, `07`, `13`, `27`, `35`. Two did not pass the first time: the touch layout check of ticket 03 passed on a second run (the first ran under load), and `Seam allowance (ticket 07)` fails here with and without this work (a build of the base commit fails the same way). `check:all` was not run.
 
 **How it looks.** It reads as a waistcoat from front, side and back at S, M and XL on both bodies, also on the person model. Over the shirt it is wearable and reads well from front and back. Beside a professional 3D garment tool it is not yet as good: the edges are thin paper edges (no facing, no roll), the welts are small flat strips that are hard to see, the armhole stands off the body with a dark gap in the side view, the back has soft wrinkles at the waist and the hem flares a little at the sides, one button of the shirt shows through between the waistcoat's buttons, and the lined front pulls in small folds at the buttons.
 
