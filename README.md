@@ -1477,6 +1477,18 @@ It is drafted from the dress block of the other templates (the sources are Vietn
 
 Limits: there is no lapel and no collar. The welts are sewn on the front; there is no pocket bag. A man's waistcoat is drafted on the same block with the men's chart. When the size or an option changes, the cloth starts again from its placement.
 
+## Collarless jacket (v2, ticket 35)
+
+The template **Collarless jacket** (Áo khoác không cổ): a V neck, two buttons, two welt pockets, a back with a center seam and a two-piece sleeve, to the hips, in wool suiting with light interfacing. Women's sizes start with princess seams, men's sizes with a plain front; **Front shape** changes this. The options are the fit, the length below the waist, the neck depth and the sleeve length.
+
+It is not a blazer: there is **no collar, no lapel**, no facing, no shoulder pad, no lining and no vent. The sleeve is straight (no bend at the elbow) and the pockets have no bag. A person who has sewn a jacket has not checked the draft.
+
+The body is drafted from the block of the other templates and the sleeve from the armhole (the sources are Vietnamese drafting pages that were read only in a search summary). No published jacket method was found: the jacket's values are assumed and "How it is drafted" marks them. The two sleeve pieces are the one-piece sleeve cut along two lines, at 0.6 of the half width to the front and to the back; the under sleeve is the two ends joined under the arm. A flat names both pieces (`under` of a `sleeve`, `crates/engine/src/flat/mod.rs`).
+
+**A finer cloth that blows up starts again** (`crates/web/src/fine.rs`): the final picture carries the closed seams over at their full stiffness. On the women's XL jacket one such spring at the armpit threw the finer cloth apart (28 m/s in the first frame). Now, if a vertex of the finer cloth is faster than 10 m/s, the cloth starts again with the seams soft, as a new cloth does. No other garment changes.
+
+The built-in templates, details and flats go into the engine without their white space (`crates/engine/build.rs`), so that the first load stays under its limit.
+
 ## The shirt's upper back (v2, ticket 39)
 
 A woven hardly stretches (cotton poplin: 3 100 N/m along the warp), and a mesh of 2 cm triangles of such cloth cannot take the round of the back and shoulders: the shirt stayed in sharp folds across the upper back, the left side unlike the right. So in a garment with sleeves, the pieces of a woven fabric drape with at most 300 N/m of stretch stiffness along the warp and the weft and at least 5.0e-5 N·m (warp) and 3.2e-5 N·m (weft) of bending stiffness (`SLEEVED_STRETCH` and `SLEEVED_BEND` in `crates/sim/src/setup.rs`; for poplin that is a tenth of the stretch and six times the bending). Both numbers were chosen by the drape, not measured.

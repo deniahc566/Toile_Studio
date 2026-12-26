@@ -6,7 +6,7 @@
 
 **Blocked by:** 23, 25, 26, 27, 30
 
-**Status:** in progress: step 1 (the waistcoat) is built; step 2 (the jacket body and the lapel) is not started
+**Status:** in progress: step 1 (the waistcoat) and step 2, stage A (a collarless jacket) are built; stage B (the lapel and the collar) is not started
 
 - [ ] Drafted from a named method for women and men, S to XL, with sources and assumed values listed; a person who has sewn a jacket should check it.
 - [ ] The lapel rolls, the collar lies on the neck, the shoulder keeps its form with a pad or interfacing, the sleeve hangs without a twist: pictures from four sides.
@@ -52,3 +52,23 @@ Pictures in `.scratch/toile-v2/pictures/35/`: `women-S-M-XL.jpg`, `men-S-M-XL.jp
 - A person who has sewn a waistcoat has not checked the draft. Not tried on an iPad, in Safari, by Pencil or by keyboard only. The Vietnamese words need the user's review.
 
 **The shirt's crease at the upper back (looked at here, fixed in ticket 39).** It is in the plain shirt itself and shows in the native drape: at M a fold across one shoulder blade to the armhole. Without sleeves it is not there, so it comes with the sleeve. Which side gets it differs from size to size (S has a strong one on the other side), so it is a buckle whose side is chance, not a wrong piece. A looser fit is much worse. The likely cause is back cloth pressed together between the armholes when the sleeves are sewn; this is not proven. No small fix was found, and nothing of the shirt was changed.
+
+## Result, step 2, stage A: the collarless jacket (2026-12-26)
+
+Pictures in `.scratch/toile-v2/pictures/35/`: `jacket-women-S-M-XL.jpg`, `jacket-men-S-M-XL.jpg` (front, one side, back; final pictures of the app without WebGPU), `jacket-person-M.jpg`, `jacket-flats-M.jpg`. No box above is ticked: each one is about the lapel too.
+
+**Chosen.**
+- A template `jacket`, named **Collarless jacket**: V neck, two buttons, two welts, center back seam, princess seams (women) or a plain front (men), a two-piece sleeve, hip length (18 cm below the waist), wool suiting, light interfacing.
+- The sleeve: the armhole's one-piece sleeve cut into a top and an under sleeve at 0.6 of the half width, front and back. No published jacket or two-piece sleeve method was found (two searches): the values are assumed and marked so; the cap's diagonal and the waist, hip and back lengths keep their sources.
+- The finer cloth of a final picture starts again with soft seams if it blows up (women's XL did). The built-in JSON loses its white space at build time (about 4 kB of first load).
+
+**Measured.**
+- Native drape, S, M and XL, women and men: all at rest (frames 149 to 221), seams 0.36 to 0.47 mm open, nothing inside the body.
+- Seams: the straight ones match within 4 mm; each part of the cap is 7 mm shorter to 25 mm longer than its part of the armhole, S to XL.
+- GPU and CPU: 0 m over 30 frames (women M). The solvers did not change, and no other template's numbers changed.
+- First load: 3 307 461 bytes after gzip (limit 3 309 000).
+
+**How it looks.** It reads as a collarless jacket from the front, one side and the back at S, M and XL, on the mannequin and on the person model. The sleeves hang straight without a twist, and the other side (native drape) is the same. The shoulder is clean, but on men it ends in a small square corner, as a padded shoulder, and no pad is there. The upper back has soft diagonal wrinkles from the armpits, more on women's M and XL than on a tailored jacket. The women's XL has small folds at the armpit. The welts are thin and hard to see. The edges are thin (no facing), and at the neck one sees that the cloth has no thickness.
+
+**Not met (stage B and later).** No lapel, no collar, no facing, no lining, no shoulder pad, no vent, no elbow shaping, no sleeve buttons, no pocket bags, no patch pockets. Outfit (over a shirt) was not looked at. Not checked by a person who sews jackets; the Vietnamese words need the user's review. Not tried on an iPad or in Safari.
+
