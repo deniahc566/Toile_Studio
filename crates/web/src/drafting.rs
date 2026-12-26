@@ -46,6 +46,8 @@ export interface DraftingStep {
   formulas: DraftingFormula[];
   /** cm, a choice, or a point (cm); none for a curve. */
   value?: number | string | { x: number; y: number };
+  /** For an option that is a share. */
+  unit?: "%";
   /** The choice that picked the formula from a table. */
   chosen?: { option: string; choice: string };
   source?: DraftingSourceRef;

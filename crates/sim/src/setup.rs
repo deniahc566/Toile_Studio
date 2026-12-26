@@ -25,21 +25,23 @@ use std::ops::Range;
 use std::sync::Arc;
 
 use bytemuck::{Pod, Zeroable};
-use glam::{DVec2, Quat, Vec2, Vec3};
+use glam::{DMat2, DVec2, Quat, Vec2, Vec3};
 use toile_engine::geometry::Point;
-use toile_engine::{Added, Engine, Mirror, Piece, PieceId, placed_positions};
+use toile_engine::{Added, ElasticBand, Engine, Mirror, Piece, PieceId, placed_positions};
 use toile_mesher::Mesh;
 
 use crate::body::{Body, CONTACT_STIFFNESS, SKIN_OFFSET};
 use crate::collide::CLOTH_GAP;
 use crate::color::color_vertices;
+use crate::energy::green_lock;
 use crate::energy::spring_gap;
 use crate::fabric::Fabric;
 use crate::fold::{self, Folds, LayerContact};
 use crate::place::top_corners;
 use crate::remesh::ClothState;
 use crate::sew::{
-    ClothSeam, SEAM_START, SewnSide, closed_positions, measure, pair_sides, seam_stiffness,
+    ClothSeam, SEAM_START, SEAM_STIFFNESS, SewnSide, closed_positions, measure, pair_sides,
+    seam_stiffness,
 };
 
 /// Without the cloth collision, how much farther from the body a vertex rests for each layer of
@@ -86,7 +88,8 @@ pub struct Triangle {
     /// by row: `[a, b, c, d]`. The deformation gradient's warp column is `(x1 − x0) a + (x2 − x0) c`,
     /// its weft column `(x1 − x0) b + (x2 − x0) d`.
     pub dm_inv: [f32; 4],
-    /// Rest area × stiffness: warp, weft, shear (N·m); the fourth is 0.
+    /// Rest area × stiffness: warp, weft, shear (N·m); the fourth is the Green strain past which
+    /// the cloth gets stiffer (v2 ticket 37, `energy.rs` `green_lock`; 0: never).
     pub stiffness: [f32; 4],
 }
 
@@ -185,7 +188,15 @@ impl Contact {
     pub fn new(fabric: &Fabric, area: f64) -> Contact {
         let half = fabric.thickness_mm.max(0.0) * 0.5e-3;
         Contact {
-            distance: SKIN_OFFSET + half,
+            // A knit with a stretch limit is pulled tight over round parts, where a flat triangle
+            // cuts inside the body between its corners ([`KNIT_LIFT`]).
+            distance: SKIN_OFFSET
+                + half
+                + if fabric.stretch_limit > 0.0 {
+                    KNIT_LIFT
+                } else {
+                    0.0
+                },
             friction: fabric.friction.max(0.0),
             stiffness: (CONTACT_STIFFNESS as f64 * area) as f32,
             radius: 0.5 * CLOTH_GAP + half,
@@ -232,9 +243,56 @@ pub struct ClothPiece<'a> {
     /// Its layer (ticket 46, `Piece::layer`): where it overlaps a piece of a lower layer, it stays
     /// outside it, on the side away from the body. 0 by default.
     pub layer: u32,
+    /// The elastics of its edges and lines (v2 ticket 37, `Piece::elastic_bands`): the rest
+    /// shape of the triangles beside each is shortened to the elastic's length along it.
+    pub elastic: Vec<ElasticBand>,
     /// What its interfacing adds to each triangle of the mesh (v2 ticket 27,
     /// [`crate::interfacing`]); empty: none.
     pub interfacing: Vec<Added>,
+}
+
+/// An elastic's stiffness along its edge, N/m (on the Green strain): a soft knit elastic, about
+/// 200 N/m of width at 30 % stretch (assumed; no elastic was measured).
+pub const ELASTIC_STIFFNESS: f64 = 500.0;
+/// How much farther from the body a knit with a stretch limit rests, metres (v2 ticket 37): a
+/// 20 mm edge over a 35 mm radius sags 1.4 mm, and the tension of a tight garment keeps it there
+/// (2.5 mm: the least of the values tried with which no size of the leggings shows the body).
+const KNIT_LIFT: f32 = 0.0025;
+/// How much stiffer the seams of a knit with a stretch limit are.
+const KNIT_SEAM: f32 = 10.0;
+/// And the seams that cross an elastic, over the elastic's stiffness.
+const ELASTIC_SEAM: f32 = 20.0;
+/// How far from its edge the centroid of a triangle takes the elastic, mm: one row of a coarse
+/// mesh, a band about 20 mm wide on a fine one. A line has cloth on both sides.
+const ELASTIC_REACH_EDGE: f64 = 20.0;
+const ELASTIC_REACH_LINE: f64 = 10.0;
+
+/// The elastic that holds the triangle with the centroid `c`: the nearest in reach, with the
+/// direction of its edge there (a unit vector in the pattern plane).
+fn elastic_at(bands: &[ElasticBand], c: Point) -> Option<(DVec2, f64)> {
+    let mut best: Option<(f64, DVec2, f64)> = None;
+    for band in bands {
+        let reach = if band.edge {
+            ELASTIC_REACH_EDGE
+        } else {
+            ELASTIC_REACH_LINE
+        };
+        for w in band.path.windows(2) {
+            let a = DVec2::new(w[0].x, w[0].y);
+            let along = DVec2::new(w[1].x, w[1].y) - a;
+            let length = along.length();
+            if length < 1.0e-9 {
+                continue;
+            }
+            let p = DVec2::new(c.x, c.y) - a;
+            let s = (p.dot(along) / (length * length)).clamp(0.0, 1.0);
+            let distance = (p - along * s).length();
+            if distance <= reach && best.is_none_or(|(d, ..)| distance < d) {
+                best = Some((distance, along / length, band.ratio));
+            }
+        }
+    }
+    best.map(|(_, along, ratio)| (along, ratio))
 }
 
 impl<'a> ClothPiece<'a> {
@@ -298,6 +356,7 @@ impl<'a> ClothPiece<'a> {
             pins,
             gravity_start: None,
             layer: piece.layer(),
+            elastic: piece.elastic_bands(),
             interfacing: crate::stiffen::interfacing(piece, mesh),
         }
     }
@@ -962,13 +1021,29 @@ impl Builder {
             return;
         };
         // Both pieces exist: their sides resolved.
-        let per_metre = seam_stiffness(&pieces[seam.a.piece].fabric, &pieces[seam.b.piece].fabric);
+        let [a_fabric, b_fabric] = [seam.a.piece, seam.b.piece].map(|p| pieces[p].fabric);
+        let mut per_metre = seam_stiffness(&a_fabric, &b_fabric);
+        // A knit that is cut narrower than the body pulls its seams all the way round (v2
+        // ticket 37): they hold it.
+        if a_fabric.stretch_limit > 0.0 || b_fabric.stretch_limit > 0.0 {
+            per_metre *= KNIT_SEAM;
+        }
         let springs = self.springs.len();
         for pair in pair_sides(&a, &b) {
             let [v0, v1, v2] = pair.vertices;
             if v0 == v1 || v0 == v2 {
                 continue;
             }
+            // A seam that crosses an elastic holds the elastic's pull too (v2 ticket 37).
+            let held = |piece: usize, v: u32| {
+                let [x, y] = self.pattern[v as usize];
+                elastic_at(&pieces[piece].elastic, Point::new(x.into(), y.into())).is_some()
+            };
+            let per_metre = if held(seam.a.piece, v0) || held(seam.b.piece, v1) {
+                per_metre.max(ELASTIC_SEAM * SEAM_STIFFNESS * ELASTIC_STIFFNESS as f32)
+            } else {
+                per_metre
+            };
             let full = per_metre * pair.length as f32;
             self.springs.push(Spring {
                 v: [v0, v1, v2, if pair.t == 0.0 { 2 } else { 3 }],
@@ -1109,7 +1184,37 @@ impl Builder {
             let det = e1.x * e2.y - e2.x * e1.y;
             let area = 0.5 * det.abs();
             areas.push(area);
+            // An elastic (v2 ticket 37) beside the triangle: along its edge the rest shape is the
+            // elastic's length, and the elastic's stiffness is added to the cloth's. Area, mass
+            // and bending stay the cloth's.
+            let (mut e1, mut e2, mut det) = (e1, e2, det);
             let add = added(t);
+            let (mut warp, mut weft) = (
+                fabric.stretch_warp as f64 + add.stretch,
+                fabric.stretch_weft as f64 + add.stretch,
+            );
+            let pattern = [i0, i1, i2].map(|i| mesh.positions[i as usize]);
+            let centroid = Point::new(
+                (pattern[0].x + pattern[1].x + pattern[2].x) / 3.0,
+                (pattern[0].y + pattern[1].y + pattern[2].y) / 3.0,
+            );
+            if area > 1.0e-14
+                && !piece.elastic.is_empty()
+                && let Some((along, ratio)) = elastic_at(&piece.elastic, centroid)
+            {
+                // The direction of the edge in the warp/weft frame, by the triangle's own map.
+                let edge =
+                    |i: usize| DVec2::new(pattern[i].x - pattern[0].x, pattern[i].y - pattern[0].y);
+                let to_frame =
+                    DMat2::from_cols(e1, e2) * DMat2::from_cols(edge(1), edge(2)).inverse();
+                let t = (to_frame * along).normalize_or_zero();
+                let shorten = |e: DVec2| e + t * ((ratio - 1.0) * e.dot(t));
+                (e1, e2) = (shorten(e1), shorten(e2));
+                det = e1.x * e2.y - e2.x * e1.y;
+                // Sewn to the cloth, the two pull together.
+                warp += ELASTIC_STIFFNESS * t.x * t.x;
+                weft += ELASTIC_STIFFNESS * t.y * t.y;
+            }
             for i in [i0, i1, i2] {
                 masses[i as usize] += (density + add.density * 1.0e-3) * area / 3.0;
                 vertex_areas[i as usize] += area / 3.0;
@@ -1119,10 +1224,10 @@ impl Builder {
                 (
                     dm_inv.map(|v| v as f32),
                     [
-                        (area * (fabric.stretch_warp as f64 + add.stretch)) as f32,
-                        (area * (fabric.stretch_weft as f64 + add.stretch)) as f32,
+                        (area * warp) as f32,
+                        (area * weft) as f32,
                         (area * (fabric.shear as f64 + add.shear)) as f32,
-                        0.0,
+                        green_lock(fabric.stretch_limit),
                     ],
                 )
             } else {

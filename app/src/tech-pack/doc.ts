@@ -69,7 +69,7 @@ export function techPackDoc(input: DocInput): TechPackDoc {
   const pieceNames = (piece: TechPackPiece) => piece.names.join(', ');
 
   const option = (o: TechPack['options'][number]) =>
-    `${key(`designOption.${o.name}`)}: ${o.choice !== null ? key(`designChoice.${o.name}.${o.choice}`) : t('techPack.cmValue', { value: number(o.number ?? 0, 1) })}`;
+    `${key(`designOption.${o.name}`)}: ${o.choice !== null ? key(`designChoice.${o.name}.${o.choice}`) : t(o.unit === '%' ? 'techPack.percentValue' : 'techPack.cmValue', { value: number(o.number ?? 0, 1) })}`;
 
   const blocks: Block[] = [];
   blocks.push({
@@ -208,6 +208,26 @@ export function techPackDoc(input: DocInput): TechPackDoc {
       }),
     });
     blocks.push({ kind: 'text', muted: true, text: t('techPack.trimsNote', { size: own }) });
+  }
+
+  if (pack.elastics.length > 0) {
+    blocks.push({ kind: 'heading', text: t('techPack.elastic') });
+    blocks.push({
+      kind: 'table',
+      columns: [
+        { title: t('techPack.piece'), width: 2.4 },
+        { title: t('techPack.elasticEdge'), width: 1.2 },
+        { title: t('techPack.elasticRatio'), width: 0.8, align: 'right' },
+        ...columns.map((title) => ({ title, width: 0.8, align: 'right' as const })),
+      ],
+      rows: pack.elastics.map((elastic) => [
+        elastic.names.join(', '),
+        key(`designEdge.${elastic.edge}`),
+        `${number(elastic.ratio * 100, 0)} %`,
+        ...elastic.lengths.map((length) => (length === null ? '–' : cm(length))),
+      ]),
+    });
+    blocks.push({ kind: 'text', muted: true, text: t('techPack.elasticNote') });
   }
 
   blocks.push({ kind: 'heading', text: t('techPack.pieces') });

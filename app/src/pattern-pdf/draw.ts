@@ -3,8 +3,9 @@
 
 import { WEIGHT_WORD } from '../interfacing/interfacing.js';
 import type { MessageValues } from '@toile/ui';
-import type { MessageKey } from '../i18n/i18n.svelte.js';
+import { num, type MessageKey } from '../i18n/i18n.svelte.js';
 import type { Pattern, PatternPiece, PatternVariant } from '../generated/toile_web.js';
+import { halfWay } from '../pattern-dxf/geometry.js';
 import { foldDegrees } from '../pattern/fold-degrees.js';
 import { Content } from './content.js';
 import type { PdfFont } from './font.js';
@@ -74,18 +75,6 @@ export function foldWords(job: Job, angle: number): string {
   return job.tr(angle > 0 ? 'pdf.foldRight' : 'pdf.foldWrong', { angle: foldDegrees(angle) });
 }
 
-/** The point half way along a polyline and the direction of the line there, degrees. */
-function halfWay(points: ArrayLike<number>): { x: number; y: number; angle: number } {
-  const lengths: number[] = [];
-  for (let i = 0; i + 3 < points.length; i += 2) lengths.push(Math.hypot(points[i + 2] - points[i], points[i + 3] - points[i + 1]));
-  let left = lengths.reduce((sum, length) => sum + length, 0) / 2;
-  let i = 0;
-  while (i < lengths.length - 1 && left > lengths[i]) left -= lengths[i++];
-  const [x0, y0, x1, y1] = [points[2 * i], points[2 * i + 1], points[2 * i + 2], points[2 * i + 3]];
-  const t = lengths[i] > 0 ? left / lengths[i] : 0;
-  return { x: x0 + (x1 - x0) * t, y: y0 + (y1 - y0) * t, angle: (Math.atan2(y1 - y0, x1 - x0) * 180) / Math.PI };
-}
-
 /** The words of a fold along its line, just above it, reading left to right (or bottom to top). */
 function labelFold(c: Content, job: Job, points: ArrayLike<number>, angle: number, dx: number, dy: number): void {
   const middle = halfWay(points);
@@ -93,6 +82,24 @@ function labelFold(c: Content, job: Job, points: ArrayLike<number>, angle: numbe
   if (turn > 90 || turn <= -90) turn += turn > 0 ? -180 : 180;
   const [upX, upY] = [Math.sin((turn * Math.PI) / 180), -Math.cos((turn * Math.PI) / 180)];
   c.text(job.font, foldWords(job, angle), middle.x + dx + upX * 1.2, middle.y + dy + upY * 1.2, 3, { angle: turn, align: 'center' });
+}
+
+/** An elastic's line: long dashes and dots (v2 ticket 37). */
+const ELASTIC_DASH = [4, 1, 0.5, 1];
+
+/** "Elastic 85 %: cut 58.2 cm" beside the middle of the edge, under it (a fold's words are over). */
+function labelElastic(c: Content, job: Job, piece: PatternPiece, i: number, dx: number, dy: number): void {
+  const elastic = piece.variants[0].elastics![i];
+  const lengths = piece.variants.map((variant) => {
+    const cm = num((variant.elastics?.[i]?.length ?? 0) / 10, 1);
+    return piece.variants.length > 1 ? `${variant.size} ${cm}` : cm;
+  });
+  const text = job.tr('pdf.elastic', { percent: num(elastic.ratio * 100, 0), lengths: lengths.join(' · ') });
+  const middle = halfWay(elastic.points);
+  let turn = middle.angle;
+  if (turn > 90 || turn <= -90) turn += turn > 0 ? -180 : 180;
+  const [upX, upY] = [Math.sin((turn * Math.PI) / 180), -Math.cos((turn * Math.PI) / 180)];
+  c.text(job.font, text, middle.x + dx - upX * 4, middle.y + dy - upY * 4, 3, { angle: turn, align: 'center' });
 }
 
 /** True if the point is on the line through the fold segment (to 0.02 mm). */
@@ -241,6 +248,12 @@ export function drawPiece(c: Content, job: Job, piece: PatternPiece, dx: number,
       // The words once, on the smallest size.
       if (index === 0) labelFold(c, job, fold.points, fold.angle, dx, dy);
     }
+    (variant.elastics ?? []).forEach((elastic, i) => {
+      c.style(FOLD_ANGLE_WIDTH, 0.3, ELASTIC_DASH);
+      c.polyline(elastic.points, false, dx, dy);
+      // The words once, on the smallest size, with the length for each size.
+      if (index === 0) labelElastic(c, job, piece, i, dx, dy);
+    });
     c.style(0.35, 0, []);
     for (const [x, y, nx, ny, length] of variant.notches) {
       // (nx, ny) points into the piece: a positive length goes out of it to the cutting line, a

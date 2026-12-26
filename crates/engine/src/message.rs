@@ -85,6 +85,8 @@ impl fmt::Display for Message {
 
 /// The labels of the undo steps (`Snapshot::undo`, `Snapshot::redo`).
 pub const UNDO_LABELS: &[&str] = &[
+    "undo.changeElastic",
+    "undo.removeElastic",
     // Cut, join, duplicate, rotate and mirror (v2 ticket 28).
     "undo.cutPiece",
     "undo.transferDart",

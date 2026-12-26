@@ -157,7 +157,9 @@
 //! `seam.rs`), 24 (v2 ticket 36: `quilt` of a quilted fabric; its fixture test is in
 //! `fabric.rs`), 25 (v2 ticket 24: `pressed` of a pleat, default false; its fixture test is in
 //! `darts.rs`), 26 (v2 ticket 27: `interfacing`,
-//! `interfacedEdges` and `lining` of a piece; its fixture test is in `interfacing/tests.rs`).
+//! `interfacedEdges` and `lining` of a piece; its fixture test is in `interfacing/tests.rs`), 27 (v2 ticket 37: `stretchLimit` of a fabric, its test is in
+//! `fabric.rs`; the `elastic` of outline segments and internal lines, its test is in
+//! `elastic.rs`).
 //!
 //! Later, the bytes can also be compressed: `load` can look at the first bytes (`{` is JSON).
 
@@ -177,7 +179,7 @@ use crate::{Engine, Snapshot};
 /// The `format` field of every project file.
 pub const FILE_FORMAT: &str = "toile";
 /// The version of the project file that this engine writes. It opens this version and older ones.
-pub const FILE_VERSION: u32 = 29;
+pub const FILE_VERSION: u32 = 28;
 /// The largest project file that the engine opens, in bytes.
 pub const MAX_FILE_BYTES: usize = 64 * 1024 * 1024;
 /// The largest ID in a file: IDs are numbers in JavaScript too (`Number.MAX_SAFE_INTEGER`).
@@ -226,6 +228,10 @@ pub type Migration = fn(&mut Map<String, Value>) -> Result<(), String>;
 /// - 22 → 23 (v2 ticket 26): a seam side on an inner line has the form of any side.
 /// - 23 → 24 (v2 ticket 36): a quilted fabric's `quilt` (default: none).
 /// - 24 → 25 (v2 ticket 24): a pleat's `pressed` (default: false, only folded at the top).
+/// - 25 → 26 (v2 ticket 27): a piece's `interfacing`, `interfacedEdges` and `lining` (default:
+///   none).
+/// - 26 → 27 (v2 ticket 37): a fabric's `stretchLimit` (default: 0, none), and the `elastic` of
+///   an allowance and of an internal line (default: none).
 const MIGRATIONS: &[Migration] = &[
     no_change,
     no_change,
@@ -257,10 +263,8 @@ const MIGRATIONS: &[Migration] = &[
     no_change,
     // 25 → 26 (v2 ticket 27): interfacing and lining, default none.
     no_change,
-    // 26 → 27 and 27 → 28: kept for v2 tickets 37 and 25.
-    no_change,
-    no_change,
-    // 28 → 29 (v2 ticket 34): the outfit, default none.
+    // 26 → 27 (v2 ticket 37): a fabric's `stretchLimit`, and elastics.
+    // 27 → 28 (v2 ticket 34): the outfit, default none.
     no_change,
 ];
 const _: () = assert!(

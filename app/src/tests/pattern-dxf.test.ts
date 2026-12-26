@@ -209,6 +209,26 @@ describe('the DXF of a pattern', { timeout: 60_000 }, () => {
     });
   }
 
+  it('puts the note of an elastic half way along its edge, also along a straight one (v2 ticket 37)', () => {
+    const { core, project: made } = project('leggings', 'M');
+    const { blocks } = read(patternDxf(core, made, { flavor: 'aama', allSizes: false }, [], date));
+    let found = 0;
+    for (const block of blocks.values()) {
+      const note = block.find((e) => e.type === 'TEXT' && e.values.get(1)!.includes('ELASTIC'));
+      if (!note) continue;
+      const boundary = block.find((e) => e.layer === '1' && e.type === 'POLYLINE')!.points;
+      // The waist is at the top of the piece; its note is away from both ends.
+      const [x, y] = note.points[0];
+      const top = Math.max(...boundary.map((p) => p[1]));
+      const xs = boundary.filter((p) => top - p[1] < 40).map((p) => p[0]);
+      expect(top - y).toBeLessThan(40);
+      expect(x - Math.min(...xs), note.values.get(1)).toBeGreaterThan(40);
+      expect(Math.max(...xs) - x, note.values.get(1)).toBeGreaterThan(40);
+      found += 1;
+    }
+    expect(found).toBe(2);
+  });
+
   it('has the pieces of a project without a design once, without a size', () => {
     const core = openNodeEngine();
     const snapshot = core.load(core.sample('darted-bodice', { project: 'Sample', front: 'Front', back: 'Back' })!).project as ProjectSnapshot;

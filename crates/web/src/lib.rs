@@ -116,6 +116,8 @@ export interface FabricProperties {
   thickness: number;
   /** Friction coefficient against the avatar. */
   friction: number;
+  /** The stretch (%) past which the fabric gets much stiffer; absent or 0: never. */
+  stretchLimit?: number;
 }
 
 /** The stitched pattern of a quilted fabric (v2 ticket 36): its cells and the distance between two seams, mm. */
@@ -297,6 +299,8 @@ export type Command =
   | { type: "setAllowance"; pieces: PieceId[]; width: number }
   /** Give outline segments (by their start points) a seam allowance of their own, mm, or (width null) their piece's again. One undo step. */
   | { type: "setSegmentAllowance"; segments: PointId[]; width?: number | null }
+  /** v2 ticket 37: an elastic on outline segments and internal lines, cut to `ratio` (0.6 to 1) of each edge's length; absent, null or 1 takes it off. One undo step. */
+  | { type: "setElastic"; segments?: PointId[]; lines?: InternalLineId[]; ratio?: number | null }
   /** Add a fabric to the project (ticket 18): a copy of the library preset `preset` (its key, see fabricPresets()) named `name` (the preset's name in the language of the user; "name 2" if a fabric has it), put on `pieces`. One undo step. */
   | { type: "addFabric"; preset: string; name: string; pieces?: PieceId[] }
   /** Put a fabric of the project on pieces (null: the default fabric). One undo step. */
@@ -559,6 +563,17 @@ export interface FabricSnapshot {
 }
 
 /** One piece. Lengths in mm, area in mm². The sizes are of the full piece, also for a folded piece (ticket 09); its points and segments are the drawn half. */
+/** An edge or an inner line with an elastic (v2 ticket 37). */
+export interface ElasticSnapshot {
+  /** The outline segment by its start point, or null for an internal line. */
+  segment: PointId | null;
+  line: InternalLineId | null;
+  /** The elastic's length as a share of the edge's. */
+  ratio: number;
+  /** The length of the edge on the drawn piece, mm. */
+  length: number;
+}
+
 export interface PieceSnapshot {
   id: PieceId;
   name: string;
@@ -588,6 +603,8 @@ export interface PieceSnapshot {
   fold: PointId | null;
   /** The seam allowance (ticket 07): widths, and why there is no cutting line. */
   allowance: AllowanceSnapshot;
+  /** The elastics of its edges and lines (v2 ticket 37); absent: none. */
+  elastics?: ElasticSnapshot[];
   /** The fabric of the piece (ticket 18), or null: the default fabric (defaultFabricPreset()). */
   fabric: FabricId | null;
   /** The darts and pleats (ticket 47), in the order they were added. */

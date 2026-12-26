@@ -34,8 +34,8 @@ export interface DesignNames {
 /** An option of a design's template with its value. The catalogs have its name (`designOption.<name>`) and its choices' names (`designChoice.<name>.<choice>`). */
 export type DesignOption =
   | { name: string; kind: "choice"; choices: string[]; value: string; default: string; set: boolean }
-  /** cm; `set`: the recipe sets it (false: the default). */
-  | { name: string; kind: "number"; value: number; min: number; max: number; default: number; step: number; set: boolean };
+  /** In `unit` (cm, or % for a share); `set`: the recipe sets it (false: the default). */
+  | { name: string; kind: "number"; value: number; min: number; max: number; default: number; step: number; unit: "cm" | "%"; set: boolean };
 
 /** A design of the project (v2 ticket 01). */
 export interface DesignSnapshot {

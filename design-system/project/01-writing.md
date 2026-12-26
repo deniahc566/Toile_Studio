@@ -590,3 +590,15 @@ Common trade words; no Vietnamese source was checked: the user should review the
 | edge interfacing, strip | keo dựng dọc cạnh, dải keo dựng | plain words |
 | lining (the layer), lining fabric | lớp lót, vải lót | the ticket's word |
 | above the hem | cao hơn gấu | plain words |
+
+### Terms added for v2 ticket 37: stretch garments (2026-12-25)
+
+No Vietnamese source was checked: the user should review them.
+
+| English | Tiếng Việt | Source |
+|---|---|---|
+| elastic (the band) | chun | the sewing word (North); "thun" is the stretch cloth |
+| stretch limit (where a knit gets stiffer) | giới hạn co giãn | plain words |
+| swim knit (nylon–elastane) | thun đồ bơi | shop words; no source checked |
+| leggings | quần legging | the English word as shops use it |
+| briefs | quần lót | common word |

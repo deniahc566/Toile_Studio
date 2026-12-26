@@ -23,7 +23,7 @@ use serde::Serialize;
 use toile_render::{FIT_SCALE, FitClothData, FitTriangle, StrainCloth};
 use toile_sim::gpu::{Readback, vec3_positions, vec4_positions};
 use toile_sim::lab::{grain, piece, strip};
-use toile_sim::strain::{slot_strains, triangle_adjacency};
+use toile_sim::strain::{slot_strains, stretch_limit, triangle_adjacency};
 use toile_sim::{ClothSetup, Fabric};
 use wasm_bindgen::prelude::*;
 use wgpu::util::DeviceExt;
@@ -41,6 +41,12 @@ export interface FitMapScale {
   over: number;
   /** The strain at the top of the color scale (map-4); 0 % is map-0, the other map colors evenly between. */
   max: number;
+  /** For a fabric with a stretch limit (a knit): the same three in % of the limit that is used. */
+  knitTight: number;
+  knitOver: number;
+  knitMax: number;
+  /** A knit's value in the strains is this plus its share of the limit. */
+  knitOffset: number;
   /** The number of values under the legend's scale. */
   ticks: number;
 }
@@ -63,11 +69,16 @@ export interface FitMapStrip {
 "#;
 
 #[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
 struct FitMapScale {
     tight: f32,
     over: f32,
     max: f32,
     ticks: u32,
+    knit_tight: f32,
+    knit_over: f32,
+    knit_max: f32,
+    knit_offset: f32,
 }
 
 #[derive(Debug, Serialize)]
@@ -86,6 +97,10 @@ pub fn fit_map_scale() -> Result<JsValue, JsError> {
         over: FIT_SCALE.over,
         max: FIT_SCALE.max,
         ticks: FIT_SCALE.ticks,
+        knit_tight: FIT_SCALE.knit_tight,
+        knit_over: FIT_SCALE.knit_over,
+        knit_max: FIT_SCALE.knit_max,
+        knit_offset: toile_sim::strain::KNIT_OFFSET,
     })
 }
 
@@ -95,7 +110,7 @@ fn fit_data(setup: &ClothSetup) -> (Vec<FitTriangle>, Vec<u32>) {
         .triangles
         .iter()
         .map(|t| FitTriangle {
-            v: [t.v[0], t.v[1], t.v[2], 0],
+            v: [t.v[0], t.v[1], t.v[2], stretch_limit(t).to_bits()],
             dm_inv: t.dm_inv,
         })
         .collect();

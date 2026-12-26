@@ -26,6 +26,7 @@ mod design;
 mod document;
 pub mod draft;
 mod edit;
+mod elastic;
 mod error;
 pub mod fabric;
 mod flat;
@@ -78,6 +79,7 @@ pub use design::{
 pub use design::{DesignHandle, DesignPlace};
 pub use document::{FILE_FORMAT, FILE_VERSION, LoadError, MAX_FILE_BYTES};
 pub use edit::{HandleEnd, SegmentKind};
+pub use elastic::{ELASTIC_RANGE, ElasticBand, ElasticSnapshot};
 pub use error::{CommandError, MAX_NAME_LENGTH};
 pub use fabric::{
     BendingFrom, DEFAULT_PRESET, Fabric, FabricPreset, FabricProperties, FabricSnapshot, PRESETS,
@@ -1134,6 +1136,7 @@ mod tests {
                         density: 400.0,
                         thickness: 0.9,
                         friction: 0.3,
+                        stretch_limit: 0.0,
                     },
                 },
                 json!({ "type": "editFabric", "fabric": 9, "name": "Denim", "color": "#34425e", "properties": { "stretchWarp": 2900.0, "stretchWeft": 1700.0, "shear": 60.0, "bendWarp": 60.0, "bendWeft": 40.0, "density": 400.0, "thickness": 0.9, "friction": 0.3 } }),
@@ -1543,6 +1546,9 @@ mod tests {
             CommandError::Grade("error.gradeSizes"),
             CommandError::Grade("error.gradeName"),
             CommandError::Grade("error.gradeLoose"),
+            CommandError::ElasticNotValid,
+            CommandError::ElasticOnFold,
+            CommandError::FabricValueNotValid(fabric::FabricValue::StretchLimit),
         ];
         // Each error key once, and the measurement error with its own keys.
         assert_eq!(errors.len(), error::KEYS.len() + 1);

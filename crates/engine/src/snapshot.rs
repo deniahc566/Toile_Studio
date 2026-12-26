@@ -93,6 +93,9 @@ pub struct PieceSnapshot {
     pub fold: Option<PointId>,
     /// The seam allowance (ticket 07): the widths, and why there is no cutting line.
     pub allowance: crate::allowance::AllowanceSnapshot,
+    /// The elastics of its edges and lines (v2 ticket 37).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub elastics: Vec<crate::elastic::ElasticSnapshot>,
     /// The fabric of the piece (ticket 18), or `None`: the default fabric.
     pub fabric: Option<crate::id::FabricId>,
     /// Its layer (ticket 46): 0 to 9, 0 by default.

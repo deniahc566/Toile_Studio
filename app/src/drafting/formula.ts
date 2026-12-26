@@ -117,16 +117,18 @@ export function formulaText(formula: string, context: FormulaContext): string {
 /** A number of the pattern, to 0.1 mm at most, in the language of the user. */
 const short = (value: number) => plain(Math.round(value * 100) / 100 + 0);
 
-type Unit = 'cm' | 'deg' | 'ratio';
+type Unit = 'cm' | '%' | 'deg' | 'ratio';
 
 /** The unit of a value: a direction (`angle(…)`), a ratio (its name ends in "Ratio") or a length. */
 function unitOf(step: DraftingStep): Unit {
+  if (step.unit) return step.unit;
   if (step.kind === 'value' && step.formulas[0]?.text.startsWith('angle(')) return 'deg';
   return step.kind === 'value' && step.name.endsWith('Ratio') ? 'ratio' : 'cm';
 }
 
 function amount(value: number, unit: Unit): string {
   if (unit === 'deg') return `${short(Math.round(value))}°`;
+  if (unit === '%') return `${short(value)} %`;
   return unit === 'ratio' ? short(value) : `${short(value)} cm`;
 }
 

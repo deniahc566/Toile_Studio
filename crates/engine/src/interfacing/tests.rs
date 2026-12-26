@@ -646,3 +646,101 @@ fn the_inner_line_of_a_strip_stays_in_the_piece_at_a_sharp_corner() {
         );
     }
 }
+
+/// The edges of a piece that have an elastic and those that have a strip, each as its two ends.
+fn both(piece: &crate::Piece) -> [Vec<[(i64, i64); 2]>; 2] {
+    let ends = |line: &[Point]| {
+        let at = |p: &Point| (p.x.round() as i64, p.y.round() as i64);
+        let mut ends = [at(&line[0]), at(&line[line.len() - 1])];
+        ends.sort();
+        ends
+    };
+    let mut elastic: Vec<_> = piece
+        .elastic_bands()
+        .iter()
+        .map(|b| ends(&b.path))
+        .collect();
+    let mut strips: Vec<_> = piece.strip_lines(0.1).iter().map(|s| ends(&s.0)).collect();
+    elastic.sort();
+    strips.sort();
+    [elastic, strips]
+}
+
+fn elastic_and_strip(engine: &mut Engine, segment: PointId) {
+    strip(engine, segment, 20.0, Some(Weight::Light));
+    engine
+        .apply(Command::SetElastic {
+            segments: vec![segment],
+            lines: Vec::new(),
+            ratio: Some(0.8),
+        })
+        .unwrap();
+}
+
+/// Every piece has its elastic and its strip on the same edges; how many there are.
+fn together(engine: &Engine, after: &str) -> usize {
+    engine
+        .pieces()
+        .map(|piece| {
+            let [elastic, strips] = both(piece);
+            assert_eq!(elastic, strips, "{after}: {}", piece.name());
+            elastic.len()
+        })
+        .sum()
+}
+
+#[test]
+fn an_edge_keeps_its_elastic_and_its_strip_through_the_edits() {
+    // v2 tickets 27 and 37.
+    let (mut engine, id, points) = square();
+    elastic_and_strip(&mut engine, points[0]);
+    assert_eq!(together(&engine, "set"), 1);
+    engine
+        .apply(Command::MirrorPieces {
+            pieces: vec![id],
+            axis: crate::reshape::MirrorAxis::Horizontal,
+        })
+        .unwrap();
+    assert_eq!(together(&engine, "mirror"), 1);
+    engine.apply(Command::Undo).unwrap();
+    engine
+        .apply(Command::DuplicatePieces { pieces: vec![id] })
+        .unwrap();
+    assert_eq!(together(&engine, "copy"), 2);
+    engine.apply(Command::Undo).unwrap();
+    engine
+        .apply(Command::CutPiece {
+            piece: id,
+            points: vec![p(40.0, 0.0), p(40.0, 100.0)],
+        })
+        .unwrap();
+    assert_eq!(together(&engine, "cut"), 2);
+    // The two parts joined again along the cut.
+    let seam = engine.snapshot().project.unwrap().seams[0].id;
+    engine.apply(Command::JoinSeam { seam }).unwrap();
+    assert!(together(&engine, "join") >= 1);
+    assert_eq!(engine.pieces().count(), 1);
+}
+
+#[test]
+fn a_remake_keeps_the_templates_elastic_and_the_users_strip_on_the_waist() {
+    let (mut engine, id) = design("leggings", &[]);
+    let waist = named(&engine, "leggingsFrontLeft").outline()[0].start;
+    strip(&mut engine, waist, 25.0, Some(Weight::Light));
+    let check = |engine: &Engine| {
+        let [elastic, strips] = both(named(engine, "leggingsFrontLeft"));
+        assert_eq!(elastic.len(), 1);
+        assert_eq!(elastic, strips);
+    };
+    check(&engine);
+    engine
+        .apply(Command::SetDesignSize {
+            design: id,
+            size: DesignSize::Chart {
+                chart: "vn-women".into(),
+                size: "L".into(),
+            },
+        })
+        .unwrap();
+    check(&engine);
+}

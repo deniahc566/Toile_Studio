@@ -120,6 +120,9 @@ impl Piece {
         for &(segment, width) in &drafted.segment_allowances {
             piece.set_segment_allowance(point_ids[segment], Some(width));
         }
+        for &(segment, ratio) in &drafted.segment_elastics {
+            piece.set_segment_elastic(point_ids[segment], Some(ratio));
+        }
         piece.set_grain_angle(drafted.grain)?;
         // The same checks as a piece of a file: a template with a wrong fold or allowance is an
         // error, not a panic later.

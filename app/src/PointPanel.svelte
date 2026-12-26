@@ -13,6 +13,7 @@ the selection before the field loses the focus: the text must go to the point th
   import Trash2 from '@lucide/svelte/icons/trash-2';
   import { Button, InspectorSection, NumberField, Prop, SegmentedControl, Toggle } from '@toile/ui';
   import type { Editor } from './editor.svelte.js';
+  import ElasticField from './allowance/ElasticField.svelte';
   import SegmentAllowanceField from './allowance/SegmentAllowanceField.svelte';
   import InterfacingField from './interfacing/InterfacingField.svelte';
   import { segmentAllowance } from './allowance/allowance.js';
@@ -140,6 +141,7 @@ the selection before the field loses the focus: the text must go to the point th
           {@render handleFields(id, 'end')}
         {/if}
         <SegmentAllowanceField {editor} segment={id} />
+        <ElasticField {editor} segment={id} />
         <!-- An outline edge with an allowance of its own field: not a line, not the fold. -->
         {#if segmentAllowance(editor, id)}
           {@const of = editor.pieces.find((p) => p.points.some((q) => q.id === id))}

@@ -39,6 +39,7 @@ puts it on the pieces (one undo step).
     sameProperties,
     swatchName,
   } from './fabric/fabric.js';
+  import { softForLeggings } from './design/design.js';
   import { num, plain, t, type MessageKey } from './i18n/i18n.svelte.js';
   import MeasureFabricDialog from './fabric/MeasureFabricDialog.svelte';
   import { changedSinceMeasured, formatDate } from './fabric/measure.js';
@@ -66,6 +67,7 @@ puts it on the pieces (one undo step).
   /** The fabric of all the selected pieces: an ID, null (default), or undefined (different). */
   const common = $derived(commonFabric(pieces));
   const fabric = $derived(fabricById(fabrics, common));
+  const softLeggings = $derived(softForLeggings(pieces, engine.snapshot!.project!));
 
   let presets: FabricPreset[] = [];
   function library(): FabricPreset[] {
@@ -81,7 +83,7 @@ puts it on the pieces (one undo step).
   const longEdge = $derived(edgeLimit != null && pieces.some((piece) => piece.meshEdgeLength > edgeLimit));
   const source = $derived(fabric?.preset ? library().find((p) => p.key === fabric.preset) : common === null ? defaultPreset : undefined);
   /** A project fabric whose values are not its preset's now (ticket 64): edited, or the library changed after it was added. */
-  const notLibraryValues = $derived(fabric != null && source != null && !sameProperties(source.properties, fabric.properties));
+  const notLibraryValues = $derived(fabric != null && source != null && !sameProperties({ stretchLimit: 0, ...source.properties }, fabric.properties));
 
   const fabricItems = $derived([
     { value: 'default', label: t('fabric.defaultNamed', { name: defaultPreset ? presetName(defaultPreset.key) : t('fabric.library') }) },
@@ -195,6 +197,9 @@ puts it on the pieces (one undo step).
         <Button icon={Library} onclick={() => (managing = true)}>{t('fabric.manage')}</Button>
       {/if}
     </div>
+    {#if softLeggings}
+      <p class="note">{t('fabric.softForLeggings')}</p>
+    {/if}
 
     {#if fabric}
       {#each [fabric] as current (current.id)}
@@ -270,6 +275,18 @@ puts it on the pieces (one undo step).
             bind:value={() => current.properties.shear, (shear) => edit(current, { properties: { shear } })}
           />
         </Prop>
+        <Prop label={t('fabric.stretchLimit')}>
+          <NumberField
+            aria-label={t('fabric.stretchLimit')}
+            unit="%"
+            min={RANGES.stretchLimit[0]}
+            max={RANGES.stretchLimit[1]}
+            step={5}
+            precision={0}
+            bind:value={() => current.properties.stretchLimit ?? 0, (stretchLimit) => edit(current, { properties: { stretchLimit } })}
+          />
+        </Prop>
+        <p class="note">{t('fabric.stretchLimitNote')}</p>
         <Prop label={t('fabric.bending')} pair>
           <NumberField
             aria-label={t('fabric.bendingWarp')}

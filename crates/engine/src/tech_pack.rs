@@ -50,6 +50,10 @@ pub(crate) const POINT_KEYS: &[&str] = &[
     "pom.bodyLength",
     "pom.hemWidth",
     "pom.yokeHeight",
+    "pom.frontRise",
+    "pom.sideLength",
+    "pom.thighWidth",
+    "pom.ankleOpening",
     "pom.waistWidth",
     "pom.waistRelaxed",
     "pom.waistStretched",
@@ -110,18 +114,36 @@ pub struct TechPack {
     pub colorways: Vec<TechPackColorway>,
     pub trims: Vec<TechPackTrim>,
     pub seams: Vec<TechPackSeam>,
+    /// The elastics to cut (v2 ticket 37).
+    pub elastics: Vec<TechPackElastic>,
     /// The pockets that are in no seam: stitched on along the outline marked for them.
     pub stitched_on: Vec<String>,
     /// The bags of in-seam pockets: in no seam of the list, sewn into the side seam.
     pub in_seam: Vec<String>,
 }
 
+/// The elastic of an edge of a piece to cut (v2 ticket 37).
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TechPackElastic {
+    /// The names of the pieces cut from that template piece.
+    pub names: Vec<String>,
+    /// The template edge's name.
+    pub edge: String,
+    /// The elastic's length as a share of the edge's.
+    pub ratio: f64,
+    /// The length of elastic for all the cut pieces at each column, mm.
+    pub lengths: Vec<Option<f64>>,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TechPackOption {
     pub name: String,
-    /// A number option, cm.
+    /// A number option, in `unit`.
     pub number: Option<f64>,
+    /// "cm" or "%".
+    pub unit: &'static str,
     /// A choice option.
     pub choice: Option<String>,
 }
@@ -431,6 +453,7 @@ impl Engine {
             .collect();
 
         let (tech_pieces, fabrics) = piece_list(project, &pieces, &merged, &sized, size)?;
+        let elastics = elastic_list(&pieces, &merged, &sized, size)?;
         let names = |ids: &[PieceId]| -> Vec<String> {
             ids.iter()
                 .filter_map(|&id| project.piece(id))
@@ -487,6 +510,7 @@ impl Engine {
                 })
                 .collect(),
             seams: seams(&pieces, &merged, own),
+            elastics,
             stitched_on,
             in_seam,
         })
@@ -511,9 +535,14 @@ fn options(drafted: &Drafted) -> Vec<TechPackOption> {
                 ResolvedOptionKind::Number { value, .. } => (Some(*value), None),
                 ResolvedOptionKind::Choice { value, .. } => (None, Some(value.clone())),
             };
+            let unit = match o.kind {
+                ResolvedOptionKind::Number { unit, .. } => unit,
+                ResolvedOptionKind::Choice { .. } => "cm",
+            };
             TechPackOption {
                 name: o.name.clone(),
                 number,
+                unit,
                 choice,
             }
         })
@@ -706,6 +735,88 @@ fn piece_list(
         fabrics[fabric].1.area[column] += area / 1.0e6;
     }
     Ok((list, fabrics.into_iter().map(|f| f.1).collect()))
+}
+
+/// The elastic of each edge that has one, at each column.
+fn elastic_list(
+    pieces: &DesignPieces,
+    merged: &Template,
+    sized: &[Option<Sized_>],
+    size: usize,
+) -> Result<Vec<TechPackElastic>, TechPackError> {
+    let own = sized[size].as_ref().expect("the design's own size drafts");
+    let mut list: Vec<(String, TechPackElastic)> = Vec::new();
+    for dp in &own.drafted.pieces {
+        let Some(def) = piece_def(merged, dp) else {
+            continue;
+        };
+        for (edge, segments) in edge_segments(def, dp) {
+            let Some(&(_, ratio)) = dp
+                .segment_elastics
+                .iter()
+                .find(|(s, _)| segments.contains(s))
+            else {
+                continue;
+            };
+            let at = list
+                .iter()
+                .position(|(piece, e)| *piece == dp.piece && e.edge == edge);
+            let entry = match at {
+                Some(at) => &mut list[at].1,
+                None => {
+                    list.push((
+                        dp.piece.clone(),
+                        TechPackElastic {
+                            names: Vec::new(),
+                            edge: edge.to_owned(),
+                            ratio,
+                            lengths: vec![Some(0.0); sized.len()],
+                        },
+                    ));
+                    &mut list.last_mut().expect("just added").1
+                }
+            };
+            entry.names.push(pieces.name(&dp.key));
+        }
+    }
+    let mut ids = IdSource::default();
+    for (column, sized) in sized.iter().enumerate() {
+        for (piece_key, entry) in &mut list {
+            let Some(sized) = sized else {
+                entry.lengths[column] = None;
+                continue;
+            };
+            for dp in sized
+                .drafted
+                .pieces
+                .iter()
+                .filter(|p| p.piece == *piece_key)
+            {
+                let Some(def) = piece_def(merged, dp) else {
+                    continue;
+                };
+                let (piece, points) = Piece::drafted(ids.piece(), dp.key.clone(), dp, &mut ids)
+                    .map_err(TechPackError::Command)?;
+                let Some((_, segments)) = edge_segments(def, dp)
+                    .into_iter()
+                    .find(|(name, _)| *name == entry.edge)
+                else {
+                    continue;
+                };
+                let starts: Vec<_> = segments.iter().map(|&s| points[s]).collect();
+                let length: f64 = piece
+                    .elastic_runs()
+                    .iter()
+                    .filter(|run| run.segment.is_some_and(|s| starts.contains(&s)))
+                    .map(|run| run.length * run.ratio)
+                    .sum();
+                if let Some(total) = &mut entry.lengths[column] {
+                    *total += length * f64::from(dp.cut);
+                }
+            }
+        }
+    }
+    Ok(list.into_iter().map(|(_, e)| e).collect())
 }
 
 /// The edges of a drafted piece: their names and the segments of each, in outline order.

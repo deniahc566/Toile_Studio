@@ -104,7 +104,7 @@ export function designOptions(host: OptionsHost, design: DesignSnapshot): Toolba
         more,
         label,
         value: option.value,
-        unit: 'cm',
+        unit: option.unit,
         min: option.min,
         max: option.max,
         step: option.step,

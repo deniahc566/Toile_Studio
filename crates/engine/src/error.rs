@@ -76,6 +76,10 @@ pub enum CommandError {
     AllowanceNotValid,
     /// A seam allowance for the fold segment of a folded piece, which is not an edge.
     AllowanceOnFold,
+    /// An elastic ratio outside the range (v2 ticket 37).
+    ElasticNotValid,
+    /// An elastic on the fold segment of a folded piece, which is not an edge.
+    ElasticOnFold,
     // Fabrics (ticket 18, fabric.rs).
     FabricNotFound(FabricId),
     /// The library has no preset with this key.
@@ -252,6 +256,9 @@ pub const KEYS: &[&str] = &[
     "error.acrossFold",
     "error.allowanceNotValid",
     "error.allowanceOnFold",
+    "error.elasticNotValid",
+    "error.elasticOnFold",
+    "error.stretchLimitNotValid",
     "error.fabricNotFound",
     "error.presetNotFound",
     "error.colorNotValid",
@@ -394,12 +401,22 @@ impl CommandError {
                 Message::new("error.allowanceNotValid").number("max", MAX_ALLOWANCE)
             }
             Self::AllowanceOnFold => Message::new("error.allowanceOnFold"),
+            Self::ElasticNotValid => Message::new("error.elasticNotValid")
+                .number("min", crate::elastic::ELASTIC_RANGE.0 * 100.0),
+            Self::ElasticOnFold => Message::new("error.elasticOnFold"),
             Self::FabricNotFound(fabric) => id("error.fabricNotFound", "fabric", fabric.0),
             Self::PresetNotFound(key) => {
                 Message::new("error.presetNotFound").text("preset", key.clone())
             }
             Self::ColorNotValid => Message::new("error.colorNotValid"),
             Self::QuiltNotValid => Message::new("error.quiltNotValid"),
+            Self::FabricValueNotValid(value @ crate::fabric::FabricValue::StretchLimit) => {
+                // 0 is also valid: no limit.
+                let (min, max) = value.range();
+                Message::new("error.stretchLimitNotValid")
+                    .number("min", min)
+                    .number("max", max)
+            }
             Self::FabricValueNotValid(value) => {
                 let (min, max) = value.range();
                 Message::new("error.fabricValueNotValid")

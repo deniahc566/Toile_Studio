@@ -165,7 +165,13 @@ fn heights(engine: &Engine, solver: &CpuSolver, prefix: &str) -> Option<[f32; 3]
 /// Sews the design on the body of `body` and settles it: at rest with every seam closed (under
 /// 1 mm), no vertex inside the body, and the pieces named `band` at the waist line. It prints how
 /// far they slid from the start. (The pieces are named by their template keys.)
-fn rests(engine: &Engine, body: Measurements, pieces_wanted: usize, label: &str, band: &[&str]) {
+fn rests(
+    engine: &Engine,
+    body: Measurements,
+    pieces_wanted: usize,
+    label: &str,
+    band: &[&str],
+) -> f32 {
     let avatar = Avatar::new(body);
     let field = Arc::new(Body::of_shape(avatar.shape()));
     let meshes: Vec<_> = mesh_inputs(engine)
@@ -254,6 +260,27 @@ fn rests(engine: &Engine, body: Measurements, pieces_wanted: usize, label: &str,
     assert!(rest.is_some(), "{label}: not at rest");
     assert!(gap < 1e-3, "{label}: a seam is {gap} m open");
     assert!(nearest > 0.0, "{label}: a vertex is inside the body");
+    // Nor does the body come through the middle of a triangle of a tight knit (v2 ticket 37):
+    // a chord over the calf is nearer to the body than its corners.
+    if label.starts_with("leggings") {
+        let through = solver
+            .setup()
+            .triangles
+            .iter()
+            .filter(|t| {
+                let [a, b, c] = [0, 1, 2].map(|k| solver.x[t.v[k] as usize]);
+                let middles = [
+                    (a + b + c) / 3.0,
+                    (a + b) / 2.0,
+                    (b + c) / 2.0,
+                    (c + a) / 2.0,
+                ];
+                middles.iter().any(|m| shape.distance(m.as_dvec3()) < 0.0)
+            })
+            .count();
+        println!("{label}: the body comes through {through} triangles");
+        assert_eq!(through, 0, "{label}: the body shows through");
+    }
     // Every pressed fold is still folded, to its own side.
     let flattest = solver
         .setup()
@@ -287,6 +314,7 @@ fn rests(engine: &Engine, body: Measurements, pieces_wanted: usize, label: &str,
             (mean - waist) * 1e3
         );
     }
+    solver.x.iter().map(|p| p.y).fold(f32::MIN, f32::max)
 }
 
 fn skirt(size: &str, finish: &str) {
@@ -599,6 +627,218 @@ fn every_combination_of_offered_details_meshes() {
             &failed[..failed.len().min(10)]
         );
     }
+}
+
+/// v2 ticket 37: the leggings of the template, cut narrower than the body. At rest every seam is
+/// closed (no hole at the crotch), no vertex is inside the body, and the waist stays up.
+fn leggings(size: &str) {
+    let engine = design("leggings", chart(size), &[]);
+    let body = engine.mannequin();
+    let top = rests(&engine, body, 4, &format!("leggings {size}"), &[]);
+    let waist = Avatar::new(body).shape().line_y(Measurement::Waist) as f32;
+    assert!(
+        (top - waist).abs() < 0.04,
+        "leggings {size}: the top is {:.0} mm from the waist line",
+        (top - waist) * 1e3
+    );
+}
+
+#[test]
+fn the_leggings_s_lie_on_the_body() {
+    leggings("S");
+}
+
+#[test]
+fn the_leggings_m_lie_on_the_body() {
+    leggings("M");
+}
+
+#[test]
+fn the_leggings_l_lie_on_the_body() {
+    leggings("L");
+}
+
+#[test]
+fn the_leggings_xl_lie_on_the_body() {
+    leggings("XL");
+}
+
+#[test]
+fn made_to_measure_leggings_lie_on_the_body() {
+    let body = Measurements {
+        height: 170.0,
+        waist: 76.0,
+        hip: 104.0,
+        thigh: 59.0,
+        crotch_height: 77.0,
+        ..Measurements::default()
+    };
+    let engine = design("leggings", DesignSize::Body { measurements: body }, &[]);
+    let top = rests(
+        &engine,
+        engine.mannequin(),
+        4,
+        "leggings made to measure",
+        &[],
+    );
+    let waist = Avatar::new(engine.mannequin())
+        .shape()
+        .line_y(Measurement::Waist) as f32;
+    assert!(
+        (top - waist).abs() < 0.04,
+        "the top is {} m off",
+        top - waist
+    );
+}
+
+/// The girth of one leg (below the crotch) at height `y`, metres: the convex hull that a tape
+/// takes, from 72 rays out of the middle of the leg's section.
+fn leg_girth(shape: &toile_avatar::Shape, y: f64) -> f64 {
+    let inside = |x: f64, z: f64| x > 0.0 && shape.distance(glam::DVec3::new(x, y, z)) < 0.0;
+    let (mut sum, mut count) = ((0.0, 0.0), 0.0);
+    for i in 0..150 {
+        for j in -100..100 {
+            let (x, z) = (f64::from(i) * 0.002, f64::from(j) * 0.002);
+            if inside(x, z) {
+                sum = (sum.0 + x, sum.1 + z);
+                count += 1.0;
+            }
+        }
+    }
+    let middle = (sum.0 / count, sum.1 / count);
+    let ring: Vec<(f64, f64)> = (0..72)
+        .map(|k| {
+            let a = f64::from(k) * std::f64::consts::TAU / 72.0;
+            let (mut low, mut high) = (0.0, 0.3);
+            for _ in 0..30 {
+                let r = 0.5 * (low + high);
+                if inside(middle.0 + r * a.cos(), middle.1 + r * a.sin()) {
+                    low = r;
+                } else {
+                    high = r;
+                }
+            }
+            (middle.0 + low * a.cos(), middle.1 + low * a.sin())
+        })
+        .collect();
+    (0..72)
+        .map(|k| {
+            let (a, b) = (ring[k], ring[(k + 1) % 72]);
+            (a.0 - b.0).hypot(a.1 - b.1)
+        })
+        .sum()
+}
+
+/// The width of a flat piece at height `y` of its pattern, mm: the length of the line across
+/// its mesh.
+fn width_at(mesh: &toile_mesher::Mesh, y: f64) -> f64 {
+    mesh.triangles
+        .iter()
+        .map(|t| {
+            let p = t.map(|v| mesh.positions[v as usize]);
+            let mut cross = Vec::new();
+            for k in 0..3 {
+                let (a, b) = (p[k], p[(k + 1) % 3]);
+                let (ay, by) = (a.y, b.y);
+                if (ay < y) != (by < y) {
+                    let s = (y - ay) / (by - ay);
+                    cross.push(a.x + s * (b.x - a.x));
+                }
+            }
+            match cross[..] {
+                [a, b] => (a - b).abs(),
+                _ => 0.0,
+            }
+        })
+        .sum()
+}
+
+/// v2 ticket 37: every girth of the leggings from the waist to the ankle is narrower than the
+/// body by about the same share. The body's girths are taken on the mannequin with a tape; the
+/// drafted ones across the flat pieces at the same level (below the crotch the pattern is 3 %
+/// shorter than the leg).
+#[test]
+fn the_leggings_are_evenly_narrower_than_the_body() {
+    let mut failed = Vec::new();
+    for size in ["S", "M", "L", "XL"] {
+        let engine = design("leggings", chart(size), &[]);
+        let avatar = Avatar::new(engine.mannequin());
+        let shape = avatar.shape();
+        let waist = shape.line_y(Measurement::Waist);
+        let hip = shape.line_y(Measurement::Hip);
+        let crotch = shape.measure().crotch_height / 100.0;
+        let knee = shape.knee().y;
+        let calf = (0..40)
+            .map(|i| knee * (0.45 + 0.01 * f64::from(i)))
+            .max_by(|&a, &b| leg_girth(shape, a).total_cmp(&leg_girth(shape, b)))
+            .unwrap();
+        let pieces: Vec<_> = mesh_inputs(&engine)
+            .into_iter()
+            .map(|(_, input)| {
+                let mesh = mesh(&input).unwrap();
+                let ys = || mesh.positions.iter().map(|p| p.y);
+                let top = ys().fold(f64::MAX, f64::min);
+                let hem = ys().fold(f64::MIN, f64::max);
+                // The crotch line is the fifth level of the outline's points from the hem up
+                // (the ankle, the calf, the knee, half way to it, the crotch).
+                let mut levels: Vec<f64> = mesh
+                    .segment_starts
+                    .iter()
+                    .map(|&v| mesh.positions[v as usize].y)
+                    .collect();
+                levels.sort_by(|a, b| b.total_cmp(a));
+                levels.dedup_by(|a, b| (*a - *b).abs() < 0.5);
+                let tip = levels[4];
+                // The back's center is higher than the side by 20 mm or so.
+                let zero = if top < -8.0 { 0.0 } else { top.max(0.0) };
+                (mesh.clone(), zero, tip, hem)
+            })
+            .collect();
+        let drafted = |level: f64| -> f64 {
+            pieces
+                .iter()
+                .map(|(mesh, zero, tip, _)| {
+                    let d = if level >= crotch {
+                        zero + (waist - level) / (waist - crotch) * (tip - zero)
+                    } else {
+                        tip + (crotch - level) * 970.0
+                    };
+                    width_at(mesh, d)
+                })
+                .sum::<f64>()
+                / 1000.0
+        };
+        let hem = pieces[0].3;
+        let ankle = crotch - (hem - pieces[0].2) / 970.0 + 0.015;
+        let levels = [
+            ("waist", waist - 0.02, false, 0.0..0.16),
+            ("hip", hip, false, 0.08..0.20),
+            ("under the crotch", crotch - 0.03, true, 0.08..0.20),
+            ("mid thigh", 0.5 * (crotch + knee), true, 0.08..0.20),
+            ("knee", knee, true, 0.07..0.20),
+            ("calf", calf, true, 0.08..0.20),
+            ("ankle", ankle, true, 0.07..0.20),
+        ];
+        for (name, level, one_leg, range) in levels {
+            let (body, cloth) = if one_leg {
+                (leg_girth(shape, level), 0.5 * drafted(level))
+            } else {
+                (shape.girth(level), drafted(level))
+            };
+            let ease = 1.0 - cloth / body;
+            println!(
+                "{size:2} | {name:16} | {:4.0} mm up | body {:5.1} | drafted {:5.1} | narrower by {:5.1} %",
+                level * 1000.0,
+                body * 100.0,
+                cloth * 100.0,
+                ease * 100.0
+            );
+            if !range.contains(&ease) {
+                failed.push(format!("{size} {name}: {:.0} %", ease * 100.0));
+            }
+        }
+    }
+    assert!(failed.is_empty(), "{failed:#?}");
 }
 
 /// The pressed pleats start folded alike on the wearer's left and right (v2 ticket 24): the centre

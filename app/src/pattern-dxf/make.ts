@@ -7,7 +7,7 @@
 // takes its names, sizes and counts from, so they are English in every language of the app.
 
 import type { Pattern, PatternPiece, PatternVariant } from '../generated/toile_web.js';
-import { addOnLine, mirrorFirst, points, turnAndCurvePoints, type Point } from './geometry.js';
+import { addOnLine, halfWay, mirrorFirst, points, turnAndCurvePoints, type Point } from './geometry.js';
 import { asciiText, blockName } from './text.js';
 
 export type DxfFlavor = 'aama' | 'astm';
@@ -112,6 +112,7 @@ interface Shape {
   internal: Point[][];
   folds: { line: Point[]; angle: number }[];
   buttons: { at: Point; diameter: number }[];
+  elastics: { at: Point; text: string }[];
 }
 
 function shapeOf(v: PatternVariant): Shape {
@@ -150,6 +151,11 @@ function shapeOf(v: PatternVariant): Shape {
     internal: v.lines.map((line) => points(line, false)).filter((line) => line.length > 1),
     folds: v.folds.map((fold) => ({ line: points(fold.points, false), angle: fold.angle })).filter((fold) => fold.line.length > 1),
     buttons: v.buttons.map(([x, y, diameter]) => ({ at: [x, -y], diameter })),
+    // At the middle of the edge; the program's own length in cm.
+    elastics: (v.elastics ?? []).map((elastic) => {
+      const middle = halfWay(elastic.points);
+      return { at: [middle.x, -middle.y] as Point, text: `ELASTIC ${Math.round(elastic.ratio * 100)}%, CUT ${(elastic.length / 10).toFixed(1)} CM` };
+    }),
   };
 }
 
@@ -183,6 +189,7 @@ function move(shape: Shape, [dx, dy]: Point): void {
     ...shape.internal.flat(),
     ...shape.folds.flatMap((f) => f.line),
     ...shape.buttons.map((b) => b.at),
+    ...shape.elastics.map((e) => e.at),
   ]);
   for (const p of all) {
     p[0] += dx;
@@ -245,6 +252,7 @@ function writeBlock(dxf: Dxf, name: string, shape: Shape, texts: string[], flavo
     if (flavor === 'astm') dxf.polyline(LAYER.checkInternal, line, false);
     dxf.marks(line, false);
   }
+  for (const elastic of shape.elastics) dxf.text(elastic.at, elastic.text, LAYER.note);
   for (const fold of shape.folds) {
     const [a, b] = [fold.line[0], fold.line[1]];
     const side = fold.angle > 0 ? 'RIGHT' : 'WRONG';

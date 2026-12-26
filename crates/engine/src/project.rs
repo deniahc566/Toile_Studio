@@ -186,6 +186,8 @@ impl Project {
             trim @ (Command::AddTrim { .. }
             | Command::SetTrim { .. }
             | Command::DeleteTrims { .. }) => self.apply_trim(trim, ids),
+            // Elastic (v2 ticket 37): elastic.rs.
+            elastic @ Command::SetElastic { .. } => self.apply_elastic(elastic),
             // Seam allowance (ticket 07): allowance.rs.
             allowance @ (Command::SetAllowance { .. } | Command::SetSegmentAllowance { .. }) => {
                 self.apply_allowance(allowance)
@@ -430,6 +432,7 @@ fn piece_snapshot(piece: &Arc<Piece>, fabrics: &[crate::fabric::Fabric]) -> Piec
         placement: piece.placement().cloned(),
         fold: piece.fold(),
         allowance: crate::allowance::allowance_snapshot(piece),
+        elastics: crate::elastic::elastic_snapshots(piece),
         fabric: piece.fabric(),
         layer: piece.layer(),
         interfacing: piece.interfacing(),

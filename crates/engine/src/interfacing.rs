@@ -223,6 +223,39 @@ impl Piece {
         }
     }
 
+    /// The strips over the segment that starts at `start`: width, weight and draping, in order.
+    pub(crate) fn strips_on(&self, start: PointId) -> Vec<(u64, Weight, bool)> {
+        let Some(at) = self.segment_index(start) else {
+            return Vec::new();
+        };
+        let mut on: Vec<_> = self
+            .interfaced_edges
+            .iter()
+            .filter(|s| (self.span_indices(s.from, s.to)).is_some_and(|span| span.contains(&at)))
+            .map(|s| (s.width.to_bits(), s.weight, s.not_draped))
+            .collect();
+        on.sort();
+        on
+    }
+
+    /// Before the outline point `v` goes, where the segments beside it have the same strips: a
+    /// strip that ends at `v` and the one that goes on from it become one.
+    pub(crate) fn unsplit_strips(&mut self, v: PointId) {
+        while let Some(i) = self.interfaced_edges.iter().position(|s| s.to == v) {
+            let first = self.interfaced_edges[i];
+            let next = self.interfaced_edges.iter().position(|s| {
+                s.from == v
+                    && (s.width, s.weight, s.not_draped)
+                        == (first.width, first.weight, first.not_draped)
+            });
+            let Some(next) = next else {
+                break;
+            };
+            self.interfaced_edges[i].to = self.interfaced_edges[next].to;
+            self.interfaced_edges.remove(next);
+        }
+    }
+
     /// What the interfacing is, by the places of the points in the outline: the same for two
     /// drafts of one piece.
     fn interfacing_by_place(&self) -> impl PartialEq + use<> {

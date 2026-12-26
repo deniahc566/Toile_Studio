@@ -635,6 +635,7 @@ bodice_tests! {
     the_sample_bodice_sews_in_cotton_spandex_jersey => "cotton-spandex-jersey",
     the_sample_bodice_sews_in_cotton_pique => "cotton-pique",
     the_sample_bodice_sews_in_rib_knit => "rib-knit",
+    the_sample_bodice_sews_in_swim_knit => "swim-knit",
     the_sample_bodice_sews_in_cotton_interlock => "cotton-interlock",
     the_sample_bodice_sews_in_french_terry => "french-terry",
     the_sample_bodice_sews_in_fleece => "fleece",
@@ -705,6 +706,7 @@ fn flat(piece: PieceId, mesh: &Mesh, offset: f64, fabric: Fabric) -> ClothPiece<
         pins: Vec::new(),
         gravity_start: Some(0.0),
         layer: 0,
+        elastic: Vec::new(),
         interfacing: Vec::new(),
     }
 }
