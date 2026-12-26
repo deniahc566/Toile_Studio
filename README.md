@@ -383,6 +383,10 @@ The Model tab's **Body** chooses Female or Male. The choice is the `kind` of the
 - **Times** (headless Chromium, one run each): the worker takes 102–170 ms for the shape, points and measurements of men's M and 228–259 ms for its mesh (women's S in the same run: 119 and 119 ms).
 - **Size** (`app/dist`, every file, gzip -9 and brotli 11, against the integration branch): 3 181 119 → 3 184 312 bytes gzip (+3.2 KB), brotli +2.2 KB: the wasm +2.9 KB gzip, the JS +0.3 KB.
 
+## The mannequin's legs (v2 ticket 38)
+
+From the ankle to the top of the thigh the leg is a loft through cross-sections (`mannequin.rs`, `LEG_ROWS`), in place of a cone, a calf ellipsoid and a shin. Above `THIGH_SHARE` it follows the thigh measurement; below, the height and the square root of the thigh. The proportions and their sources are in the ticket's Result; `crates/avatar/tests/legs.rs` holds them.
+
 ## The person (v2 ticket 22)
 
 The 3D view draws a woman or a man in place of the mannequin (Avatar tab: Show as; the mannequin is the other choice). **The cloth does not see it:** it collides with `Shape` as before, so no drape changes.

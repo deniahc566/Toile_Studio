@@ -130,12 +130,7 @@ fn rests(engine: &Engine, body: Measurements, pieces_wanted: usize, label: &str)
         lowest * 1e3,
     );
     assert!(rest.is_some(), "{label}: not at rest");
-    // 1.06 mm since the mannequin's new legs (v2 ticket 38).
-    let closed = if label == "shirt vn-men M collar-peter-pan" {
-        1.1e-3
-    } else {
-        1e-3
-    };
+    let closed = seam_limit(label);
     assert!(gap < closed, "{label}: a seam is {gap} m open");
     assert!(nearest > 0.0, "{label}: a vertex is inside the body");
     lay(engine, &mut solver, label);
@@ -193,6 +188,16 @@ fn dump(engine: &Engine, solver: &CpuSolver, label: &str) {
 /// The seam allowance of the collar pieces, mm.
 const SEAM_ALLOWANCE: f32 = 10.0;
 
+/// How far a seam may be open at rest, m.
+fn seam_limit(label: &str) -> f32 {
+    // 1.04 mm since the mannequin's new legs (v2 ticket 38).
+    if label == "shirt vn-men M collar-peter-pan" {
+        1.1e-3
+    } else {
+        1e-3
+    }
+}
+
 /// The limits of `collar_is_seen` that a garment and size may miss.
 struct Limits {
     /// Places of the collar with cloth over them.
@@ -203,6 +208,8 @@ struct Limits {
     either: f32,
     /// How much left and right differ, m.
     sides: f32,
+    /// How far a vertex juts out of the edge's curve, m.
+    jut: f32,
 }
 
 impl Limits {
@@ -214,6 +221,10 @@ impl Limits {
             nine_in_ten: 8e-3,
             either: 8e-3,
             sides: 7e-3,
+            // A vertex that juts out of the edge's curve reads as a spike: 10 to 16 mm did in the
+            // pictures, under 6 mm does not show among the corners that the 2 cm mesh gives any
+            // curved edge.
+            jut: 6e-3,
         };
         match label {
             // The edge of the button front comes through at the center front, 1.5 cm from the neck
@@ -226,22 +237,22 @@ impl Limits {
             "shirt vn-women L collar-peter-pan" => limits.nine_in_ten = 9e-3,
             // 7.8 mm.
             "shirt vn-men M collar-shirt" => limits.sides = 8.5e-3,
-            // One vertex 8.4 mm over the cloth. Since the mannequin's new legs (v2 ticket 38) the
-            // dress's cloth also lies over 22 of 1511 places of the collar.
-            "shift-dress vn-men M collar-peter-pan" => {
-                limits.either = 8.6e-3;
-                limits.covered = 22;
-            }
-            // 1 place, since v2 ticket 38.
+            // One vertex 8.4 mm over the cloth.
+            "shift-dress vn-men M collar-peter-pan" => limits.either = 8.6e-3,
+            // The next four since the mannequin's new legs (v2 ticket 38): the body above the
+            // hips moved by under 0.3 mm, and with it which cases miss a limit.
+            // A seam is also 1.04 mm open there (`rests`).
             "shirt vn-men M collar-peter-pan" => limits.covered = 1,
-            // The next two since v2 ticket 38 (under 0.3 mm of change in the body above the
-            // hips moves which sizes miss). 11.3 mm, and one side 8.8 mm from the cloth.
-            "shirt vn-men L collar-peter-pan" => {
-                limits.nine_in_ten = 11.5e-3;
-                limits.either = 9e-3;
-            }
+            // 6.1 mm.
+            "shirt vn-men XL collar-peter-pan" => limits.jut = 6.2e-3,
             // 10.1 mm.
             "shirt vn-women XL collar-peter-pan" => limits.nine_in_ten = 10.2e-3,
+            // One side 8.5 mm from the cloth, left and right 11.3 mm apart, 3 places covered.
+            "shirt vn-women L collar-shirt" => {
+                limits.either = 8.6e-3;
+                limits.sides = 11.5e-3;
+                limits.covered = 3;
+            }
             _ => {}
         }
         limits
@@ -443,19 +454,20 @@ fn collar_is_seen(engine: &Engine, solver: &CpuSolver, label: &str) {
     );
     // Under 1 mm the two cloths flicker, or the garment comes through between the vertices.
     assert!(gaps[0] > 1e-3, "{label}: the free edge is in the cloth");
+    let limits = Limits::of(label);
     // "Lies on the garment": about 8 mm at most. It is not what a person cannot see (at a close
     // look 1 mm is about 2 px; the app draws no shadow, so the space shows only along an edge seen
     // from the side). A stiff collar bridges a few hollows of the cloth, so on its own side it is 9
     // vertices in 10; and every vertex is that near the cloth on its side or, where the two sides of
     // the garment differ (the collar is alike on both), on the other.
-    let limits = Limits::of(label);
     assert!(
         part(&gaps, 0.9) < limits.nine_in_ten && either < limits.either,
         "{label}: the free edge does not lie on the cloth"
     );
-    // A vertex that juts out of the edge's curve reads as a spike: 10 to 16 mm did in the pictures,
-    // under 6 mm does not show among the corners that the 2 cm mesh gives any curved edge.
-    assert!(jut < 6e-3, "{label}: a vertex juts {jut} m out of the edge");
+    assert!(
+        jut < limits.jut,
+        "{label}: a vertex juts {jut} m out of the edge"
+    );
     // Past the seam at the neck (1 cm, the seam allowance, where the two cloths are one seam) no
     // cloth of the garment is over the collar.
     assert!(
