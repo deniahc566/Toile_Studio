@@ -385,7 +385,7 @@ The Model tab's **Body** chooses Female or Male. The choice is the `kind` of the
 
 ## The mannequin's legs (v2 ticket 38)
 
-From the ankle to the top of the thigh the leg is a loft through cross-sections (`mannequin.rs`, `LEG_ROWS`), in place of a cone, a calf ellipsoid and a shin. Above `THIGH_SHARE` it follows the thigh measurement; below, the height and the square root of the thigh. The proportions and their sources are in the ticket's Result; `crates/avatar/tests/legs.rs` holds them. From the hip and from the seat down to the thigh the surface is filled out to the taut line over its outline (`Shape::outline_fill`), so there is no hollow at the side and no shelf under the seat.
+From the foot into the hip the leg is a loft through cross-sections (`mannequin.rs`, `LEG_ROWS`). Above `THIGH_SHARE` it follows the thigh measurement; below, the height and the square root of the thigh. The proportions and their sources are in the ticket's Result; `crates/avatar/tests/legs.rs` holds them. The torso, the legs and the arms are each one smooth curve through their cross-sections (natural cubic splines, v2 ticket 40), so the surface has no step, ring or shelf.
 
 ## The person (v2 ticket 22)
 

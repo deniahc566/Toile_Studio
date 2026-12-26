@@ -84,17 +84,17 @@ const ARM_ROOM: [f64; 3] = [0.04, 0.04, 0.015];
 /// thighs to these girths: the mannequin before measured bust 87.1, waist 69.6 and hip 110.4 cm
 /// on its mesh. The shoulders and the rows above the bust are as before.)
 const FEMALE_TORSO: [[f64; 4]; 11] = [
-    [0.810, 0.050458, 0.042049, -0.028],
-    [0.860, 0.126146, 0.082415, -0.036],
-    [0.910, 0.147170, 0.107644, -0.040], // hip
-    [0.990, 0.146078, 0.103549, -0.020],
+    [0.7101, 0.028, 0.045, -0.022],
+    [0.845, 0.1632, 0.1120, -0.031],
+    [0.910, 0.17497, 0.12705, -0.029], // hip
+    [0.990, 0.154, 0.1095, -0.018],
     [1.080, 0.126014, 0.095771, -0.002], // waist
     [1.170, 0.139145, 0.100830, 0.006],  // under-bust
     [1.260, 0.161357, 0.116984, 0.014],  // bust
     [1.340, 0.158, 0.106, 0.002],
     [1.410, 0.140, 0.084, -0.012],
     [1.465, 0.090, 0.066, -0.016],
-    [1.500, 0.060, 0.054, -0.014], // base of the neck
+    [1.500, 0.046, 0.044, -0.016], // base of the neck
 ];
 
 /// How much of each girth's change each torso row takes (in the order of [`GIRTH_ROWS`]): a
@@ -145,7 +145,7 @@ const FEMALE: Base = Base {
     torso: FEMALE_TORSO,
     row_weights: FEMALE_ROW_WEIGHTS,
     shoulder: SHOULDER,
-    neck: [0.058, 0.050],
+    neck: [0.06035, 0.05197],
     trapezius: [0.045, 0.050],
     arm: [0.047, 0.036],
     forearm: [0.038, 0.026],
@@ -159,17 +159,17 @@ const FEMALE: Base = Base {
 /// was, ticket 44) so that its bust (chest), waist and hip lines measure
 /// [`Measurements::DEFAULT_MALE`]: 100, 86 and 100 cm.
 const MALE_TORSO: [[f64; 4]; 11] = [
-    [0.810, 0.052, 0.045, -0.026],
-    [0.860, 0.1396, 0.0926, -0.032],
-    [0.910, 0.15965, 0.11375, -0.034], // hip
-    [0.990, 0.1632, 0.1135, -0.014],
+    [0.7101, 0.028, 0.047, -0.020],
+    [0.845, 0.1680, 0.1190, -0.027],
+    [0.910, 0.17907, 0.13733, -0.030], // hip
+    [0.990, 0.1705, 0.119, -0.012],
     [1.080, 0.1584, 0.1135, 0.0], // waist
     [1.170, 0.172, 0.119, 0.006],
     [1.260, 0.18698, 0.12865, 0.008], // chest
     [1.340, 0.192, 0.116, 0.0],
     [1.410, 0.168, 0.092, -0.012],
     [1.465, 0.098, 0.070, -0.016],
-    [1.500, 0.060, 0.055, -0.014], // base of the neck
+    [1.500, 0.048, 0.046, -0.016], // base of the neck
 ];
 
 /// The male body has no under-bust: its row takes half of the chest's change and half of the
@@ -193,13 +193,13 @@ const MALE: Base = Base {
     torso: MALE_TORSO,
     row_weights: MALE_ROW_WEIGHTS,
     shoulder: DVec3::new(0.2225, 1.405, -0.012),
-    neck: [0.060, 0.052],
+    neck: [0.06212, 0.05385],
     trapezius: [0.048, 0.052],
-    arm: [0.054, 0.041],
+    arm: [0.05385, 0.041],
     forearm: [0.043, 0.030],
     hand: 1.08,
     leg: 1.06,
-    thigh: 1.035,
+    thigh: 1.0235,
 };
 
 /// The base body of a kind.
@@ -239,54 +239,47 @@ const HIP_JOINT: DVec3 = DVec3::new(0.075687, 0.90, -0.014);
 const KNEE: DVec3 = DVec3::new(0.098, 0.485, 0.004);
 /// The ankle of the base body (left leg).
 const ANKLE: DVec3 = DVec3::new(0.102, 0.085, -0.018);
-/// The cross-sections of the left leg of the female base body from the ankle to the top of the
-/// thigh: height y, the middle of the section (x out from the body's middle, z forward), half
-/// width rx and half depth rz, metres. An ellipse of each row thins from the thigh to the knee,
-/// stands out again at the calf and is narrowest above the ankle; the middles give the outline
-/// from the side (the front of the thigh, the knee, the calf behind). The girths as shares of
-/// the thigh measurement follow published body data (v2 ticket 38; `tests/legs.rs`).
-const LEG_ROWS: [[f64; 5]; 12] = [
-    [0.085, 0.102, -0.018, 0.0315, 0.0375],
-    [0.140, 0.102, -0.018, 0.0320, 0.0370],
-    [0.205, 0.102, -0.019, 0.0385, 0.0415],
-    [0.270, 0.102, -0.022, 0.0485, 0.0525],
-    [0.345, 0.101, -0.019, 0.0545, 0.0585],
-    [0.420, 0.099, -0.006, 0.0515, 0.0535],
-    [0.485, 0.096, 0.002, 0.0540, 0.0555],
-    [0.545, 0.093, 0.000, 0.0610, 0.0635],
-    [0.610, 0.090, -0.004, 0.0719, 0.0759],
-    [0.675, 0.086, -0.008, 0.0743, 0.0803],
-    [0.740, 0.078, -0.010, 0.0711, 0.0772],
-    [0.780, 0.074, -0.011, 0.0665, 0.0725],
+/// The cross-sections of the left leg of the female base body from inside the foot to inside the
+/// hip: height y, the middle of the section (x out from the body's middle, z forward), half
+/// width rx and half depth rz, metres. One smooth curve (a natural cubic spline) through them is
+/// the whole leg, so it has no step: the seat behind, the hip at the side, the thigh that tapers
+/// to the knee, the calf and the ankle. The girths as shares of the thigh measurement follow
+/// published body data (v2 ticket 38; `tests/legs.rs`).
+const LEG_ROWS: [[f64; 5]; 15] = [
+    [0.040, 0.101, -0.018, 0.0300, 0.0360],
+    [0.085, 0.101, -0.018, 0.0305, 0.0365],
+    [0.140, 0.101, -0.019, 0.0325, 0.0375],
+    [0.205, 0.100, -0.021, 0.0395, 0.0425],
+    [0.270, 0.099, -0.022, 0.0485, 0.0525],
+    [0.345, 0.097, -0.019, 0.0535, 0.0575],
+    [0.420, 0.093, -0.009, 0.0515, 0.0540],
+    [0.485, 0.090, -0.002, 0.0535, 0.0565],
+    [0.545, 0.0875, -0.001, 0.0610, 0.0645],
+    [0.610, 0.0862, -0.004, 0.0709, 0.0748],
+    [0.675, 0.0866, -0.0060, 0.0750, 0.0820],
+    [0.740, 0.0880, -0.0105, 0.0768, 0.0848],
+    [0.800, 0.0842, -0.0185, 0.0850, 0.0970],
+    [0.865, 0.081, -0.0315, 0.0865, 0.1065],
+    [0.950, 0.072, -0.030, 0.0700, 0.0750],
 ];
-/// The heights of the knee and of the upper thigh. Above the second, the leg takes the thigh's
-/// factor (the one that gives the thigh measurement). Below the first, it follows the height and
-/// the thigh measurement by the square root of each: a fuller thigh has a somewhat thicker knee
-/// and calf, and a body with long legs, which is made smaller as a whole, keeps its calves.
-const THIGH_SHARE: [f64; 2] = [0.485, 0.640];
+/// The heights between which the leg goes from the factor of the lower leg to the thigh's (the
+/// one that gives the thigh measurement, taken at [`THIGH_LINE`]): the whole thigh, so that a
+/// far thigh tapers evenly to the knee. Below, it follows the height and the thigh measurement by
+/// the square root of each.
+const THIGH_SHARE: [f64; 2] = [0.44, 0.74];
+/// The heights between which it goes on to the hip's factor.
+const HIP_SHARE: [f64; 2] = [0.74, 0.90];
 /// Below the crotch each leg stays at least this far from the body's middle, metres of the base
 /// body: a fuller thigh moves out, so that there is room for cloth between the legs.
 const LEG_GAP: f64 = 0.0135;
 /// Where on the thigh [`Landmarks::thigh_out`] is taken.
 const THIGH_OUT: f64 = 0.55;
-/// Where the truncated cone from the hip joint ends and the thigh's sections take over.
-const HIP_CONE_END: f64 = 0.80;
 /// The most the factor of the lower leg is over the upper thigh's (the sizes are at most 1.02).
 const LOWER_OVER_UPPER: f64 = 1.1;
+/// The least it is, so that a very full thigh does not end in a thin knee.
+const UPPER_UNDER_LOWER: f64 = 0.92;
 /// The fillet between the legs and the torso, metres (of the base body).
-const LEG_BLEND: f64 = 0.10;
-
-/// The outline from the hip to the thigh, seen from the front, and from the seat to the thigh,
-/// seen from the side, has no hollow: between these heights (base body) the surface is moved out
-/// (or back) to the taut line over it. Without this the outline went in under the hip and out
-/// again at the upper thigh, and the back had a flat shelf under the seat.
-const SIDE_SPAN: [f64; 2] = [0.58, 0.93];
-const BACK_SPAN: [f64; 2] = [0.62, 0.87];
-/// How many steps each span is read in.
-const SPAN_STEPS: usize = 35;
-
-/// How far the surface is moved out at the heights of a span.
-type Fill = [f64; SPAN_STEPS + 1];
+const LEG_BLEND: f64 = 0.024;
 
 /// A girth set by a measurement is met within this, metres (of the base body): a shape whose
 /// target is this near the table keeps the table as it is. The bust, waist and hip.
@@ -393,10 +386,11 @@ pub struct Shape {
     /// The left arm of the unit body (at its own heights).
     arm: Arm,
     /// The trunk's distance is the base body's at moved heights times this (≤ 1): a stretch
-    /// makes distances up to that much longer. It counts the stretch only, not [`Self::filled`].
+    /// makes distances up to that much longer.
     lipschitz: f64,
-    /// What fills the outline from the front and from the side ([`SIDE_SPAN`], [`BACK_SPAN`]).
-    fill: [Fill; 2],
+    /// The second derivatives of the splines through the torso's and the leg's rows.
+    torso_bend: [[f64; 3]; 11],
+    leg_bend: [[f64; 4]; 15],
 }
 
 /// The landmarks of a unit body that the person is moved by (`person.rs`).
@@ -436,6 +430,9 @@ struct Arm {
     hand: DVec3,
     /// The radii of the upper arm at the shoulder and at the elbow.
     radii: [f64; 2],
+    /// The radius along the upper arm and along the forearm: (share of the way, metres) and the
+    /// spline's second derivatives.
+    profile: [([[f64; 2]; 5], [[f64; 1]; 5]); 2],
 }
 
 impl Arm {
@@ -448,7 +445,24 @@ impl Arm {
         // A mitten hand: flat, palm to the body.
         let across = DVec3::Z.reject_from(along).normalize();
         let normal = along.cross(across);
+        let [top, low] = [base.arm[0], base.arm[1]].map(|r| r * girth * 0.947);
+        let [f0, f1] = base.forearm;
+        let upper = [
+            [0.0, top * 0.91],
+            [0.3, top * 0.97],
+            [0.6, top * 0.90],
+            [0.85, low * 1.07],
+            [1.0, low],
+        ];
+        let forearm = [
+            [0.0, low],
+            [0.25, f0 * 0.905],
+            [0.55, f0 * 0.80],
+            [0.82, f1 * 1.06],
+            [1.0, f1 * 1.02],
+        ];
         Arm {
+            profile: [upper, forearm].map(|rows| (rows, bends(&rows))),
             shoulder,
             elbow,
             wrist,
@@ -461,22 +475,41 @@ impl Arm {
     }
 }
 
-/// The values at height `y` of a table of rows (the height first; within the table):
-/// Catmull-Rom through the rows.
-fn catmull_rom<const N: usize, const K: usize>(rows: &[[f64; N]], y: f64) -> [f64; K] {
-    let i = rows
-        .windows(2)
-        .position(|w| y <= w[1][0])
-        .unwrap_or(rows.len() - 2);
-    let row = |k: isize| rows[(i as isize + k).clamp(0, rows.len() as isize - 1) as usize];
-    let (p0, p1, p2, p3) = (row(-1), row(0), row(1), row(2));
-    let t = ((y - p1[0]) / (p2[0] - p1[0])).clamp(0.0, 1.0);
+/// The second derivatives at the rows of the natural cubic splines through a table (the
+/// argument first in each row, rising).
+fn bends<const N: usize, const K: usize, const R: usize>(rows: &[[f64; N]; R]) -> [[f64; K]; R] {
+    let mut bend = [[0.0; K]; R];
+    for k in 0..K {
+        // The tridiagonal system, solved forward and back; the ends are straight.
+        let (mut upper, mut right) = ([0.0; R], [0.0; R]);
+        for i in 1..R - 1 {
+            let (h0, h1) = (rows[i][0] - rows[i - 1][0], rows[i + 1][0] - rows[i][0]);
+            let slopes = (rows[i + 1][k + 1] - rows[i][k + 1]) / h1
+                - (rows[i][k + 1] - rows[i - 1][k + 1]) / h0;
+            let diagonal = 2.0 * (h0 + h1) - h0 * upper[i - 1];
+            upper[i] = h1 / diagonal;
+            right[i] = (6.0 * slopes - h0 * right[i - 1]) / diagonal;
+        }
+        for i in (1..R - 1).rev() {
+            bend[i][k] = right[i] - upper[i] * bend[i + 1][k];
+        }
+    }
+    bend
+}
+
+/// The values at `x` of those splines; outside the table, those at its end.
+fn spline<const N: usize, const K: usize, const R: usize>(
+    rows: &[[f64; N]; R],
+    bend: &[[f64; K]; R],
+    x: f64,
+) -> [f64; K] {
+    let i = rows[1..R - 1].partition_point(|row| row[0] < x);
+    let h = rows[i + 1][0] - rows[i][0];
+    let b = ((x - rows[i][0]) / h).clamp(0.0, 1.0);
+    let a = 1.0 - b;
+    let (c, d) = ((a * a * a - a) * h * h / 6.0, (b * b * b - b) * h * h / 6.0);
     std::array::from_fn(|k| {
-        let (a, b, c, d) = (p0[k + 1], p1[k + 1], p2[k + 1], p3[k + 1]);
-        0.5 * (2.0 * b
-            + (c - a) * t
-            + (2.0 * a - 5.0 * b + 4.0 * c - d) * t * t
-            + (3.0 * b - a - 3.0 * c + d) * t * t * t)
+        a * rows[i][k + 1] + b * rows[i + 1][k + 1] + c * bend[i][k] + d * bend[i + 1][k]
     })
 }
 
@@ -518,7 +551,8 @@ impl Shape {
             shoulder_base,
             arm: Arm::new(base, shoulder_base, factors.arm, factors.upper_arm),
             lipschitz,
-            fill: [[0.0; SPAN_STEPS + 1]; 2],
+            torso_bend: bends(&torso),
+            leg_bend: bends(&LEG_ROWS),
         };
         let joint_y = shape.unit_y(shoulder_base.y);
         // The shoulder joint goes where the shoulder width puts it, but not so far in that the
@@ -545,65 +579,7 @@ impl Shape {
         }
         let joint = DVec3::new(shape.shoulder_base.x, joint_y, shoulder_base.z);
         shape.arm = Arm::new(base, joint, factors.arm, factors.upper_arm);
-        shape.fill = shape.outline_fill();
         shape
-    }
-
-    /// What the surface, as it is without it, lacks of the taut line over its outline.
-    fn outline_fill(&self) -> [Fill; 2] {
-        // How far the surface reaches from `from` along `way`, at base heights.
-        let reach = |from: DVec3, way: DVec3| {
-            let (mut low, mut high) = (0.0, 0.25);
-            for _ in 0..16 {
-                let r = 0.5 * (low + high);
-                if self.unit_trunk_distance(self.unit_point(from + way * r)) < 0.0 {
-                    low = r;
-                } else {
-                    high = r;
-                }
-            }
-            low
-        };
-        let side = taut(SIDE_SPAN, |y| {
-            [-0.04, -0.03, -0.02, -0.01, 0.0]
-                .map(|z| 0.05 + reach(DVec3::new(0.05, y, z), DVec3::X))
-                .into_iter()
-                .fold(f64::MIN, f64::max)
-        });
-        let back = taut(BACK_SPAN, |y| {
-            [0.06, 0.08]
-                .map(|x| 0.01 + reach(DVec3::new(x, y, -0.01), DVec3::NEG_Z))
-                .into_iter()
-                .fold(f64::MIN, f64::max)
-        });
-        [side, back]
-    }
-
-    /// The point of the unfilled body that stands for the left side's point `b` (base heights):
-    /// the outer side moved in by the side's fill, the back moved forward by the back's.
-    ///
-    /// The move changes the slope of the field where the fill changes fast: the fill's own slope
-    /// is 0.3 to 0.6 on the sizes and up to 1.6 (a full thigh on a narrow hip), and
-    /// the `lipschitz` factor does not count it. Measured near the surface, the largest slope of
-    /// the field is the same with the fill as without it.
-    fn filled(&self, b: DVec3) -> DVec3 {
-        let [side, back] = &self.fill;
-        let at = |fill: &Fill, [from, to]: [f64; 2]| {
-            let t = (b.y - from) / (to - from) * SPAN_STEPS as f64;
-            if !(0.0..SPAN_STEPS as f64).contains(&t) {
-                return 0.0;
-            }
-            let i = t as usize;
-            fill[i] + (fill[i + 1] - fill[i]) * (t - i as f64)
-        };
-        DVec3::new(
-            b.x - at(side, SIDE_SPAN) * smoothstep([0.04, 0.14], b.x).0,
-            b.y,
-            // Not at the middle: the cleft of the seat and the crotch stay.
-            b.z + at(back, BACK_SPAN)
-                * smoothstep([0.01, 0.08], -b.z).0
-                * smoothstep([0.0, 0.05], b.x).0,
-        )
     }
 
     /// The default mannequin ([`Measurements::DEFAULT`]): the shape of [`crate::Avatar::sample`]
@@ -923,12 +899,11 @@ impl Shape {
         // The body is symmetric: model the left side (+x) only.
         let q = DVec3::new(p.x.abs(), p.y, p.z);
         let b = self.base_point(q);
-        let filled = self.filled(b);
-        let mut d = self.torso(filled);
+        let mut d = self.torso(b);
         d = smooth_min(d, self.neck_and_head(b), 0.04);
-        d = smooth_min(d, self.shoulder(b), 0.05) * self.lipschitz;
+        d = smooth_min(d, self.shoulder(b), 0.052) * self.lipschitz;
         d = smooth_min(d, self.arm(q), 0.035);
-        d = smooth_min(d, self.legs(filled) * self.lipschitz, LEG_BLEND);
+        d = smooth_min(d, self.legs(b) * self.lipschitz, self.leg_blend());
         // Flat soles on the floor.
         d.max(-p.y)
     }
@@ -936,12 +911,17 @@ impl Shape {
     fn unit_trunk_distance(&self, p: DVec3) -> f64 {
         let q = DVec3::new(p.x.abs(), p.y, p.z);
         let b = self.base_point(q);
-        let filled = self.filled(b);
-        let mut d = self.torso(filled);
+        let mut d = self.torso(b);
         d = smooth_min(d, self.neck_and_head(b), 0.04);
-        d = smooth_min(d, self.shoulder(b), 0.05) * self.lipschitz;
-        d = smooth_min(d, self.legs(filled) * self.lipschitz, LEG_BLEND);
+        d = smooth_min(d, self.shoulder(b), 0.052) * self.lipschitz;
+        d = smooth_min(d, self.legs(b) * self.lipschitz, self.leg_blend());
         d.max(-p.y)
+    }
+
+    /// The fillet between the legs and the torso: larger on a fuller hip, where the two
+    /// surfaces cross at a wider angle.
+    fn leg_blend(&self) -> f64 {
+        LEG_BLEND * (1.0 + 3.0 * (self.factors.girths[HIP] - 1.0).max(0.0))
     }
 
     /// Both legs, blended: a function of |x| alone would have a crease at x = 0 where the legs
@@ -949,7 +929,7 @@ impl Shape {
     fn legs(&self, q: DVec3) -> f64 {
         // Below the crotch the fillet is small: the thighs are near each other there, and stay
         // two legs.
-        let fillet = 0.010 + 0.030 * smoothstep([CROTCH - 0.05, CROTCH], q.y).0;
+        let fillet = 0.010 + 0.022 * smoothstep([CROTCH - 0.05, CROTCH + 0.03], q.y).0;
         smooth_min(self.leg(q), self.leg(DVec3::new(-q.x, q.y, q.z)), fillet)
     }
 
@@ -970,10 +950,10 @@ impl Shape {
         }
     }
 
-    /// rx, rz and cz at height `y` (base body; within the table): Catmull-Rom through the table
+    /// rx, rz and cz at height `y` (base body; within the table): a spline through the table
     /// rows.
     fn torso_section(&self, y: f64) -> [f64; 3] {
-        catmull_rom(&self.torso, y)
+        spline(&self.torso, &self.torso_bend, y)
     }
 
     fn neck_and_head(&self, p: DVec3) -> f64 {
@@ -1001,37 +981,39 @@ impl Shape {
         let slope = round_cone(
             p,
             DVec3::new(0.05, 1.455, -0.02),
-            self.shoulder_base + DVec3::new(-0.01, 0.015, 0.0),
+            self.shoulder_base + DVec3::new(-0.016, 0.0333, 0.0),
             self.base.trapezius[0],
-            self.base.trapezius[1],
+            self.base.trapezius[1] * 0.78,
         );
         let deltoid = ellipsoid(
-            p - (self.shoulder_base + DVec3::new(0.008, -0.01, 0.0)),
-            DVec3::new(0.055, 0.065, 0.058),
+            p - (self.shoulder_base + DVec3::new(-0.006, -0.012, 0.0)),
+            DVec3::new(0.052, 0.064, 0.047),
         );
-        smooth_min(slope, deltoid, 0.03)
+        smooth_min(slope, deltoid, 0.022)
     }
 
     fn arm(&self, p: DVec3) -> f64 {
         let arm = &self.arm;
-        let upper = round_cone(p, arm.shoulder, arm.elbow, arm.radii[0], arm.radii[1]);
-        let forearm = round_cone(
-            p,
-            arm.elbow,
-            arm.wrist,
-            self.base.forearm[0],
-            self.base.forearm[1],
-        );
+        // One rounded sweep along each bone, its radius a smooth curve: no ball at a joint.
+        let limb = |a: DVec3, b: DVec3, (rows, bend): &([[f64; 2]; 5], [[f64; 1]; 5])| {
+            let t = ((p - a).dot(b - a) / (b - a).length_squared()).clamp(0.0, 1.0);
+            let [r] = spline(rows, bend, t);
+            (p - a.lerp(b, t)).length() - r
+        };
+        let upper = limb(arm.shoulder, arm.elbow, &arm.profile[0]);
+        let forearm = limb(arm.elbow, arm.wrist, &arm.profile[1]);
         let local = p - arm.hand;
         let hand = ellipsoid(
             DVec3::new(
-                local.dot(arm.along),
+                local.dot(arm.along) - 0.006,
                 local.dot(arm.across),
                 local.dot(arm.normal),
             ),
-            DVec3::new(0.092, 0.044, 0.022) * self.base.hand,
+            DVec3::new(0.090, 0.042, 0.022) * self.base.hand,
         );
-        smooth_min(smooth_min(upper, forearm, 0.03), hand, 0.025)
+        // A very small fillet at the elbow: the radii are the same there, and a wide one of two
+        // surfaces that run together would stand out as a ring.
+        smooth_min(smooth_min(upper, forearm, 0.005), hand, 0.02)
     }
 
     /// The hip joint of the unit body (base heights): out with the hip's factor.
@@ -1043,37 +1025,14 @@ impl Shape {
         )
     }
 
-    /// The radius of the thigh's top sphere: it grows half as much as the hip.
+    /// How the upper thigh grows: half as much as the hip.
     fn thigh_top_radius(&self) -> f64 {
         0.074005 * (0.5 + 0.5 * self.factors.girths[HIP]) * self.factors.thigh * self.base.leg
     }
 
     /// The left leg at the base body's heights.
     fn leg(&self, p: DVec3) -> f64 {
-        let hip_factor = self.factors.girths[HIP];
-        let thigh_factor = self.factors.thigh;
-        let (hip, knee) = (self.hip_joint_unit(), KNEE);
-        // The top of the thigh: it grows less than the hip, and reaches up toward the waist.
-        // The end of a cone that would run to the knee: above it the surface is that cone's (a
-        // very full thigh keeps its size there).
-        let t = (hip.y - HIP_CONE_END) / (hip.y - knee.y);
-        let radius = self.thigh_top_radius();
-        let along = radius + (0.050 * self.base.leg - radius) * t;
-        let full = smoothstep([66.0, 80.0], self.measurements.thigh).0;
-        let at_end = along + (0.97 * radius - along).max(0.0) * full;
-        let cone = round_cone(p, hip, hip.lerp(knee, t), radius, at_end);
-        // It is deeper than wide, and flush with the belly and the seat.
-        let upper = ellipsoid(
-            p - DVec3::new(0.072323 * hip_factor, 0.80, -0.012),
-            DVec3::new(
-                0.071482 * hip_factor * thigh_factor,
-                0.15,
-                0.082415 * hip_factor * thigh_factor,
-            ),
-        );
-        let top = smooth_min(cone, upper, 0.05);
-        let lower = smooth_min(self.leg_loft(p), self.foot(p), 0.03);
-        smooth_min(top, lower, 0.025)
+        smooth_min(self.leg_loft(p), self.foot(p), 0.022)
     }
 
     /// The factor of the upper thigh's section. The thigh grows half as much as the hip. A very
@@ -1086,27 +1045,38 @@ impl Shape {
 
     /// The factor of the leg from the knee down on the unit body (see [`THIGH_SHARE`]): 1 for
     /// the base body. It follows a thigh far from the usual one only half, but never so little
-    /// that the knee comes near the mid thigh (a slim thigh on a tall body).
+    /// that the knee comes near the mid thigh (a slim thigh on a tall body), nor far under it
+    /// (a very full thigh).
     fn lower_leg_factor(&self) -> f64 {
         let (m, default) = (self.measurements, self.base.default);
         let half = (m.thigh / default.thigh * m.height / default.height).sqrt() / self.scale;
-        half.min(LOWER_OVER_UPPER * self.upper_thigh_factor() / self.base.leg)
+        let upper = self.upper_thigh_factor() / self.base.leg;
+        half.max(UPPER_UNDER_LOWER * upper)
+            .min(LOWER_OVER_UPPER * upper)
     }
 
     /// The middle (x, z) and the half width and depth of the left leg's section at the base
-    /// body's height `y`: Catmull-Rom through [`LEG_ROWS`], with the thigh's and the hip's
-    /// factors.
+    /// body's height `y`: splines through [`LEG_ROWS`], with the thigh's and the hip's factors.
     fn leg_section(&self, y: f64) -> [f64; 4] {
         let y = y.clamp(LEG_ROWS[0][0], LEG_ROWS[LEG_ROWS.len() - 1][0]);
-        let [cx, cz, rx, rz] = catmull_rom(&LEG_ROWS, y);
+        let [cx, cz, rx, rz] = spline(&LEG_ROWS, &self.leg_bend, y);
         let hip_factor = self.factors.girths[HIP];
-        let [low, high] = THIGH_SHARE;
-        let upper = smoothstep([low, high], y).0;
+        let upper = smoothstep(THIGH_SHARE, y).0;
+        let top = smoothstep(HIP_SHARE, y).0;
         let lower = self.lower_leg_factor() * self.base.leg;
-        let factor = lower + (self.upper_thigh_factor() - lower) * upper;
-        let (rx, rz) = (rx * factor, rz * factor);
-        let cx = cx * (1.0 + upper * (hip_factor - 1.0));
-        let gap = 1.0 - smoothstep([CROTCH - 0.02, CROTCH + 0.02], y).0;
+        let thigh = lower + (self.upper_thigh_factor() - lower) * upper;
+        let factor = thigh + (hip_factor * self.base.thigh - thigh) * top;
+        let (mut rx, mut rz) = (rx * factor, rz * factor);
+        // The outer side of the thigh goes with the hip more than with the thigh: a slim or a
+        // full thigh leaves no hollow or bulge at the side, its inner side moves.
+        let out = smoothstep([0.55, THIGH_LINE], y).0 * (1.0 - top);
+        let cx = cx * (1.0 + upper * (hip_factor - 1.0))
+            + out * (spline(&LEG_ROWS, &self.leg_bend, y)[2] * hip_factor * self.base.thigh - rx);
+        // A thigh too wide for its place grows deeper and less wide, then moves out.
+        let gap = 1.0 - smoothstep([CROTCH, CROTCH + 0.17], y).0;
+        let squeeze = 0.45 * (rx + LEG_GAP - cx).max(0.0) * gap;
+        rx -= squeeze;
+        rz += squeeze;
         [cx + (rx + LEG_GAP - cx).max(0.0) * gap, cz, rx, rz]
     }
 
@@ -1130,8 +1100,8 @@ impl Shape {
     fn foot(&self, p: DVec3) -> f64 {
         let leg = self.base.leg;
         let foot = ellipsoid(
-            p - DVec3::new(0.106, 0.035, 0.045),
-            DVec3::new(0.043 * leg, 0.045, 0.118 * leg),
+            p - DVec3::new(0.106, 0.031, 0.045),
+            DVec3::new(0.045 * leg, 0.040, 0.118 * leg),
         );
         let heel = DVec3::new(0.102, 0.045, -0.032);
         let heel = (p - heel).length() - 0.040;
@@ -1629,33 +1599,6 @@ pub fn hull_perimeter(mut points: Vec<DVec2>) -> f64 {
     }
     let n = hull.len();
     (0..n).map(|i| hull[i].distance(hull[(i + 1) % n])).sum()
-}
-
-/// Over `span`, what `outline` lacks of the taut line over it (its upper convex hull), at
-/// [`SPAN_STEPS`] even steps.
-fn taut([from, to]: [f64; 2], outline: impl Fn(f64) -> f64) -> Fill {
-    let y = |i: usize| from + (to - from) * i as f64 / SPAN_STEPS as f64;
-    let edge: Fill = std::array::from_fn(|i| outline(y(i)));
-    let mut hull: Vec<usize> = Vec::with_capacity(SPAN_STEPS + 1);
-    for i in 0..=SPAN_STEPS {
-        while let [.., a, b] = hull[..] {
-            let line = edge[a] + (edge[i] - edge[a]) * (b - a) as f64 / (i - a) as f64;
-            if edge[b] > line {
-                break;
-            }
-            hull.pop();
-        }
-        hull.push(i);
-    }
-    let mut fill = [0.0; SPAN_STEPS + 1];
-    for w in hull.windows(2) {
-        let (a, b) = (w[0], w[1]);
-        for i in a..=b {
-            let line = edge[a] + (edge[b] - edge[a]) * (i - a) as f64 / (b - a) as f64;
-            fill[i] = (line - edge[i]).max(0.0);
-        }
-    }
-    fill
 }
 
 // ---- SDF primitives (after Inigo Quilez) ----
