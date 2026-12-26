@@ -23,6 +23,8 @@ export interface CollectionHost extends MockupHost {
   simulation: MockupHost['simulation'] & { keepShown(): Promise<void> };
   /** The designs, in order. */
   designs(): readonly DesignSnapshot[];
+  /** The designs worn together, from inside to outside (v2 ticket 34). */
+  outfit?(): readonly number[];
   /** The design on screen has a piece on the avatar, and the device can drape it. */
   drapes(): boolean;
   show(design: number): void;
@@ -98,8 +100,11 @@ export async function drapeDesigns(
   onprogress: (done: number, design: number) => void,
   back: () => number,
 ): Promise<void> {
+  // The inner garment of the outfit first: the outer one drapes over it (v2 ticket 34).
+  const inner = host.outfit?.()[0];
+  const order = [...missing].sort((a, b) => Number(b === inner) - Number(a === inner));
   try {
-    for (const [done, design] of missing.entries()) {
+    for (const [done, design] of order.entries()) {
       signal.throwIfAborted();
       onprogress(done, design);
       host.show(design);

@@ -15,15 +15,17 @@ use wasm_bindgen::prelude::*;
 use crate::drapes::Drape;
 use crate::look::Worn;
 use crate::mockup::{MARGIN, MockupRead, worn_of};
+use crate::outfit::is_fresh;
 use crate::trims::PieceGeometry;
 use crate::{Engine, ViewportCanvas};
 
 /// One piece of a drape, as a mesh of its own.
+#[derive(Debug, Clone)]
 pub(crate) struct Draped {
     pub(crate) piece: PieceId,
     pub(crate) positions: Vec<[f32; 3]>,
     pub(crate) indices: Vec<u32>,
-    pattern: Vec<[f32; 2]>,
+    pub(crate) pattern: Vec<[f32; 2]>,
     /// The mesh's edges on fold lines (v2 ticket 23).
     creases: Vec<[u32; 2]>,
     /// The mesh's vertices on a sewn edge.
@@ -104,6 +106,7 @@ pub(crate) fn draped_pieces(
 }
 
 /// What the renderer draws of a [`Draped`] piece besides its shape.
+#[derive(Debug)]
 pub(crate) struct Drawn {
     /// The piece's positions and triangles, with the fold's vertices once for each side.
     pub(crate) positions: Vec<[f32; 3]>,
@@ -203,7 +206,7 @@ impl ViewportCanvas {
 /// True if the drape still shows the design: its pieces are pieces of the design, and every piece
 /// of the design on the avatar is in it. (A design changes only while it is on screen; this is
 /// for a change that reaches a hidden one, e.g. a remake by Undo.)
-fn is_current(engine: &toile_engine::Engine, design: DesignId, drape: &Drape) -> bool {
+pub(crate) fn is_current(engine: &toile_engine::Engine, design: DesignId, drape: &Drape) -> bool {
     let has = |piece: PieceId| drape.setup.pieces.iter().any(|p| p.piece == piece);
     drape
         .setup
@@ -219,10 +222,10 @@ impl Engine {
     #[wasm_bindgen(js_name = drapedDesigns, unchecked_return_type = "DesignId[]")]
     pub fn draped_designs(&self) -> Vec<f64> {
         let core = self.core.borrow();
-        self.drapes
-            .borrow()
+        let drapes = self.drapes.borrow();
+        drapes
             .iter()
-            .filter(|(id, drape)| is_current(&core, **id, drape))
+            .filter(|(id, drape)| is_fresh(&core, &drapes, **id, drape))
             .map(|(id, _)| id.0 as f64)
             .collect()
     }
@@ -231,10 +234,10 @@ impl Engine {
     #[wasm_bindgen(js_name = settledDesigns, unchecked_return_type = "DesignId[]")]
     pub fn settled_designs(&self) -> Vec<f64> {
         let core = self.core.borrow();
-        self.drapes
-            .borrow()
+        let drapes = self.drapes.borrow();
+        drapes
             .iter()
-            .filter(|(id, drape)| drape.settled && is_current(&core, **id, drape))
+            .filter(|(id, drape)| drape.settled && is_fresh(&core, &drapes, **id, drape))
             .map(|(id, _)| id.0 as f64)
             .collect()
     }
@@ -260,7 +263,10 @@ impl ViewportCanvas {
             let drape = drapes
                 .get(&DesignId(design as u64))
                 .ok_or_else(|| JsError::new("The design has no drape."))?;
-            let points: Vec<DVec3> = drape.state.positions.iter().map(|p| p.as_dvec3()).collect();
+            let inner = drape.over.iter().flat_map(|u| &u.positions);
+            let points: Vec<DVec3> = (drape.state.positions.iter().chain(inner))
+                .map(|p| p.as_dvec3())
+                .collect();
             let (target, distance) = framing(&points, &yaws, 1.0, MARGIN)
                 .ok_or_else(|| JsError::new("Nothing to show."))?;
             views.push(target);
@@ -293,8 +299,15 @@ impl ViewportCanvas {
                 .get(&DesignId(design as u64))
                 .ok_or_else(|| JsError::new("The design has no drape."))?;
             let core = core.sized();
-            let pieces = draped_pieces(core, &drape.setup, &drape.state);
-            let drawn = drawn_pieces(core, &pieces, &worn);
+            let mut pieces = draped_pieces(core, &drape.setup, &drape.state);
+            let mut drawn = drawn_pieces(core, &pieces, &worn);
+            // With the garment under it (v2 ticket 34).
+            if let Some((under, covered)) = drape.covered() {
+                for (piece, mesh) in under.drawn(core, Some(covered), &worn) {
+                    pieces.push(piece);
+                    drawn.push(mesh);
+                }
+            }
             self.show_drape(core, &pieces, &drawn);
         }
         let read = self.record_still(

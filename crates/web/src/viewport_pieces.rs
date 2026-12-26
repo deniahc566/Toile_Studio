@@ -25,6 +25,7 @@ use toile_render::PieceMesh;
 use toile_render::viewport::MeshData;
 use wasm_bindgen::prelude::*;
 
+use crate::drape_stills::{Draped, Drawn};
 use crate::to_js;
 use crate::viewport_canvas::ViewportCanvas;
 
@@ -111,6 +112,8 @@ pub(crate) struct PlacedPieces {
     /// (engine revision, meshes version, selection version, texture version) of the GPU meshes.
     key: Option<(u64, u64, u64, u64)>,
     pieces: Vec<Placed>,
+    /// The pieces of the garment under the cloth (v2 ticket 34), after `pieces` in the renderer.
+    under: Vec<(Draped, Drawn)>,
     selection: Vec<PieceId>,
     selection_version: u64,
     /// The selected pieces are marked on the cloth too (v2 ticket 08: the design editor).
@@ -131,6 +134,11 @@ impl PlacedPieces {
     /// What the pieces were made from: changes when they do.
     pub(crate) fn key(&self) -> Option<(u64, u64, u64, u64)> {
         self.key
+    }
+
+    /// The pieces of the garment under the cloth, after those of [`Self::pieces`].
+    pub(crate) fn under(&self) -> impl Iterator<Item = &Draped> {
+        self.under.iter().map(|u| &u.0)
     }
 
     /// The placed pieces, in the order the renderer has them.
@@ -192,8 +200,13 @@ impl ViewportCanvas {
                 })
             })
             .collect();
+        // The garment under the cloth (v2 ticket 34), held still: all of it, or as the last
+        // framing of a picture found it under the cloth at rest.
+        self.placed.under = self.sim.under.as_ref().map_or_else(Vec::new, |under| {
+            under.drawn(engine, self.under_covered.as_ref(), &[])
+        });
         drop((engine, meshes));
-        let meshes: Vec<PieceMesh<'_>> = self
+        let mut meshes: Vec<PieceMesh<'_>> = self
             .placed
             .pieces
             .iter()
@@ -208,6 +221,16 @@ impl ViewportCanvas {
                 surface: &placed.surface,
             })
             .collect();
+        meshes.extend(self.placed.under.iter().map(|(_, drawn)| PieceMesh {
+            mesh: MeshData {
+                positions: &drawn.positions,
+                normals: &drawn.normals,
+                indices: &drawn.indices,
+            },
+            uvs: &drawn.uvs,
+            selected: false,
+            surface: &drawn.surface,
+        }));
         self.renderer
             .set_pieces(&self.gpu.device, &self.gpu.queue, &meshes, &self.palette);
     }
@@ -261,7 +284,10 @@ impl ViewportCanvas {
     /// a piece in the cloth is not counted: the cloth shows it).
     #[wasm_bindgen(js_name = placedPieceCount)]
     pub fn placed_piece_count(&self) -> usize {
-        self.renderer.piece_count()
+        // Without the garment held under the cloth (v2 ticket 34): it is not waiting to be draped.
+        self.renderer
+            .piece_count()
+            .saturating_sub(self.placed.under.len())
     }
 
     /// The arrangement points where the camera shows them now, CSS px.

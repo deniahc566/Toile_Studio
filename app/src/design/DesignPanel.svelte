@@ -151,7 +151,8 @@ detached: the panel says so and has no fields. Ticket v2 03 moves it into the ne
           </div>
         {/if}
       {/if}
-      <p class="note">{t('design.note')}</p>
+      <!-- Underneath in an outfit, the mannequin is the outer design's (v2 ticket 34). -->
+      <p class="note">{t(engine.snapshot?.project?.outfit[0] === design.id ? 'design.noteUnder' : 'design.note')}</p>
     {/if}
   </InspectorSection>
 {/if}

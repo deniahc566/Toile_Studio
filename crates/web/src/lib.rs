@@ -30,6 +30,7 @@ mod hem;
 mod look;
 mod meshes;
 mod mockup;
+mod outfit;
 mod pattern_allowance;
 mod pattern_canvas;
 mod pattern_darts;
@@ -282,6 +283,8 @@ export type Command =
   | { type: "moveDesign"; design: DesignId; to: number }
   /** Delete a design with all that is its own. One undo step. */
   | { type: "deleteDesign"; design: DesignId }
+  /** Which two designs are worn together, from inside to outside, or none. One undo step. */
+  | { type: "setOutfit"; designs: DesignId[] }
   /** Draft a design for another size: its pieces and seams are made again; the mannequin gets the size. One undo step. */
   | { type: "setDesignSize"; design: DesignId; size: DesignSize }
   /** Set one option of a design (value null: the default): its pieces and seams are made again. One undo step. */
@@ -387,6 +390,8 @@ export interface ProjectSnapshot {
   clothCollision: boolean;
   /** The designs (v2 ticket 01), in the order they were made. */
   designs: DesignSnapshot[];
+  /** The designs worn together, from inside to outside: two, or none (v2 ticket 34). */
+  outfit: DesignId[];
   /** The bodies the project keeps (v2 ticket 02), in the order saved. */
   bodies: SavedBody[];
   /** The uploaded images (v2 ticket 11), in the order they were added, and their size together, bytes. */

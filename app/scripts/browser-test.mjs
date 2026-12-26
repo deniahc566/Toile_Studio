@@ -1687,7 +1687,7 @@ try {
   await (await import('./browser-test-fit.mjs')).fitMapChecks({ check, openDrawing, waitForStatus, afterFrames, decodePng, shot, axe }); // ticket 33
 
   // ---- Vietnamese (ticket 39) ----
-  await (await import('./browser-test-person.mjs')).personChecks({ check, openApp, openPlain, waitForStatus, waitForCanvasData, shot, axe }); // v2 ticket 22
+  await (await import('./browser-test-person.mjs')).personChecks({ browser, check, openApp, openPlain, waitForStatus, waitForCanvasData, shot, axe }); // v2 ticket 22
   await (await import('./browser-test-i18n.mjs')).i18nChecks({ check, openApp, waitForStatus, url, axe, shot, canvasInfo, pageXY, afterFrames });
 
   // ---- The UI/UX pass for iPad (ticket 62): header, inspector, split, touch targets ----
@@ -1704,6 +1704,7 @@ try {
   await (await import('./browser-test-templates.mjs')).templateChecks({ check, browser, openPlain, url, axe, shot }); // v2 ticket 06
   await (await import('./browser-test-stretch.mjs')).stretchChecks({ check, browser, openPlain, url, axe, shot }); // v2 ticket 37
   await (await import('./browser-test-collection.mjs')).collectionChecks({ check, browser, url, axe, shot }); // v2 ticket 12
+  await (await import('./browser-test-outfit.mjs')).outfitChecks({ check, browser, openPlain, url, axe, shot }); // v2 ticket 34
   await (await import('./browser-test-tech-pack.mjs')).techPackChecks({ check, browser, url, axe, shot }); // v2 ticket 13
   // Advanced › Edit pattern and the question to leave the template (v2 ticket 15).
   await (await import('./browser-test-advanced.mjs')).advancedChecks({ check, browser, url, axe, shot, canvasInfo, pageXY, afterFrames });

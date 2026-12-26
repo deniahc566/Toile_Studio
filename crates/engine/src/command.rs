@@ -469,6 +469,9 @@ pub enum Command {
     MoveDesign { design: DesignId, to: usize },
     /// Delete a design with its pieces, seams, trims, logos and colorways.
     DeleteDesign { design: DesignId },
+    /// Which designs are worn together (v2 ticket 34, `outfit.rs`): two, from inside to
+    /// outside, or none.
+    SetOutfit { designs: Vec<DesignId> },
 
     // Cut, join, duplicate, rotate and mirror (v2 ticket 28). See `reshape.rs`.
     /// Cut a piece in two along the straight lines through `points` (mm): the first and the last

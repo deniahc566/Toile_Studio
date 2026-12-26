@@ -84,6 +84,8 @@ load when the item asks for it). On iPad a file goes to the share sheet, else to
   /** The tech pack's dialog, once the item asked for it. */
   let TechPackSheet = $state.raw<typeof TechPackDialog | null>(null);
   let techPackOpen = $state(false);
+  /** Not while the inner garment of an outfit is on screen on its own (v2 ticket 34). */
+  const exportable = $derived(canExportModel && !simulation.under);
   const hasDesigns = $derived((engine.snapshot?.project?.designs.length ?? 0) > 0);
 
   async function openTechPack() {
@@ -110,8 +112,8 @@ load when the item asks for it). On iPad a file goes to the share sheet, else to
       {t('export.button')}
     </button>
   {/snippet}
-  <MenuItem label={t('export.mockup')} icon={Images} disabled={!canExportModel} onSelect={() => openMockup('images')} />
-  <MenuItem label={t('export.video')} icon={Video} disabled={!canExportModel} onSelect={() => openMockup('video')} />
+  <MenuItem label={t('export.mockup')} icon={Images} disabled={!exportable} onSelect={() => openMockup('images')} />
+  <MenuItem label={t('export.video')} icon={Video} disabled={!exportable} onSelect={() => openMockup('video')} />
   {#if onlinesheet}
     <MenuItem label={t('export.lineSheet')} icon={LayoutGrid} onSelect={onlinesheet} />
   {/if}
@@ -121,8 +123,8 @@ load when the item asks for it). On iPad a file goes to the share sheet, else to
     <MenuItem label={t('export.techPack')} icon={ClipboardList} onSelect={openTechPack} />
   {/if}
   <MenuItem label={t('export.project')} icon={FileDown} onSelect={() => projects.exportProject()} />
-  <MenuItem label={t('export.model')} icon={Box} disabled={!canExportModel} onSelect={() => exportModel(false)} />
-  <MenuItem label={t('export.modelAvatar')} icon={Box} disabled={!canExportModel} onSelect={() => exportModel(true)} />
+  <MenuItem label={t('export.model')} icon={Box} disabled={!exportable} onSelect={() => exportModel(false)} />
+  <MenuItem label={t('export.modelAvatar')} icon={Box} disabled={!exportable} onSelect={() => exportModel(true)} />
 </Menu>
 
 <PatternExportDialog bind:open={patternOpen} {engine} />
