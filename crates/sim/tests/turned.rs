@@ -104,7 +104,7 @@ fn the_layers_of_a_turned_hem_are_held_softly_and_no_others() {
 
 /// The cloth of the design as `crates/web/src/simulation.rs` builds it, meshed with `scale` times
 /// its edge length; `firm` for the finer cloth of a picture.
-fn built(engine: &Engine, scale: f64, firm: bool) -> ClothSetup {
+fn built(engine: &Engine, scale: f64, firm: bool, collide: bool) -> ClothSetup {
     let avatar = Avatar::new(engine.mannequin());
     let body = Arc::new(Body::of_shape(avatar.shape()));
     let meshes: Vec<_> = mesh_inputs_scaled(engine, &mut SeamCounts::default(), scale)
@@ -139,12 +139,13 @@ fn built(engine: &Engine, scale: f64, firm: bool) -> ClothSetup {
     lay(engine, &mut pieces, &seams, &mut folds);
     ClothSetup::folded(&pieces, &seams, &folds)
         .with_held(|piece| engine.worn(piece).is_some())
+        .with_cloth_collision(collide)
         .with_body(body)
 }
 
 /// The cloth of the design at rest.
 fn drape(engine: &Engine, name: &str) -> (CpuSolver, Option<usize>) {
-    let mut solver = CpuSolver::new(built(engine, 1.0, false), SimParams::INTERACTIVE);
+    let mut solver = CpuSolver::new(built(engine, 1.0, false, false), SimParams::INTERACTIVE);
     // The app's rest rule (v2 ticket 19): it looks at how far the cloth goes.
     let mut watch = RestWatch::default();
     let frame_time = solver.params().frame_time;
@@ -235,29 +236,96 @@ fn a_turned_hem_lies_on_the_skirt_at_xl() {
     check(&engine, "skirt-hem-xl", 0);
 }
 
+/// A piece cut on the fold has its fold line in two halves that stop short of each other at the
+/// center front. The mesh edge between them is part of the fold: as an ordinary bending edge of
+/// 1 mm, folded flat, it threw the finer cloth of a picture apart.
+#[test]
+fn the_fold_of_a_turned_hem_has_no_gap_at_the_center_front() {
+    let engine = design("a-line-skirt", "M", &[("hem", "hem-turned-skirt")]);
+    for scale in [1.0, 0.5] {
+        let setup = built(&engine, scale, false, false);
+        let line = setup
+            .hinges
+            .iter()
+            .find(|h| fold::is_crease(h))
+            .map(|h| setup.pattern[h.v[0] as usize][1])
+            .unwrap();
+        let on_line = |v: u32| (setup.pattern[v as usize][1] - line).abs() < 0.01;
+        let unfolded = setup
+            .hinges
+            .iter()
+            .filter(|h| !fold::is_fold(h) && on_line(h.v[0]) && on_line(h.v[1]))
+            .count();
+        assert_eq!(
+            unfolded, 0,
+            "scale {scale}: edges of the fold line that are no crease"
+        );
+    }
+}
+
 /// The finer cloth of a final picture goes on from the drape: its turned hem stays where it is.
 #[test]
 fn the_finer_cloth_keeps_a_turned_hem() {
-    let engine = design("a-line-skirt", "M", &[("hem", "hem-turned-skirt")]);
-    let (solver, _) = drape(&engine, "fine-skirt");
-    let finer = built(&engine, 0.5, true);
-    let (mut state, _) = carry_state(solver.setup(), &solver.state(), &finer, &[]);
-    finer.put_back(&mut state);
-    let from = state.positions.clone();
-    let mut fine = CpuSolver::new(finer, SimParams::INTERACTIVE);
-    fine.set_state(&state);
-    for _ in 0..120 {
-        fine.frame();
+    for (template, detail) in [
+        ("a-line-skirt", ("hem", "hem-turned-skirt")),
+        ("t-shirt", ("armhole", "sleeve-turned")),
+    ] {
+        let engine = design(template, "M", &[detail]);
+        let (solver, _) = drape(&engine, template);
+        let finer = built(&engine, 0.5, true, false);
+        let (mut state, _) = carry_state(solver.setup(), &solver.state(), &finer, &[]);
+        finer.put_back(&mut state);
+        let from = state.positions.clone();
+        let mut fine = CpuSolver::new(finer, SimParams::INTERACTIVE);
+        fine.set_state(&state);
+        let mut before = from.clone();
+        for frame in 1..=120 {
+            fine.frame();
+            let step = before
+                .iter()
+                .zip(&fine.x)
+                .map(|(a, b)| a.distance(*b))
+                .fold(0.0, f32::max)
+                * 1e3;
+            before.copy_from_slice(&fine.x);
+            assert!(
+                step < 30.0,
+                "{template}: a vertex of the finer cloth moved {step} mm in frame {frame}"
+            );
+        }
+        let mut far: Vec<f32> = from
+            .iter()
+            .zip(&fine.x)
+            .map(|(a, b)| a.distance(*b))
+            .collect();
+        far.sort_by(f32::total_cmp);
+        let most = far[far.len() * 99 / 100] * 1e3;
+        assert!(
+            most < 40.0,
+            "{template}: 1 % of the finer cloth went more than {most} mm"
+        );
     }
-    let mut far: Vec<f32> = from
+}
+
+/// With the cloth collision on, what a turned part lies on is its neighbour there: judged by the
+/// flat pattern, the turned part of a sleeve and the sleeve pushed each other apart where the
+/// underarm seam closes, and the seam stayed open (75 mm on size XL).
+#[test]
+fn with_the_cloth_collision_a_turned_sleeve_closes_its_underarm_seam() {
+    let engine = design("t-shirt", "XL", &[("armhole", "sleeve-turned")]);
+    let mut solver = CpuSolver::new(built(&engine, 1.0, false, true), SimParams::INTERACTIVE);
+    for _ in 0..200 {
+        solver.frame();
+    }
+    let state = solver.state();
+    let open = state
+        .springs
         .iter()
-        .zip(&fine.x)
-        .map(|(a, b)| a.distance(*b))
-        .collect();
-    far.sort_by(f32::total_cmp);
-    let most = far[far.len() * 99 / 100] * 1e3;
-    assert!(
-        most < 40.0,
-        "1 % of the finer cloth went more than {most} mm"
-    );
+        .map(|s| {
+            let at = |k: usize| state.positions[s.v[k] as usize] * s.w[k];
+            (at(0) + at(1) + at(2)).length()
+        })
+        .fold(0.0, f32::max)
+        * 1e3;
+    assert!(open < 10.0, "a seam is {open} mm open");
 }

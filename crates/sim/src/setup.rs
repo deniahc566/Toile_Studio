@@ -391,6 +391,11 @@ pub struct ClothSetup {
     pub positions: Vec<Vec3>,
     /// The rest position of each slot in its piece's pattern, mm (y down).
     pub pattern: Vec<[f32; 2]>,
+    /// Where each slot lies in the cloth at rest, mm: as `pattern`, but mirrored over its fold in
+    /// a turned part (a turned hem lies on the piece). The cloth's collision with itself judges by
+    /// it which places are neighbours: what a turned hem lies on is, and the two edges of a seam
+    /// that runs across the turn can close.
+    pub lies: Vec<[f32; 2]>,
     /// The lumped mass of each slot, kg.
     pub masses: Vec<f32>,
     /// Pinned slots stay where they are.
@@ -515,6 +520,12 @@ impl ClothSetup {
         for (index, seam) in seams.iter().enumerate() {
             globals.add_seam(index as u32, seam, pieces, &bases);
         }
+        let mut lies = globals.pattern.clone();
+        for &(piece, vertex, at) in &folds.lies {
+            if let Some(&Some(base)) = bases.get(piece) {
+                lies[(base + vertex) as usize] = at;
+            }
+        }
         for between in &folds.between {
             globals.add_between(between, pieces, &bases);
         }
@@ -571,6 +582,7 @@ impl ClothSetup {
                 .map(|&g| globals.positions[g as usize])
                 .collect(),
             pattern: order.iter().map(|&g| globals.pattern[g as usize]).collect(),
+            lies: order.iter().map(|&g| lies[g as usize]).collect(),
             masses: order.iter().map(|&g| globals.masses[g as usize]).collect(),
             pinned: order.iter().map(|&g| globals.pinned[g as usize]).collect(),
             gravity_start: order
