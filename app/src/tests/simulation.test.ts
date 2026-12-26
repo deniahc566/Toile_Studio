@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ClothInfo, ClothMotion, ClothSync, Engine, LabCantilever } from '../generated/toile_web.js';
 import {
   Simulation,
@@ -530,3 +530,100 @@ describe('the Simulate shortcut', () => {
   });
 });
 
+
+describe('the garment underneath drapes first (v2 ticket 34)', () => {
+  const INNER = 1;
+  const OUTER = 2;
+
+  /** The outer design on screen, over an inner one without a drape. `usable`: whether its drape can be used once made. */
+  function outfit(usable = true) {
+    const host = new FakeHost();
+    const canvas = host.wasm!;
+    let shown = OUTER;
+    let revision = 1;
+    let waits = true;
+    const shows: number[] = [];
+    const engine = { outfitWaits: () => (shown === OUTER && waits ? INNER : undefined) } as unknown as Engine;
+    const simulation: Simulation = new Simulation(host, () => engine, { setNeeded: () => {} }, {
+      shown: () => ({ id: shown, name: shown === INNER ? 'Tee' : 'Skirt' }),
+      name: (id) => (id === INNER ? 'Tee' : 'Skirt'),
+      revision: () => revision,
+      show: (design) => {
+        shown = design;
+        revision += 1;
+        shows.push(design);
+        canvas.hasCloth = false;
+        if (design === OUTER) waits = !usable;
+        canvas.sync = shown === OUTER && waits ? 'under' : 'rebuild';
+        simulation.sync();
+      },
+    });
+    const stop = simulation.attach();
+    canvas.sync = 'under';
+    /** Lets the inner cloth run to rest and its drape be kept. */
+    const run = () =>
+      vi.waitFor(() => {
+        host.frames();
+        canvas.kept?.();
+        expect(simulation.under).toBeNull();
+      }, { timeout: 2000, interval: 20 });
+    return { host, canvas, simulation, shows, run, stop, edit: () => (revision += 1) };
+  }
+
+  it('shows the inner design until it rests, then comes back', async () => {
+    const { simulation, shows, run, stop } = outfit();
+    simulation.play();
+    expect(simulation.under).toBe('Tee');
+    await run();
+    expect(shows).toEqual([INNER, OUTER]);
+    expect(simulation.underFailed).toBeNull();
+    stop();
+  });
+
+  it('says that the inner design does not drape, and does not show it again and again', async () => {
+    const { simulation, shows, run, stop } = outfit(false);
+    simulation.play();
+    await run();
+    simulation.sync();
+    expect(shows).toEqual([INNER, OUTER]);
+    expect(simulation.underFailed).toBe('Tee');
+    expect(simulation.label).toContain('Tee');
+    stop();
+  });
+
+  it('does not come back after a change by the person', async () => {
+    const { simulation, shows, run, edit, stop } = outfit();
+    simulation.play();
+    await Promise.resolve();
+    await Promise.resolve();
+    edit();
+    await run();
+    expect(shows).toEqual([INNER]);
+    stop();
+  });
+
+  it('does not come back, and stays paused, after Pause', async () => {
+    const { simulation, shows, run, stop } = outfit();
+    simulation.play();
+    await Promise.resolve();
+    await Promise.resolve();
+    simulation.pause();
+    await run();
+    expect(shows).toEqual([INNER]);
+    expect(simulation.state).toBe('paused');
+    stop();
+  });
+
+  it('does not come back after a touch on a view', async () => {
+    const { simulation, shows, run, stop } = outfit();
+    const view = document.body.appendChild(document.createElement('div'));
+    view.className = 'view';
+    simulation.play();
+    await Promise.resolve();
+    view.dispatchEvent(new Event('pointerdown', { bubbles: true }));
+    await run();
+    expect(shows).toEqual([INNER]);
+    view.remove();
+    stop();
+  });
+});

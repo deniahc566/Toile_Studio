@@ -264,6 +264,7 @@ const MIGRATIONS: &[Migration] = &[
     // 25 → 26 (v2 ticket 27): interfacing and lining, default none.
     no_change,
     // 26 → 27 (v2 ticket 37): a fabric's `stretchLimit`, and elastics.
+    no_change,
     // 27 → 28 (v2 ticket 34): the outfit, default none.
     no_change,
 ];

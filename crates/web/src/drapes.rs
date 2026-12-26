@@ -6,7 +6,7 @@
 //! Kept in memory only, with the engine (the canvases are made again with each screen): not in the
 //! project file, not an undo step. A new or opened project has none.
 
-use std::cell::RefCell;
+use std::cell::{OnceCell, RefCell};
 use std::collections::BTreeMap;
 use std::rc::Rc;
 
@@ -39,28 +39,53 @@ pub(crate) struct Drape {
     pub(crate) body: Measurements,
     /// The cloth was at rest. A design left before that is draped again for the line sheet.
     pub(crate) settled: bool,
+    /// What the design was made of when the cloth was built (v2 ticket 34, `outfit::made_from`):
+    /// a garment is draped over it only while that holds.
+    pub(crate) of: u64,
     /// A number of its own (v2 ticket 34): a garment draped over it says which.
     pub(crate) stamp: u64,
     /// The inner garment it was draped over, if it is the outer one of an outfit.
-    pub(crate) over: Option<std::rc::Rc<crate::outfit::Under>>,
+    pub(crate) over: Option<Rc<crate::outfit::Under>>,
+    /// How that garment is drawn under this drape ([`Drape::covered`]), once asked for.
+    pub(crate) covered: OnceCell<toile_sim::under::Covered>,
 }
 
 impl Drape {
+    /// The inner garment and how it is drawn under this drape, if it has one. Made once: a
+    /// line sheet draws each colorway from it.
+    pub(crate) fn covered(&self) -> Option<(&crate::outfit::Under, &toile_sim::under::Covered)> {
+        let under = self.over.as_deref()?;
+        let covered = self
+            .covered
+            .get_or_init(|| under.covered(&self.setup, &self.state.positions));
+        Some((under, covered))
+    }
+
     /// The memory it keeps, bytes.
     pub(crate) fn bytes(&self) -> usize {
-        let setup = &self.setup;
-        let pieces: usize = setup.pieces.iter().map(|p| size_of_val(&*p.slots)).sum();
-        size_of_val(&*setup.positions)
-            + size_of_val(&*setup.pattern)
-            + size_of_val(&*setup.triangles)
-            + size_of_val(&*setup.springs)
-            + size_of_val(&*setup.lifts)
-            + size_of_val(&*setup.contacts)
-            + pieces
+        let covered = self
+            .covered
+            .get()
+            .map_or(0, |c| size_of_val(&*c.positions) + size_of_val(&*c.hidden));
+        setup_bytes(&self.setup)
             + size_of_val(&*self.state.positions)
             + size_of_val(&*self.state.velocities)
             + size_of_val(&*self.state.springs)
+            + self.over.as_deref().map_or(0, crate::outfit::Under::bytes)
+            + covered
     }
+}
+
+/// The memory of the lists of a setup, bytes.
+pub(crate) fn setup_bytes(setup: &ClothSetup) -> usize {
+    let pieces: usize = setup.pieces.iter().map(|p| size_of_val(&*p.slots)).sum();
+    size_of_val(&*setup.positions)
+        + size_of_val(&*setup.pattern)
+        + size_of_val(&*setup.triangles)
+        + size_of_val(&*setup.springs)
+        + size_of_val(&*setup.lifts)
+        + size_of_val(&*setup.contacts)
+        + pieces
 }
 
 /// The parts of `setup` that a kept drape needs: what `carry_state` and `opens_seams` read of an

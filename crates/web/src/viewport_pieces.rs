@@ -25,7 +25,7 @@ use toile_render::PieceMesh;
 use toile_render::viewport::MeshData;
 use wasm_bindgen::prelude::*;
 
-use crate::drape_stills::{Draped, Drawn, drawn_pieces};
+use crate::drape_stills::{Draped, Drawn};
 use crate::to_js;
 use crate::viewport_canvas::ViewportCanvas;
 
@@ -203,20 +203,7 @@ impl ViewportCanvas {
         // The garment under the cloth (v2 ticket 34), held still: all of it, or as the last
         // framing of a picture found it under the cloth at rest.
         self.placed.under = self.sim.under.as_ref().map_or_else(Vec::new, |under| {
-            let covered = self.under_covered.as_ref();
-            let pieces = under.pieces(engine, covered);
-            let drawn = drawn_pieces(engine, &pieces, &[]);
-            pieces
-                .into_iter()
-                .zip(drawn)
-                .map(|(mut piece, mut drawn)| {
-                    if let Some(covered) = covered {
-                        under.hide(piece.piece, covered, &mut drawn.indices);
-                        under.hide(piece.piece, covered, &mut piece.indices);
-                    }
-                    (piece, drawn)
-                })
-                .collect()
+            under.drawn(engine, self.under_covered.as_ref(), &[])
         });
         drop((engine, meshes));
         let mut meshes: Vec<PieceMesh<'_>> = self

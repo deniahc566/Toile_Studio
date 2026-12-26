@@ -302,14 +302,8 @@ impl ViewportCanvas {
             let mut pieces = draped_pieces(core, &drape.setup, &drape.state);
             let mut drawn = drawn_pieces(core, &pieces, &worn);
             // With the garment under it (v2 ticket 34).
-            if let Some(under) = &drape.over {
-                let covered = under.covered(&drape.setup, &drape.state.positions);
-                let inner = under.pieces(core, Some(&covered));
-                for (mut piece, mut mesh) in
-                    inner.iter().cloned().zip(drawn_pieces(core, &inner, &worn))
-                {
-                    under.hide(piece.piece, &covered, &mut mesh.indices);
-                    under.hide(piece.piece, &covered, &mut piece.indices);
+            if let Some((under, covered)) = drape.covered() {
+                for (piece, mesh) in under.drawn(core, Some(covered), &worn) {
                     pieces.push(piece);
                     drawn.push(mesh);
                 }

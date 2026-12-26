@@ -75,7 +75,13 @@ impl Project {
 
     /// The measurements of the mannequin that the design on screen is on.
     pub(crate) fn body(&self) -> Measurements {
-        self.shown_index()
+        self.body_at(self.shown_index())
+    }
+
+    /// The measurements of the mannequin that the design at `index` is shown on; without a
+    /// design, the project's.
+    pub(crate) fn body_at(&self, index: Option<usize>) -> Measurements {
+        index
             // One person wears an outfit (v2 ticket 34).
             .and_then(|i| self.designs[self.mannequin_of(i)].body)
             .unwrap_or(self.mannequin)

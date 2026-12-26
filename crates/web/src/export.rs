@@ -156,17 +156,22 @@ impl ViewportCanvas {
             // The garment under the cloth, drawn below it where the two meet.
             if let Some(under) = &under {
                 let outer: Vec<Vec3> = cloth.iter().map(|&p| Vec3::from(p)).collect();
-                let drawn = if outer.len() == setup.positions.len() {
-                    under.covered(&setup, &outer).positions
-                } else {
-                    under.positions.clone()
-                };
+                let covered =
+                    (outer.len() == setup.positions.len()).then(|| under.covered(&setup, &outer));
+                let drawn = covered.as_ref().map_or(&under.positions, |c| &c.positions);
                 for part in &mut parts {
-                    if let Source::Under(slots) = &part.source {
-                        let of = |&s: &u32| drawn[s as usize].to_array();
-                        part.source = Source::Placed(slots.iter().map(of).collect());
+                    let Source::Under(slots) = &part.source else {
+                        continue;
+                    };
+                    let of = |&s: &u32| drawn[s as usize].to_array();
+                    part.source = Source::Placed(slots.iter().map(of).collect());
+                    // Without what nobody can see.
+                    if let Some(covered) = &covered {
+                        under.hide(part.id, covered, &mut part.indices);
                     }
                 }
+                // A piece that is hidden whole has no mesh to write.
+                parts.retain(|part| !part.indices.is_empty());
             }
             let avatar = match person {
                 Some((fitted, files)) => Some(Avatar::Person(fitted, files)),

@@ -149,6 +149,7 @@ which asks first before a change takes a design off its template (ticket 15, Det
       shown: () => engine.snapshot?.project?.designs.find((design) => design.shown) ?? null,
       name: (id) => engine.snapshot?.project?.designs.find((design) => design.id === id)?.name ?? '',
       show: (design) => engine.dispatch({ type: 'showDesign', design }),
+      revision: () => engine.snapshot?.revision ?? 0,
     },
   );
   /** The pane that the tabs show in portrait or a narrow window. */

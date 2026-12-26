@@ -105,6 +105,24 @@ describe('the wait for the cloth', () => {
     await expect(waitForRest(value, signal(), 1)).rejects.toEqual(new MockupError('sim.failed' as never));
   });
 
+  it('does not take the inner garment alone while it drapes first (v2 ticket 34)', async () => {
+    const { value } = host(fakeCanvas().canvas, ['rest']);
+    const simulation = value.simulation as { under: string | null };
+    simulation.under = 'Tee';
+    let done = false;
+    const wait = waitForRest(value, signal(), 1).then(() => (done = true));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(done).toBe(false);
+    simulation.under = null;
+    await wait;
+  });
+
+  it('gives a text when the inner garment does not drape (v2 ticket 34)', async () => {
+    const { value } = host(fakeCanvas().canvas, ['waiting']);
+    (value.simulation as { underFailed: string | null }).underFailed = 'Tee';
+    await expect(waitForRest(value, signal(), 1)).rejects.toEqual(new MockupError('mockup.underFailed' as never));
+  });
+
   it('stops when the user cancels', async () => {
     const { value } = host(fakeCanvas().canvas, ['running']);
     const run = new AbortController();
@@ -322,6 +340,24 @@ describe('the encoder', () => {
     expect(video.type).toBe('video/mp4');
     expect(drawn).toHaveLength(61);
     expect(keys.flatMap((key, i) => (key ? [i] : []))).toEqual([0, 30, 60]);
+  });
+
+  it('does not take the inner garment alone while it drapes first (v2 ticket 34)', async () => {
+    const { value } = host(fakeCanvas().canvas, ['rest']);
+    const simulation = value.simulation as { under: string | null };
+    simulation.under = 'Tee';
+    let done = false;
+    const wait = waitForRest(value, signal(), 1).then(() => (done = true));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(done).toBe(false);
+    simulation.under = null;
+    await wait;
+  });
+
+  it('gives a text when the inner garment does not drape (v2 ticket 34)', async () => {
+    const { value } = host(fakeCanvas().canvas, ['waiting']);
+    (value.simulation as { underFailed: string | null }).underFailed = 'Tee';
+    await expect(waitForRest(value, signal(), 1)).rejects.toEqual(new MockupError('mockup.underFailed' as never));
   });
 
   it('stops when the user cancels', async () => {

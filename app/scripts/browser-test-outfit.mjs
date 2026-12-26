@@ -165,7 +165,7 @@ export async function outfitChecks(h) {
       took('the reload');
       await page.getByTestId('recent-project').first().click();
       await page.getByTestId('studio').waitFor();
-      await page.getByText('Drape T-shirt first').first().waitFor({ timeout: 120_000 });
+      await page.getByText('T-shirt drapes first').first().waitFor({ timeout: 120_000 });
       await page.waitForFunction(() => document.querySelector('section.strip li[aria-current="true"] .name')?.textContent === 'A-line skirt', null, { timeout: DRAPE });
       await rest(page);
       took('after a reload, both');

@@ -177,6 +177,10 @@ pub(crate) struct Simulation {
     pub(crate) under: Option<Rc<Under>>,
     /// The cloth's state read back for a re-mesh (ticket 19).
     carry: Rc<RefCell<Carry>>,
+    /// What the cloth's design was made of at the build (`outfit::made_from`).
+    of: u64,
+    /// The body's field with the garment under the cloth on it (v2 ticket 34).
+    under_field: Option<Arc<Body>>,
 }
 
 /// The most contacts of a CPU reference run ([`ViewportCanvas::cloth_reference_contacts`]).
@@ -434,7 +438,7 @@ impl ViewportCanvas {
         core: &toile_engine::Engine,
         mut pieces: Vec<ClothPiece<'_>>,
         inner: Option<&Drape>,
-    ) -> (ClothSetup, usize, Option<Under>) {
+    ) -> (ClothSetup, usize, Option<(Under, Arc<Body>)>) {
         let seams = cloth_seams(core, &pieces);
         unpin_sewn(&mut pieces, &seams);
         let mut folds = add_folds(core, &self.avatar, &mut pieces);
@@ -451,10 +455,10 @@ impl ViewportCanvas {
             // Over another garment (v2 ticket 34): the body with that one on it. Its lining is
             // inside it.
             under = inner.map(|drape| {
-                let before = self.sim.under.as_deref();
+                let before = (self.sim.under.as_deref()).zip(self.sim.under_field.as_ref());
                 Under::new(drape, body, &setup, before, |id| !lining(id))
             });
-            let body = under.as_ref().map_or(body, |u| &u.field);
+            let body = under.as_ref().map_or(body, |(_, field)| field);
             setup = setup.with_body(body.clone());
         }
         // A stretch knit is skin-tight: an opening shows as a light line along the seam, so its
@@ -833,15 +837,19 @@ impl ViewportCanvas {
         // The project's cloth collision off (ticket 46): the cloth collides with the body only,
         // and its layers do not move it.
         let collision = core.cloth_collision();
+        crate::outfit::forget_stale(&engine.core.borrow(), &mut engine.drapes.borrow_mut());
         let drapes = engine.drapes.borrow();
         let inner = drapes.values().find(|d| Some(d.stamp) == under_stamp);
         let (setup, seams, under) = self.setup_of(core, pieces, inner);
         drop((drapes, meshes));
 
         self.clear_cloth();
+        let (under, field) = under.unzip();
         self.sim.under = under.map(Rc::new);
+        self.sim.under_field = field;
         self.sim.built_from = built_from;
         self.sim.size = size;
+        self.sim.of = shown.map_or(0, |id| crate::outfit::made_from(&engine.core.borrow(), id));
         self.sim.built_avatar = Some(self.avatar.measurements());
         self.sim.built_collision = collision;
         self.sim.sewn = sewn;
@@ -915,15 +923,15 @@ impl ViewportCanvas {
             if let Some(design) = core.shown_design()
                 && !matches!(self.sim.body, BodyState::Waiting)
             {
-                match below(&core, &drapes, design, &core.mannequin()) {
+                let now = match below(&core, &drapes, design, &core.mannequin()) {
                     Below::Waits(_) if meshing == 0 => return "under".to_owned(),
-                    Below::Waits(_) => {}
-                    _ => {
-                        let now = stamp_below(&core, &drapes, design, &core.mannequin());
-                        under_changed = self.sim.cloth.is_some()
-                            && self.sim.under.as_ref().map(|u| u.stamp) != now;
-                    }
-                }
+                    Below::Waits(_) => None,
+                    Below::Nothing => Some(None),
+                    Below::Drape(inner) => Some(drapes.get(&inner).map(|d| d.stamp)),
+                };
+                under_changed = now.is_some_and(|now| {
+                    self.sim.cloth.is_some() && self.sim.under.as_ref().map(|u| u.stamp) != now
+                });
             }
         }
         // The canvas shows the avatar of the project's measurements, and has its field.
@@ -1010,6 +1018,7 @@ impl ViewportCanvas {
         let made = self.sim.made.clone();
         let size = self.sim.size.clone();
         let settled = self.sim.settled();
+        let of = self.sim.of;
         let over = self.sim.under.clone();
         let drapes = engine.drapes.clone();
         // A project opened meanwhile has other designs.
@@ -1034,8 +1043,10 @@ impl ViewportCanvas {
                 size,
                 body,
                 settled,
+                of,
                 stamp: next_stamp(),
                 over,
+                covered: Default::default(),
             };
             crate::outfit::keep(&mut drapes.borrow_mut(), design, drape);
             Ok(JsValue::TRUE)
@@ -1140,6 +1151,7 @@ impl ViewportCanvas {
             self.placed.invalidate();
         }
         self.sim.under = None;
+        self.sim.under_field = None;
         self.under_covered = None;
         self.sim.rest.clear();
         self.sim.at_rest = false;

@@ -395,10 +395,7 @@ impl Engine {
     /// The mannequin's measurements of a design: in an outfit, the outer one's.
     pub fn mannequin_of_design(&self, design: DesignId) -> Measurements {
         self.project.as_ref().map_or(Measurements::DEFAULT, |p| {
-            p.design_index(design)
-                .ok()
-                .and_then(|i| p.designs[p.mannequin_of(i)].body)
-                .unwrap_or(p.mannequin)
+            p.body_at(p.design_index(design).ok())
         })
     }
 

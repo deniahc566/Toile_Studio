@@ -7,6 +7,7 @@ outfit off.
   import { Button, Select } from '@toile/ui';
   import type { DesignSnapshot } from '../generated/toile_web.js';
   import { t } from '../i18n/i18n.svelte.js';
+  import { chosenPlaces, type Places } from './outfit.js';
 
   interface Props {
     designs: readonly DesignSnapshot[];
@@ -20,12 +21,12 @@ outfit off.
   const uid = $props.id();
 
   /** The first of the two, while the second is not chosen yet. */
-  let pending = $state<[number | null, number | null]>([null, null]);
-  const chosen = $derived<[number | null, number | null]>(outfit.length === 2 ? [outfit[0], outfit[1]] : pending);
+  let pending = $state<Places>([null, null]);
+  const chosen = $derived(chosenPlaces(outfit, pending, designs));
   const items = $derived([{ value: '', label: t('outfit.none') }, ...designs.map((d) => ({ value: String(d.id), label: d.name }))]);
 
   function choose(place: 0 | 1, value: string) {
-    const next: [number | null, number | null] = [chosen[0], chosen[1]];
+    const next: Places = [chosen[0], chosen[1]];
     const design = value === '' ? null : Number(value);
     // Chosen for the other place: the two change places.
     if (design !== null && next[1 - place] === design) next[1 - place] = next[place];

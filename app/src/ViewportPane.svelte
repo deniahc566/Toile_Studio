@@ -312,10 +312,10 @@ follows each change by itself, so the simple pane has no Simulate button either.
           <p>{t('viewport.avatarFailed')}</p>
         </div>
       {/if}
-      {#if showCanvas && simulation?.under}
-        <!-- The inner garment of an outfit is on screen until it rests (v2 ticket 34). -->
+      {#if showCanvas && (simulation?.under || simulation?.underFailed)}
+        <!-- The inner garment of an outfit is on screen until it rests, or cannot drape (v2 ticket 34). -->
         <div class="notice" role="status">
-          <p>{t('cloth.under', { name: simulation.under })}</p>
+          <p>{simulation.label}</p>
         </div>
       {/if}
       {#if showCanvas && simulation?.error}

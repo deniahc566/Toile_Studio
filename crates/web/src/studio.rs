@@ -87,11 +87,11 @@ impl ViewportCanvas {
                     pieces.extend(inner);
                 }
                 for (index, (piece, drawn)) in pieces.iter().zip(&mut drawn).enumerate() {
+                    thicken(piece, drawn, middle);
+                    // The garment underneath is not puffed.
                     if index >= outer {
-                        thicken(piece, drawn, middle);
                         continue;
                     }
-                    thicken(piece, drawn, middle);
                     let over = covering(core, piece.piece);
                     let cover: Vec<[Vec3; 3]> = pieces
                         .iter()
@@ -107,8 +107,7 @@ impl ViewportCanvas {
                 drop(drape);
                 if let (Some(under), Some(covered)) = (&under, &covered) {
                     for (piece, drawn) in pieces.iter_mut().zip(&mut drawn).skip(outer) {
-                        under.hide(piece.piece, covered, &mut drawn.indices);
-                        under.hide(piece.piece, covered, &mut piece.indices);
+                        under.hide_piece(piece, drawn, covered);
                     }
                 }
                 self.show_drape(core, &pieces, &drawn);
