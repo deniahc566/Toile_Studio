@@ -707,6 +707,7 @@ impl View<'_> {
                     turn,
                     puff,
                     ruffle,
+                    under,
                 } => {
                     let turn = turn.as_ref().map(|t| self.number(t)).transpose()?;
                     let puff = puff.as_ref().map(|p| self.number(p)).transpose()?;
@@ -717,6 +718,7 @@ impl View<'_> {
                         turn,
                         puff,
                         ruffle.as_deref(),
+                        under.as_deref(),
                     );
                 }
                 Element::Ruffle {
@@ -1281,6 +1283,7 @@ impl View<'_> {
         turn: Option<f64>,
         puff: Option<f64>,
         ruffle: Option<&str>,
+        two_piece: Option<&str>,
     ) {
         let Some(chain) = armhole.iter().find_map(|chain| {
             chain
@@ -1303,19 +1306,52 @@ impl View<'_> {
         };
         // The pattern's lengths.
         let drafted = |edge: &str| self.pattern_edge(index, edge);
-        let (Some(cap), Some(under), Some(hem)) =
-            (drafted("capBack"), drafted("underarmBack"), drafted("hem"))
-        else {
+        let (Some(cap), Some(hem)) = (drafted("capBack"), drafted("hem")) else {
             return;
         };
         let top = cap.first().map_or(pt(0.0, 0.0), |s| s.a);
-        let underarm = cap.last().map_or(pt(0.0, 0.0), |s| s.b);
         let hem_back = hem.first().map_or(pt(0.0, 0.0), |s| s.a);
         // A turned hem (v2 ticket 25): the pattern is longer than the sleeve by the turn.
         let turned = turn.unwrap_or(0.0);
         let length = hem_back.y - top.y - turned;
-        let under: f64 = under.iter().map(Seg::length).sum::<f64>() - turned;
-        let hem_length: f64 = hem.iter().map(Seg::length).sum();
+        let mut hem_length: f64 = hem.iter().map(Seg::length).sum();
+        // The width at the underarm, half, and the length of the seam there.
+        let (upper_half, under) = match two_piece {
+            None => {
+                let Some(under) = drafted("underarmBack") else {
+                    return;
+                };
+                let underarm = cap.last().map_or(pt(0.0, 0.0), |s| s.b);
+                let under: f64 = under.iter().map(Seg::length).sum::<f64>() - turned;
+                (underarm.x.abs(), under)
+            }
+            // Two pieces (v2 ticket 35): the sleeve's widths are the sum of both.
+            Some(key) => {
+                let Some(other) = self.drafted_index(key) else {
+                    return;
+                };
+                let edge = |name: &str| self.pattern_edge(other, name);
+                let (Some(back), Some(front), Some(under_hem)) =
+                    (edge("capBack"), edge("capFront"), edge("hem"))
+                else {
+                    return;
+                };
+                let (Some(top_front), Some(from), Some(under_arm), Some(to)) = (
+                    drafted("capFront"),
+                    back.first(),
+                    back.last(),
+                    front.last(),
+                ) else {
+                    return;
+                };
+                let (Some(seam_back), Some(seam_front)) = (cap.last(), top_front.first()) else {
+                    return;
+                };
+                hem_length += under_hem.iter().map(Seg::length).sum::<f64>();
+                let round = (seam_back.b.x - seam_front.a.x).abs() + (to.b.x - from.a.x).abs();
+                (round / 2.0, length - (under_arm.b.y - top.y))
+            }
+        };
         let opening = hem_length / 2.0;
         let cuff = cuff.and_then(|cuff| {
             let index = self.drafted_index(cuff)?;
@@ -1387,6 +1423,12 @@ impl View<'_> {
                     self.path(&side(&outer[2..]), "outline", false);
                 }
                 None => self.path(&side(&outer), "outline", false),
+            }
+            // The back seam of a two-piece sleeve shows from behind.
+            if two_piece.is_some() && self.name == ViewName::Back {
+                let from = along(&flatten(&hole), 0.66);
+                let seam = [Seg::line(from, lerp(a, end, 0.62))];
+                self.path(&side(&seam), "detail", false);
             }
             if let Some((index, height)) = ruffle {
                 let flare = scale(normal, height * 0.3);
@@ -1510,7 +1552,7 @@ impl View<'_> {
             dir,
             normal,
             length: length + cuff.map_or(0.0, |c| c.1) + ruffle.map_or(0.0, |r| r.1),
-            upper: underarm.x.abs(),
+            upper: upper_half,
             opening,
             cuff: cuff.map(|c| (c.1, c.2, c.3)),
             turn,

@@ -36,7 +36,8 @@
 //! - `band`: a strip of `width` along an edge, `toward` the outside of its piece (`out`, default:
 //!   a neckband, a waistband, a standing collar) or the inside (`in`: a flat collar).
 //! - `sleeve`: the sleeve sewn to `armhole` and laid flat: its length along the fold, its hem,
-//!   its underarm seam; with `cuff` and `puff`.
+//!   its underarm seam; with `cuff` and `puff`. `under` names the under piece of a two-piece
+//!   sleeve: `piece` is then its top piece.
 //! - `gather`: a zigzag along an edge (an elastic), or `ticks` (gathered cloth).
 //! - `line`: a free path, which can take edges of the pattern.
 //! - `button`: one button, if the design has the trim `trim`.
@@ -81,6 +82,7 @@ pub(crate) const BUILT_IN: &[(&str, &str)] = &[
     ("shift-dress", include_str!("../../flats/shift-dress.json")),
     ("leggings", include_str!("../../flats/leggings.json")),
     ("waistcoat", include_str!("../../flats/waistcoat.json")),
+    ("jacket", include_str!("../../flats/jacket.json")),
     (
         "neckline-round",
         include_str!("../../flats/neckline-round.json"),
@@ -301,6 +303,8 @@ pub(crate) enum Element {
         puff: Option<Num>,
         /// The cut ruffle at the end of the sleeve.
         ruffle: Option<String>,
+        /// The under piece of a two-piece sleeve (v2 ticket 35).
+        under: Option<String>,
     },
     Ruffle {
         edge: Names,
