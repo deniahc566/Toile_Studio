@@ -1437,6 +1437,7 @@ export const vi: Record<MessageKey, string> = {
   'undo.changeDesignOption': 'Đổi tuỳ chọn thiết kế',
   'undo.changeDesignSize': 'Đổi cỡ thiết kế',
   'design.liningSlow': 'Lớp lót làm mô phỏng chậm đi tới 3 lần.',
+  'design.liningWaistcoat': 'Chưa may lót được cho áo gi-lê: lớp lót bị lộ ở thân trước. Thân sau đã may bằng vải lót.',
   'design.liningName': 'Lót {piece}',
   'design.liningFabric': 'Vải lót',
   'design.liningShorter': 'Lót cao hơn gấu',

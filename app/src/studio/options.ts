@@ -125,7 +125,12 @@ export function designOptions(host: OptionsHost, design: DesignSnapshot): Toolba
 /** The lining of a design that takes one (v2 ticket 27), in the More menu. */
 function liningOptions(host: OptionsHost, design: DesignSnapshot): ToolbarOption[] {
   const { lining } = design;
-  if (!lining) return [];
+  if (!lining) {
+    // A waistcoat takes no lining yet (v2 ticket 35): it showed through at the overlap of the
+    // fronts. The entry says why.
+    if (design.template !== 'waistcoat') return [];
+    return [{ kind: 'button', id: 'lining', more: true, label: t('undo.addLining'), note: t('design.liningWaistcoat'), disabled: true, onclick: () => {} }];
+  }
   const shorter = lining.shorter;
   const set = (next: number | null) => host.dispatch(setLining(design, next));
   if (shorter === undefined || shorter === null) {

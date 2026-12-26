@@ -2249,6 +2249,41 @@ fn the_waistcoats_front_follows_the_size_chart_until_the_user_chooses() {
     assert_eq!(chosen.project.unwrap().pieces.len(), 8);
 }
 
+/// v2 ticket 35: the waistcoat takes no lining yet (it showed through where the fronts lap).
+#[test]
+fn the_waistcoat_takes_no_lining_yet() {
+    for (chart, size) in [("vn-women", "M"), ("vn-men", "M")] {
+        let mut engine = Engine::new();
+        engine
+            .apply(Command::NewProject { name: "P".into() })
+            .unwrap();
+        engine
+            .apply(Command::AddDesign {
+                template: "waistcoat".into(),
+                size: DesignSize::Chart {
+                    chart: chart.into(),
+                    size: size.into(),
+                },
+                options: Default::default(),
+                names: names(),
+            })
+            .unwrap();
+        let snapshot = engine.snapshot();
+        assert_eq!(design(&snapshot).lining, None, "{chart}");
+        let refused = engine.apply(Command::SetDesignLining {
+            design: design(&snapshot).id,
+            shorter: Some(30.0),
+            names: BTreeMap::new(),
+            fabric_name: "Lining".into(),
+        });
+        assert_eq!(
+            refused.err(),
+            Some(CommandError::LiningNotOffered),
+            "{chart}"
+        );
+    }
+}
+
 /// v2 ticket 35: the back is cut from the lining fabric, the rest from the design's.
 #[test]
 fn the_waistcoats_back_is_cut_from_its_own_cloth() {

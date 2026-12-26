@@ -1436,6 +1436,7 @@ export const en = {
   'undo.changeDesignOption': 'Change design option',
   'undo.changeDesignSize': 'Change design size',
   'design.liningSlow': 'A lining makes the simulation up to 3 times slower.',
+  'design.liningWaistcoat': 'No lining for a waistcoat yet: it shows through at the front. The back is in lining fabric.',
   'design.liningName': '{piece} lining',
   'design.liningFabric': 'Lining',
   'design.liningShorter': 'Lining above the hem',

@@ -50,7 +50,7 @@ export async function waistcoatChecks(h) {
     return bytes;
   }
 
-  await check('v2 ticket 35, the waistcoat on the CPU: at rest with every seam closed, women and men; Add lining; tech pack and pattern PDF; axe', async () => {
+  await check('v2 ticket 35, the waistcoat on the CPU: at rest with every seam closed, women and men; no lining, and why; tech pack and pattern PDF; axe', async () => {
     const { context, page, problems } = await openPlain(() => delete Navigator.prototype.gpu, { viewport: LAPTOP, deviceScaleFactor: 1 });
     try {
       await open(page);
@@ -74,14 +74,12 @@ export async function waistcoatChecks(h) {
       await page.keyboard.press('ControlOrMeta+z');
       await rest(page, 8);
 
+      // No lining for a waistcoat yet: the More menu says why.
       await page.getByRole('button', { name: 'More', exact: true }).click();
-      await page.getByRole('button', { name: 'Add lining' }).click();
+      assert.ok(await page.getByRole('button', { name: 'Add lining' }).isDisabled());
+      await page.getByText('No lining for a waistcoat yet', { exact: false }).waitFor();
+      await shot(page, 'waistcoat-no-lining');
       await page.keyboard.press('Escape');
-      await page.waitForFunction(() => window.__toileSimulation.info().pieces > 8, null, { timeout: 120_000 });
-      const { pieces } = await info(page);
-      await rest(page, pieces);
-      await closed(page, 'women M, lined');
-      await shot(page, 'waistcoat-lined');
 
       const tech = await pdf(page, 'Export', 'Export tech pack (PDF)', 'Export tech pack');
       const pattern = await pdf(page, 'Export', 'Export pattern (PDF)', 'Export pattern');

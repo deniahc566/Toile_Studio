@@ -1470,7 +1470,7 @@ Final pictures also turn a cut edge as thick as the fabric (`hem.rs`), and a qui
 
 ## Waistcoat (v2, ticket 35)
 
-The template **Waistcoat** (Áo gi-lê): a V neck, deep armholes, five buttons, a point on each front, two welt pockets and a back in a lining fabric. Women's sizes start with princess seams, men's sizes with a plain front; **Front shape** changes this. The options are the fit, the length below the waist, the neck depth and the length of the front points. **More > Add lining** lines the fronts and the back.
+The template **Waistcoat** (Áo gi-lê): a V neck, deep armholes, five buttons, a point on each front, two welt pockets and a back in a lining fabric. Women's sizes start with princess seams, men's sizes with a plain front; **Front shape** changes this. The options are the fit, the length below the waist, the neck depth and the length of the front points. A waistcoat takes no lining yet: **Add lining** (More menu) is off and says why. With a lining, the cloth showed through at 9 points at men's XL (mostly where the two fronts lap; the limit is 3), one seam at women's S rested 1.04 mm open (limit 1 mm), and a blue corner showed at the lowest button at M.
 
 It is drafted from the dress block of the other templates (the sources are Vietnamese drafting pages that were read only in a search summary). No published waistcoat method was found: every waistcoat value is assumed, and "How it is drafted" marks each one.
 

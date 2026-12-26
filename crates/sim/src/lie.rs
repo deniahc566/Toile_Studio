@@ -427,24 +427,6 @@ pub fn lay(engine: &Engine, pieces: &mut [ClothPiece<'_>], seams: &[ClothSeam], 
     }
 }
 
-/// The fit of the pairs that agree: the worst one leaves until what is left is under 1 mm. None
-/// when half of them do not agree.
-fn fit_without_outliers(pairs: &[(DVec2, DVec2)]) -> Option<(Turn, f64)> {
-    let mut kept = pairs.to_vec();
-    loop {
-        let (turn, left) = Turn::fit(&kept)?;
-        if left < 1.0 {
-            return Some((turn, left));
-        }
-        if kept.len() <= pairs.len() / 2 {
-            return None;
-        }
-        let miss = |&(a, b): &(DVec2, DVec2)| turn.apply(a).distance(b);
-        let worst = (0..kept.len()).max_by(|&i, &j| miss(&kept[i]).total_cmp(&miss(&kept[j])))?;
-        kept.remove(worst);
-    }
-}
-
 fn lay_on(pieces: &mut [ClothPiece<'_>], lie: &Lie, folds: &mut Folds) {
     let ((upper, lower), outside, sewn) = (lie.pieces, lie.outside, &lie.pairs);
     let (above, below) = (&pieces[upper], &pieces[lower]);
@@ -460,15 +442,9 @@ fn lay_on(pieces: &mut [ClothPiece<'_>], lie: &Lie, folds: &mut Folds) {
             (pattern(above, s.upper), a.lerp(b, s.t))
         })
         .collect();
-    let Some((mut turn, mut left)) = Turn::fit(&pairs) else {
+    let Some((turn, left)) = Turn::fit(&pairs) else {
         return;
     };
-    // A lining has its piece's pattern, but a seam that runs into the hem is shorter on it, and
-    // its points then do not face each other (v2 ticket 35: the front edge of a waistcoat). The
-    // fit is made again without them.
-    if left > FIT && lie.lining {
-        (turn, left) = fit_without_outliers(&pairs).unwrap_or((turn, left));
-    }
     if left > FIT {
         return;
     }

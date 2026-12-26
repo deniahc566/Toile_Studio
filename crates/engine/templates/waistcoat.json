@@ -752,13 +752,6 @@
    "fabric": "polyester-taffeta",
    "ownFabric": true,
    "interfacing": "light",
-   "lining": {
-    "sewn": [
-     "armhole",
-     "neckline"
-    ],
-    "hem": "hem"
-   },
    "copies": [
     {
      "key": "backRight",
@@ -864,14 +857,6 @@
     "hem": 2
    },
    "interfacing": "light",
-   "lining": {
-    "sewn": [
-     "armhole",
-     "neckline",
-     "opening"
-    ],
-    "hem": "hem"
-   },
    "copies": [
     {
      "key": "frontLeft",
@@ -967,12 +952,6 @@
     "hem": 2
    },
    "interfacing": "light",
-   "lining": {
-    "sewn": [
-     "armhole"
-    ],
-    "hem": "hem"
-   },
    "copies": [
     {
      "key": "sideFrontLeft",
@@ -1068,14 +1047,6 @@
     "hem": 2
    },
    "interfacing": "light",
-   "lining": {
-    "sewn": [
-     "armhole",
-     "neckline",
-     "opening"
-    ],
-    "hem": "hem"
-   },
    "copies": [
     {
      "key": "plainFrontLeft",
