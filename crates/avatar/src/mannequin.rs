@@ -417,6 +417,9 @@ pub(crate) struct Landmarks {
     pub thigh_out: f64,
 }
 
+/// Rows (share of the way along a bone, radius in metres) and their spline's second derivatives.
+type Profile = ([[f64; 2]; 5], [[f64; 1]; 5]);
+
 /// The joints and axes of the left arm of the unit body (made once per shape).
 #[derive(Debug, Clone, PartialEq)]
 struct Arm {
@@ -432,7 +435,7 @@ struct Arm {
     radii: [f64; 2],
     /// The radius along the upper arm and along the forearm: (share of the way, metres) and the
     /// spline's second derivatives.
-    profile: [([[f64; 2]; 5], [[f64; 1]; 5]); 2],
+    profile: [Profile; 2],
 }
 
 impl Arm {
@@ -995,7 +998,7 @@ impl Shape {
     fn arm(&self, p: DVec3) -> f64 {
         let arm = &self.arm;
         // One rounded sweep along each bone, its radius a smooth curve: no ball at a joint.
-        let limb = |a: DVec3, b: DVec3, (rows, bend): &([[f64; 2]; 5], [[f64; 1]; 5])| {
+        let limb = |a: DVec3, b: DVec3, (rows, bend): &Profile| {
             let t = ((p - a).dot(b - a) / (b - a).length_squared()).clamp(0.0, 1.0);
             let [r] = spline(rows, bend, t);
             (p - a.lerp(b, t)).length() - r
