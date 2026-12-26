@@ -30,8 +30,10 @@ outfit off.
     // Chosen for the other place: the two change places.
     if (design !== null && next[1 - place] === design) next[1 - place] = next[place];
     next[place] = design;
-    pending = next;
-    if (next[0] !== null && next[1] !== null) onchange([next[0], next[1]]);
+    // With both, the project has the choice (and Undo shows in the fields).
+    const both = next[0] !== null && next[1] !== null;
+    pending = both ? [null, null] : next;
+    if (both) onchange([next[0]!, next[1]!]);
     else if (outfit.length > 0) onchange([]);
   }
 </script>

@@ -1316,6 +1316,17 @@ A project is a collection. **One design is on screen**: the 3D view, the cloth, 
 - **Numbers and limits:** see the Result in `.scratch/toile-v2/issues/12-collection.md`.
 - **Tests:** `collection/tests.rs`, `DesignStrip.test.ts`, `linesheet.test.ts`, `browser-test-collection.mjs` (`ONLY="v2 ticket 12"`).
 
+## Outfit: one garment over another (v2, ticket 34)
+
+In the collection view, **Outfit** chooses two designs: one **Underneath**, one **On top** (one command, `SetOutfit`, one undo step; saved in the file, version 29; `crates/engine/src/outfit.rs`). The outfit shows when the design on top is on screen, on that design's mannequin. The design underneath is edited on its own.
+
+- **Order of the drape:** the inner garment drapes alone, as always, and is then held still. If it has no drape, the app shows it first until it is at rest, then goes back ("Drape T-shirt first").
+- **The outer garment collides with it** through the body's distance field: the space between the body and the held cloth (plus 1.3 mm) counts as body (`crates/sim/src/under.rs`, `over`). The solver and `solver.wgsl` are the same, so a frame costs as one garment and GPU and CPU stay equal (0 m).
+- **Pressed where covered:** where the outer garment will cover it, the inner one is first pressed to the body (`press`). So a skirt on top gives a tucked T-shirt, and a T-shirt on top hangs over the skirt.
+- **Hidden in pictures:** mockups, final pictures, the 360° video, the line sheet and glTF draw the covered vertices 3 mm below the outer cloth and leave out the triangles that nobody can see (`cover`, a drawing trick). The live 3D view draws the whole pressed garment.
+- **Limits:** two garments, no more. The inner garment does not react to the outer one (no weight, no pull). No contacts between the two besides the field.
+- **Tests:** `outfit/tests.rs`, `under/tests.rs`, `crates/sim/tests/outfit.rs` (release, about 7 minutes), `browser-test-outfit.mjs` (`ONLY="v2 ticket 34"`).
+
 ## Tech pack (v2, ticket 13)
 
 **Export tech pack (PDF)** in the design editor's Export menu makes a PDF for a sample room, on A4 or Letter, in the app's language, for the design on screen: the flats (front and back), the points of measure for every size of the chart, the fabrics with their area, prints, logos, colorways, trims with quantities, the pieces with their cut count and seam allowances, and the seams of the template. Only a design on its template has one; for a detached design the dialog says so.

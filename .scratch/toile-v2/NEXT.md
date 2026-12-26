@@ -25,7 +25,7 @@ Pictures are on each branch in `.scratch/toile-v2/pictures/`.
 **26 is done on `claude/ticket-v2-26`** (file version 23; ticket 36 took 24, ticket 24 took 25). What the next tickets can reuse:
 - **27 (lining, interfacing)** is done on its branch: its Result says what is not met. A new lined template piece needs `"lining"` in the template; look at it in the app at S, M and XL (the native drape is not the app's). Pleated skirts take no lining: a plain lining under pleats needs contacts between different patterns.
 - **25 (turned edges, lapels):** a seam side can be a span of an inner line (`seam.rs`); `lie.rs` has `Between` (vertex, triangle, one-sided `LayerContact`) added through `Folds::between` and `lifted`. Any map of "this point lies on that triangle" can feed it.
-- **34 (one garment over another):** two garments share no pattern position, so it needs its own map (the rigid fit does not apply); the contacts themselves can be reused.
+- **34 (one garment over another)** is built on its branch (file version 29): the inner garment is held still in the body's distance field (`sim/src/under.rs`); its Result says what is not met (two garments only; a skirt over a tucked T-shirt takes about twice the frames; a buttoned shirt hides the T-shirt whole). A jacket (35) can use the same field.
 - Ticket 24's `LayerContact` adds `strength` and changes `solver.wgsl`: expect merge conflicts with `lie.rs` where it builds `LayerContact`.
 
 ## What was learned the hard way

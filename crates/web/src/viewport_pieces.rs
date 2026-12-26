@@ -297,7 +297,10 @@ impl ViewportCanvas {
     /// a piece in the cloth is not counted: the cloth shows it).
     #[wasm_bindgen(js_name = placedPieceCount)]
     pub fn placed_piece_count(&self) -> usize {
-        self.renderer.piece_count()
+        // Without the garment held under the cloth (v2 ticket 34): it is not waiting to be draped.
+        self.renderer
+            .piece_count()
+            .saturating_sub(self.placed.under.len())
     }
 
     /// The arrangement points where the camera shows them now, CSS px.
