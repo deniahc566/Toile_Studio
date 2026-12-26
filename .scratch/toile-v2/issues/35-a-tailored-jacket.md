@@ -66,7 +66,7 @@ Pictures in `.scratch/toile-v2/pictures/35/`: `jacket-women-S-M-XL.jpg`, `jacket
 - Native drape, S, M and XL, women and men: all at rest (frames 174 to 229), seams 0.41 to 0.48 mm open, nothing inside the body.
 - Seams: the straight ones match within 4 mm; each part of the cap is 7 mm shorter to 25 mm longer than its part of the armhole, S to XL.
 - GPU and CPU: 0 m over 30 frames (women M). The solvers did not change, and no other template's numbers changed.
-- First load: 3 307 745 bytes after gzip (limit 3 309 000, 1 255 left).
+- First load after the merge with ticket 38: 3 199 219 bytes after gzip (limit 3 309 000, 109 781 left). The merge had put it 1 901 over; the Cyrillic fonts, which no text of Toile needs, left the first load (about 112 500 bytes). The panel "How it is drafted" and its notes are a chunk of their own now, which the service worker still keeps, so that does not change the count.
 
 **How it looks.** It reads as a collarless jacket from the front, one side and the back at S, M and XL, on the mannequin and on the person model. The sleeves hang straight without a twist, and the other side (native drape) is the same. The shoulder is clean, but on men it ends in a small square corner, as a padded shoulder, and no pad is there. The back has soft diagonal folds from the armpits toward the middle of the waist, more than a tailored jacket on a form would have (see below). The women's XL has small folds at the armpit. The welts are thin and hard to see. The edges are thin (no facing), and at the neck one sees that the cloth has no thickness.
 
