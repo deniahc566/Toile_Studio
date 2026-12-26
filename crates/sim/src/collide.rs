@@ -188,7 +188,7 @@ impl Collision {
             let info = index as u32 | (piece.layer.min(toile_engine::MAX_LAYER) << 12);
             let edge = edges[index].to_bits();
             for &slot in &piece.slots {
-                let [x, y] = setup.pattern[slot as usize];
+                let [x, y] = setup.lies[slot as usize];
                 let pinned = if setup.pinned[slot as usize] {
                     1 << 16
                 } else {
@@ -411,7 +411,7 @@ fn near_seams(setup: &ClothSetup, piece_of: &[u32]) -> Vec<[[u32; 3]; NEAR_SEAMS
             sides[piece_of[s as usize] as usize].push(side);
         }
     }
-    let at = |s: u32| setup.pattern[s as usize].map(f64::from);
+    let at = |s: u32| setup.lies[s as usize].map(f64::from);
     (0..setup.vertex_count())
         .map(|slot| {
             let p = at(slot as u32);
