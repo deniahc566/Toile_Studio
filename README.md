@@ -1485,7 +1485,9 @@ It is not a blazer: there is **no collar, no lapel**, no facing, no shoulder pad
 
 The body is drafted from the block of the other templates and the sleeve from the armhole (the sources are Vietnamese drafting pages that were read only in a search summary). No published jacket method was found: the jacket's values are assumed and "How it is drafted" marks them. The two sleeve pieces are the one-piece sleeve cut along two lines, at 0.6 of the half width to the front and to the back; the under sleeve is the two ends joined under the arm. A flat names both pieces (`under` of a `sleeve`, `crates/engine/src/flat/mod.rs`).
 
-**A finer cloth that blows up starts again** (`crates/web/src/fine.rs`): the final picture carries the closed seams over at their full stiffness. On the women's XL jacket one such spring at the armpit threw the finer cloth apart (28 m/s in the first frame). Now, if a vertex of the finer cloth is faster than 10 m/s, the cloth starts again with the seams soft, as a new cloth does. No other garment changes.
+**The back is cut wider than the front** (all assumed): 1.2 cm more across at the armhole (`backAcross`), 1.5 cm more down its side seam (`backSide`), and the center back seam flares 1.5 cm at the hem (`backFlare`). The side seams keep their lengths, so the front does not change, and the flat draws one outline for both. Without sleeves the old back draped calm: the folds come from the sleeves on the raised arms, so the draft can only calm them.
+
+**A finer cloth that blows up starts again** (`crates/web/src/fine.rs`): the final picture carries the closed seams over at their full stiffness. On the women's XL jacket one such spring at the armpit threw the finer cloth apart (28 m/s in the first frame). Now, if a vertex of the finer cloth is faster than 10 m/s, the cloth starts again with the seams soft, as a new cloth does; a second time, the pictures show the coarse cloth and say so. No other garment changes.
 
 The built-in templates, details and flats go into the engine without their white space (`crates/engine/build.rs`), so that the first load stays under its limit.
 

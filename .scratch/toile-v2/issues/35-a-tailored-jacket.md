@@ -66,9 +66,21 @@ Pictures in `.scratch/toile-v2/pictures/35/`: `jacket-women-S-M-XL.jpg`, `jacket
 - Native drape, S, M and XL, women and men: all at rest (frames 149 to 221), seams 0.36 to 0.47 mm open, nothing inside the body.
 - Seams: the straight ones match within 4 mm; each part of the cap is 7 mm shorter to 25 mm longer than its part of the armhole, S to XL.
 - GPU and CPU: 0 m over 30 frames (women M). The solvers did not change, and no other template's numbers changed.
-- First load: 3 307 461 bytes after gzip (limit 3 309 000).
+- First load: 3 307 745 bytes after gzip (limit 3 309 000, 1 255 left).
 
-**How it looks.** It reads as a collarless jacket from the front, one side and the back at S, M and XL, on the mannequin and on the person model. The sleeves hang straight without a twist, and the other side (native drape) is the same. The shoulder is clean, but on men it ends in a small square corner, as a padded shoulder, and no pad is there. The upper back has soft diagonal wrinkles from the armpits, more on women's M and XL than on a tailored jacket. The women's XL has small folds at the armpit. The welts are thin and hard to see. The edges are thin (no facing), and at the neck one sees that the cloth has no thickness.
+**How it looks.** It reads as a collarless jacket from the front, one side and the back at S, M and XL, on the mannequin and on the person model. The sleeves hang straight without a twist, and the other side (native drape) is the same. The shoulder is clean, but on men it ends in a small square corner, as a padded shoulder, and no pad is there. The back has soft diagonal folds from the armpits toward the middle of the waist, more than a tailored jacket on a form would have (see below). The women's XL has small folds at the armpit. The welts are thin and hard to see. The edges are thin (no facing), and at the neck one sees that the cloth has no thickness.
+
+**The back (second round).** The first build had cross folds pooling at the back waist on women and a line across the back at the chest on men.
+- Girths (draped, half of the body, women M, cm): the back's cloth is 48.0 at the bust on a body of 44.8, 42.8 at the waist on 36.0, 49.2 at the hem on 45.3. Men M: 50.2 on 47.6, 47.1 on 40.4, 50.5 on 47.2. The cloth keeps its length along the thread (0.999 to 1.000). So it is not tight at the waist or over the seat.
+- The same body pieces without the sleeves drape calm, with the soft woven of a sleeved garment too; with the sleeves and the fabric's own stiffness it is much worse. The sleeves on the raised arms drag the back.
+- A shorter sleeve (40 cm), a lower cap, a shallower armhole, a longer back above the waist and a turned sleeve placement did not take the folds away. A raised underarm and a straight center back did not either. The drape is sensitive to where it starts, so small differences between tries mean little. A vent was not tried (it needs new seams).
+- Kept: the back 1.2 cm wider across, 1.5 cm wider down its side seam, the center back flared 1.5 cm at the hem (assumed). On the native drape, the mean angle between the back's cloth and the body from the waist to the bust went from 21 to 25 degrees to 19 on women, and at the waist from 25 to 27 to 24; on men it did not fall (12 to 15), but the line across the chest is gone. The pictures show the change; this number only partly does.
+- The front pieces are the same to 0.0001 mm in width, height and area (S, M, XL, women and men); the sleeve's pieces are 1 to 3 mm wider.
+- **Still there:** the two diagonal folds from the armpits.
+
+**Review fixes (same round).** The restart of a blown finer cloth never worked without WebGPU (the old cloth's end cleared the new one: the pictures showed the coarse cloth); fixed, and the browser check now sees it. A short body below the waist with a deep neck failed to draft (the second button went below zero); fixed, with a test of every slider's ends for the jacket and the waistcoat. The buttons are 8.5 cm apart, as the note now says.
+
+**The blow-up itself (not fixed).** A closed seam spring at its full stiffness (4 600 N/m) on vertices of about 10 mg diverges in the CPU solver at the finer mesh's armpit. A fix to try in the solver: carry the seam's softening ramp over with the drape, or limit a seam spring's stiffness by its lighter vertex's mass over the substep squared. It would change other drapes, so it needs its own ticket.
 
 **Not met (stage B and later).** No lapel, no collar, no facing, no lining, no shoulder pad, no vent, no elbow shaping, no sleeve buttons, no pocket bags, no patch pockets. Outfit (over a shirt) was not looked at. Not checked by a person who sews jackets; the Vietnamese words need the user's review. Not tried on an iPad or in Safari.
 
