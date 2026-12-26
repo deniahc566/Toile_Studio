@@ -1476,8 +1476,8 @@ A woven hardly stretches (cotton poplin: 3 100 N/m along the warp), and a mesh o
 - Only the triangles and the bending hinges take these numbers. Shear, mass, friction, seams and layer contacts stay the fabric's.
 - A piece with a pressed fold (a turned hem) keeps its own stretch: with the softer one the folded layers did not come to rest.
 - Knits and garments without sleeves drape bit for bit as before. The solvers did not change, so CPU and GPU read the same setup.
-- The fit map measures the stretch from the positions. Where the body forces the cloth to stretch, that is the geometry's; under its own weight a sleeved woven now stretches a little more (up to 2.5 % at the armholes, about 1 % before).
-- Test: `tests/shirts.rs` (`upper_back_is_smooth`), the plain shirt, women and men, S to XL.
+- **Judging fit.** The fit map reads the stretch from the positions (`strain.rs`), not from a stiffness, and Toile has no pressure or tension value and no fit warning. Where the body forces the cloth to stretch, a shirt that is too small reads about as it did with the fabric's own stiffness: a fitted S on the body of an L (women, poplin) gives a mean of 1.7 % at the chest (before 1.9 %) and 1.5 % at the upper arm (before 1.4 %), one that fits 0.3 %. Two differences: the sewn seams now close (a shirt far too small showed open sleeve seams before, up to 21 mm), and one case reads less at the chest (below). A shirt that fits now reads a little more than before under its own weight (chest 0.3 % instead of 0.1 %). The finer cloth of a final picture is built by the same setup, so it has the same numbers.
+- Tests: `tests/shirts.rs`: `upper_back_is_smooth` (the plain shirt, women and men, S to XL) and `a_shirt_two_sizes_too_small_reads_as_too_small`.
 
 ## Input rules (Apple Pencil, touch, mouse)
 

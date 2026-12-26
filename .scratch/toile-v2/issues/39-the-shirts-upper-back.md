@@ -36,3 +36,29 @@
 **Unchanged, checked bit for bit:** the sleeveless shirt, the sleeveless shift dress, the A-line skirt, and the T-shirt and shift dress (knits), women's M. So the T-shirt's own folds at the back are not remedied.
 
 **Not met or not checked:** the time to rest at two sizes (above); the app's renderer was looked at for women's M regular only; on the GPU the shirt matched the CPU (0 m, 40 frames, in the browser check of ticket 07, which then failed on a browser storage write error; its screenshots of the GPU view came out blank); the camp collar of ticket 25 and the collar asymmetry of ticket 38 were not tried again.
+
+## Fit judging with the eased cloth (2026-12-26)
+
+The fit map reads strain from the positions only (not from the fabric's or the setup's stiffness); Toile shows no pressure or tension value and has no fit warning. Measured on native CPU drapes, before (the fabric's own stiffness) and after. "Chest": the body pieces within 3 cm of the chest's height, mean strain and the share over 3 % ("tight"). "Arm": the sleeve round the upper arm. Poplin, women, unless said:
+
+| shirt on body | chest before / after | arm before / after | widest open seam before / after |
+|---|---|---|---|
+| M on M | 0.1 % / 0.2 % | 0.2 % / 0.3 % | 0.6 / 0.5 mm |
+| M on XL | 0.3 % / 0.4 % | 0.3 % / 0.6 % | 0.8 / 0.5 mm |
+| S on L, regular | 0.4 % / 0.4 % | 0.3 % / 0.6 % | 1.3 / 0.5 mm |
+| S on L, fitted | 1.9 % (14 % tight) / 1.7 % (14 %) | 1.4 % / 1.5 % | 2.8 / 0.5 mm |
+| S on XL, regular | **2.5 % (37 % tight) / 1.9 % (9 %)** | 0.4 % / 0.7 % | 2.2 / 0.5 mm |
+| S on XL, regular, denim | 2.3 % (25 %) / 2.2 % (25 %) | 0.4 % / 1.0 % | 1.6 / 0.5 mm |
+| S on XL, fitted | 5.3 % (93 %) / 5.7 % (98 %) | 5.7 % / 6.1 % | 3.7 / 0.7 mm |
+| M on XL, men | 0.3 % / 0.6 % | 3.4 % / 2.9 % | 11.4 / 0.5 mm |
+| S on XL, men, regular | 1.2 % / 1.6 % | 7.7 % / 7.9 % | 3.5 / 0.6 mm |
+| S on XL, men, fitted | 5.1 % (100 %) / 5.3 % (99 %) | 15.0 % / 16.3 % | 21.1 / 1.1 mm |
+
+The front closure gapes 0.4 to 0.8 mm before and after in every case (buttons are a sewn seam, so the map and the view cannot show a button that would pull open).
+
+- A too-small shirt does not read as fitting. The one weaker reading is a regular women's S on an XL at the chest (bold): the mean sits at the 3 % "tight" limit, so the share over it falls from 37 % to 9 %. The same shirt still shows 19 % of its cloth tight and 6 % too tight (before 25 % and 1 %).
+- What is lost: the open sleeve seams that a shirt far too small showed. They came from the seam springs losing against the stiff cloth, not from the fit.
+- **Tried and not used:** a hardening of the eased cloth past 2 to 5 % strain (the knit's hardening, the same on CPU and GPU). At 3 to 4 % it gave the chest reading back (32 to 38 % tight) and reopened the seams in part, but the women's L collar test failed (the free edge 0.9 mm over the cloth, limit 1 mm) at 3, 4 and 5 %, and the upper-back limits failed at 3 % and 5 %. A higher cap (700 N/m) did not give the chest reading back (9 %).
+- **Test:** `a_shirt_two_sizes_too_small_reads_as_too_small`.
+- **Final picture** (the app, WebGPU SwiftShader, finer cloth, 16 samples, women's M): `../pictures/39/final-M.jpg`, front and back; the back stays smooth. The finer cloth is built by the same setup.
+- **Ticket 07's shirt-card browser check**, run again alone: passed (GPU against CPU 0 m over 40 frames). The storage error of the first run did not come back.
