@@ -129,6 +129,7 @@ pub fn piece(
         layer: 0,
         elastic: Vec::new(),
         interfacing: Vec::new(),
+        on_arm: false,
     }
 }
 
