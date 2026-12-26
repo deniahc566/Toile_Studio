@@ -81,6 +81,17 @@ describe('Seams', () => {
     expect(seams.deleteSelected(), 'nothing is selected now').toBe(false);
   });
 
+  it('folds a seam as one undo step (v2 ticket 25)', async () => {
+    const { engine, seams, command } = await setup();
+    seams.sew(command);
+    const id = seams.list[0].id;
+    expect(seams.setFold(id, -180)).toBe(true);
+    expect(seams.list[0].fold).toBe(-180);
+    expect(engine.snapshot?.undo).toBe('undo.setSeamFold');
+    engine.dispatch({ type: 'undo' });
+    expect(seams.list[0].fold).toBe(0);
+  });
+
   it('Delete deletes the selected seams when no piece is selected; Esc clears the selection', async () => {
     const { seams, command } = await setup();
     seams.sew(command);

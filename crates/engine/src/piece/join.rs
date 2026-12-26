@@ -376,6 +376,7 @@ impl Piece {
                     || kept(i)
                     || kept(j)
                     || self.internal_lines[i].fold_angle() != self.internal_lines[j].fold_angle()
+                    || self.internal_lines[i].turned() != self.internal_lines[j].turned()
                     || self.internal_lines[i].elastic() != self.internal_lines[j].elastic()
                 {
                     continue;

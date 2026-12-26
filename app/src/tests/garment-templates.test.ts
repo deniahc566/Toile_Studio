@@ -43,7 +43,7 @@ describe('the garment templates', () => {
     const design = () => shownDesign(engine.snapshot!.project!.designs)!;
     expect(design().attach.map((a) => [a.kind, a.detail, a.offered.length])).toEqual([
       ['neckline', 'neckline-round', 7],
-      ['armhole', 'sleeve-sleeveless', 8],
+      ['armhole', 'sleeve-sleeveless', 9],
       // v2 ticket 18: the side slits, the ruffle on the hem and the two pockets.
       ['side', null, 1],
       ['hem', null, 1],

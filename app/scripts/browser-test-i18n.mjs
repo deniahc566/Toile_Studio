@@ -121,6 +121,16 @@ export async function clipped(page) {
 }
 
 export async function i18nChecks({ check, openApp, waitForStatus, url, axe, shot, canvasInfo, pageXY, afterFrames }) {
+  /** Zooms out five steps and takes the Draw piece tool; the canvas as it then is. */
+  async function zoomOutToDraw(page) {
+    // The File menu that closes fades out over the canvas: a click then goes to it (as in drawPiece).
+    await page.waitForFunction(() => !document.querySelector('[role="menu"]') && getComputedStyle(document.body).pointerEvents !== 'none');
+    for (let i = 0; i < 5; i++) await page.keyboard.press('-');
+    await page.keyboard.press('p');
+    await afterFrames(page);
+    return canvasInfo(page);
+  }
+
   const fragments = await englishFragments();
 
   /**
@@ -193,9 +203,7 @@ export async function i18nChecks({ check, openApp, waitForStatus, url, axe, shot
     await waitForStatus(page, '0 chi tiết');
     await page.waitForFunction(() => document.querySelector('canvas')?.dataset.zoom, null, { timeout: 10_000 });
     // Draw a piece: its default name is Vietnamese ("Chi tiết 1").
-    for (let i = 0; i < 5; i++) await page.keyboard.press('-');
-    await page.keyboard.press('p');
-    const info = await canvasInfo(page);
+    const info = await zoomOutToDraw(page);
     const points = [[0, 0], [100, 0], [100, 150], [0, 150]];
     await page.mouse.click(...pageXY(info, points[0]));
     await assertNoEnglish(page, fragments, 'Draw piece hint');
@@ -283,9 +291,7 @@ export async function i18nChecks({ check, openApp, waitForStatus, url, axe, shot
         await waitForStatus(page, '0 chi tiết');
         // A piece, selected: the inspector shows its sections and their buttons.
         await page.waitForFunction(() => document.querySelector('canvas')?.dataset.zoom, null, { timeout: 10_000 });
-        for (let i = 0; i < 5; i++) await page.keyboard.press('-');
-        await page.keyboard.press('p');
-        const info = await canvasInfo(page);
+        const info = await zoomOutToDraw(page);
         for (const point of [[0, 0], [100, 0], [100, 150], [0, 0]]) await page.mouse.click(...pageXY(info, point));
         await waitForStatus(page, '1 chi tiết');
         // Ticket 62: the inspector (a sheet under 1200 px) and the Settings panel are checked too.

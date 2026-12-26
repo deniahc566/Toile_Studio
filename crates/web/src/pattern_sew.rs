@@ -90,6 +90,8 @@ export interface SeamSnapshot {
   unequal: boolean;
   /** True if the seam's two sides are on folded pieces, so the mirror of the seam is sewn too (ticket 36): the same edges on the other side of the fold lines. */
   mirrorSewn: boolean;
+  /** The fold angle of the seam (v2 ticket 25), degrees: 0 is flat, negative turns a facing inside. */
+  fold: number;
 }
 
 /** What a click with the Sew tool did: picked side A, added segments to side A, picked the first point of a side, made a seam (send the command), or nothing. */

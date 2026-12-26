@@ -48,6 +48,8 @@ pub fn add_piece_folds(
     let turn = if placement.flip { -1.0 } else { 1.0 };
     let mesh = cloth.mesh;
     let mut straight = Vec::new();
+    // The lines that turn a part back onto the piece (a turned hem).
+    let mut turned = Vec::new();
     // The mesh's constraint lines are the internal lines of the geometry, in order, then the
     // lines of its pleats.
     for (full, vertices) in geometry.internal_lines.iter().zip(&mesh.constraints) {
@@ -66,6 +68,9 @@ pub fn add_piece_folds(
             && let Some((a, b)) = ends_of_straight(&full.path)
         {
             straight.push(FoldLine { a, b, angle });
+            if piece.internal_line(full.line).is_some_and(|l| l.turned()) {
+                turned.push((a, (b - a).normalize()));
+            }
         }
     }
     // The edge of the pressed pleats and the way down from it.
@@ -160,6 +165,18 @@ pub fn add_piece_folds(
         folds.lifts.push((index, lifts.collect()));
     }
     for &contact in &shape.contacts {
+        let mut contact = contact;
+        // The layers of a turned part are held by soft contacts, as a piece that lies on another
+        // one: at the whole stiffness a sleeve with a turned hem stayed caught under the arm, its
+        // seam 3 cm open. Those of the other folds of the piece (a pleat) stay as they are.
+        let across = turned.iter().any(|&(a, along)| {
+            let side = |v: u32| along.perp_dot(points[v as usize] - a);
+            let under = contact.triangle.iter().map(|&v| side(v)).sum::<f64>() / 3.0;
+            side(contact.vertex) * under < 0.0
+        });
+        if across && !folds.firm {
+            contact.strength *= crate::lie::STIFFNESS;
+        }
         folds.contacts.push((index, contact));
         if pressed.is_some() {
             // The same from the other side: it pulls the two layers together.

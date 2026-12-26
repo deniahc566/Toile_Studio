@@ -47,7 +47,7 @@ Industry terms are technical nouns in STE. Use these spellings and meanings only
 | pleat | A fold of fabric held at the top |
 | fold line | A line where the fabric folds; a piece can be mirrored on it |
 | internal line | A line inside a piece (for darts, folds, placement) |
-| fold angle | How far the fabric folds at an internal line: 0° is flat, 180° is folded flat |
+| fold angle | How far the fabric folds at an internal line or a seam (a facing turned in): 0° is flat, 180° is folded flat |
 | right side, wrong side | The face of the fabric that shows on the garment, and the face inside |
 | grainline | The direction of the warp on a piece |
 | warp, weft, bias | Lengthwise yarns, crosswise yarns, 45 degrees between them |
@@ -304,6 +304,7 @@ No Vietnamese source was checked (the pages on these terms were not reached): th
 | puff (how much the cap is gathered) | độ phồng | plain words |
 | eased (a seam whose sides differ by plan: the cap of a sleeve), stretched (a rib band shorter than its neckline) | nhún, kéo giãn | "nhún" is the sewing word for ease and gathers; no source checked |
 | planned ease | độ nhún theo kế hoạch | plain words |
+| turned hem | gấu lật | common word |
 | hem, waist (the other kinds of attach point) | gấu, eo | common words ("lai" is the southern word for the hem: one word in the app) |
 | Remove (a detail), None | Bỏ, Không có | common words |
 | More (the toolbar menu with the options of a detail) | Thêm | common word |

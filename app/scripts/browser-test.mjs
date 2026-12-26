@@ -1666,6 +1666,7 @@ try {
   await (await import('./browser-test-grading.mjs')).gradingChecks({ check, openPlain, url, openDrawing, drawPiece, waitForStatus, canvasInfo, pageXY, shot, axe, setField, undoLabel, afterFrames }); // v2 ticket 33
   await (await import('./browser-test-lining.mjs')).liningChecks({ check, openPlain, url, axe, shot }); // v2 ticket 27
   await (await import('./browser-test-pockets.mjs')).pocketChecks({ check, openPlain, url, openDrawing, drawPiece, waitForStatus, canvasInfo, pageXY, shot, axe, setField, undoLabel, afterFrames }); // v2 ticket 26
+  await (await import('./browser-test-turned.mjs')).turnedChecks({ check, openPlain, url, shot, axe, setField, undoLabel, afterFrames }); // v2 ticket 25
   await meshChecks({ check, openDrawing, drawPiece, waitForStatus, canvasInfo, pageXY, grab, near, shot, axe, afterFrames }); // ticket 11: browser-test-mesh.mjs
   await (await import('./browser-test-arrange.mjs')).arrangeChecks({ check, openDrawing, drawPiece, waitForStatus, afterFrames, decodePng, shot, axe, waitForSaved, setField, undoLabel }); // ticket 14
   await (await import('./browser-test-sim.mjs')).simulationChecks({ check, openDrawing, drawPiece, waitForStatus, afterFrames, decodePng, shot, axe }); // ticket 13

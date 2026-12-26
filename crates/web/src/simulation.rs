@@ -250,8 +250,16 @@ fn pressed_of(piece: &Piece) -> Vec<PleatId> {
 /// The fold lines of the cloth's pieces (v2 ticket 23): their creases, and the folded start of the
 /// flat folds that go across their piece. Not on a collar: it is held in its own shape round the
 /// neck (v2 ticket 21), which a folded start would put back flat.
-fn add_folds(core: &toile_engine::Engine, avatar: &Avatar, pieces: &mut [ClothPiece<'_>]) -> Folds {
-    let mut folds = Folds::default();
+fn add_folds(
+    core: &toile_engine::Engine,
+    avatar: &Avatar,
+    pieces: &mut [ClothPiece<'_>],
+    firm: bool,
+) -> Folds {
+    let mut folds = Folds {
+        firm,
+        ..Folds::default()
+    };
     for (index, cloth) in pieces.iter_mut().enumerate() {
         if core.worn(cloth.piece).is_none()
             && let Some(piece) = core.piece(cloth.piece)
@@ -437,11 +445,12 @@ impl ViewportCanvas {
         &self,
         core: &toile_engine::Engine,
         mut pieces: Vec<ClothPiece<'_>>,
+        firm: bool,
         inner: Option<&Drape>,
     ) -> (ClothSetup, usize, Option<(Under, Arc<Body>)>) {
         let seams = cloth_seams(core, &pieces);
         unpin_sewn(&mut pieces, &seams);
-        let mut folds = add_folds(core, &self.avatar, &mut pieces);
+        let mut folds = add_folds(core, &self.avatar, &mut pieces, firm);
         // A pocket or a facing lies on the piece it is sewn to (v2 ticket 26).
         toile_sim::lay(core, &mut pieces, &seams, &mut folds);
         let mut setup = ClothSetup::folded(&pieces, &seams, &folds)
@@ -510,10 +519,11 @@ impl ViewportCanvas {
                 self.cloth_piece(core, built, mesh, u64::MAX - i as u64)
             })
             .collect();
+        // It goes on from the drape: a turned hem is held firmly in it (v2 ticket 25).
         let inner = self.sim.under.as_ref().map(|under| under.stamp);
         let drapes = engine.drapes.borrow();
         let inner = drapes.values().find(|d| Some(d.stamp) == inner);
-        let (setup, _, _) = self.setup_of(core, pieces, inner);
+        let (setup, _, _) = self.setup_of(core, pieces, true, inner);
         let (mut state, _) = carry_state(drape.0, drape.1, &setup, &[]);
         setup.put_back(&mut state);
         Ok((setup, state))
@@ -709,6 +719,8 @@ fn same_seams_redrafted(old: &[SewnSeam], new: &[SewnSeam]) -> bool {
                 && a.b.piece == b.b.piece
                 && a.a.mirrored == b.a.mirrored
                 && a.b.mirrored == b.b.mirrored
+                // Another fold starts from the placement: a drape cannot turn a facing inside.
+                && a.fold == b.fold
         })
 }
 
@@ -840,7 +852,7 @@ impl ViewportCanvas {
         crate::outfit::forget_stale(&engine.core.borrow(), &mut engine.drapes.borrow_mut());
         let drapes = engine.drapes.borrow();
         let inner = drapes.values().find(|d| Some(d.stamp) == under_stamp);
-        let (setup, seams, under) = self.setup_of(core, pieces, inner);
+        let (setup, seams, under) = self.setup_of(core, pieces, false, inner);
         drop((drapes, meshes));
 
         self.clear_cloth();
@@ -1526,7 +1538,7 @@ mod tests {
             let cloth = ClothPiece::placed_in(&core, id, &mesh, 1, &avatar).unwrap();
             let start = cloth.positions.clone();
             let mut pieces = [cloth];
-            let folds = add_folds(&core, &avatar, &mut pieces);
+            let folds = add_folds(&core, &avatar, &mut pieces, false);
             assert_eq!(folds.creases.is_empty(), worn, "{name}");
             if worn {
                 assert_eq!(pieces[0].positions, start, "{name}");
@@ -1703,6 +1715,7 @@ mod tests {
             b,
             reversed: true,
             origin: SeamOrigin::Project(SeamId(id)),
+            fold: 0.0,
         };
         let old = [seam(5, span(1, 1, 2), span(2, 3, 4))];
         let remade = [seam(5, span(1, 11, 12), span(2, 13, 14))];
@@ -1717,6 +1730,10 @@ mod tests {
             &[seam(5, span(1, 11, 12), span(3, 13, 14))]
         ));
         assert!(!same_seams_redrafted(&old, &[remade[0], remade[0]]));
+        // Another fold angle.
+        let mut turned = remade[0];
+        turned.fold = -180.0;
+        assert!(!same_seams_redrafted(&old, &[turned]));
     }
 
     #[test]

@@ -1051,6 +1051,17 @@ The A-line skirt takes **box pleats** from the Details list: 2 a quarter, presse
 
 Numbers and pictures: the Result in `.scratch/toile-v2/issues/24-pressed-pleats.md`.
 
+## Turned edges (v2, ticket 25)
+
+- **Turned hem.** The T-shirt, shirt and dress take **Short, turned hem** for the sleeve, and the A-line skirt takes **Turned hem** (not with side slits, inseam pockets, pleats or a lining). The height is the option (sleeve 2 to 4 cm, skirt 3 to 7 cm). The piece is cut longer, a fold line at 180° turns the end up on the outside, and it lies on the garment, showing the wrong side of the cloth. The two layers of that fold only are held by soft contacts (at full stiffness a turned sleeve could stay caught under the arm).
+- **Finer cloth of a final picture.** It goes on from the drape, and holds a turned hem firmly (`Folds::firm`): with the soft contacts the hem of the skirt crumpled in it.
+- **Fold angle of a seam.** In Advanced, a selected seam between two pieces has a **Fold angle** (0 to 180°) and a side, inside or outside: a facing turned in along a neckline. One undo step, saved on the seam (file version 26), kept when the design is drafted again. The solver makes a crease across the seam from the same records as a fold line, and from 172° on the seam alone says which piece lies inside, wherever the two are placed.
+- **Flats and tech pack** draw the finished length with the turned band.
+- **No lapel.** A camp collar with lapels was built and taken out: its back did not read as a collar at size M (the Result in the ticket).
+- **Tests:** engine (`seam.rs`, `design/tests.rs`), sim (`tests/turned.rs`, `tests/pockets.rs`), app (`seams.test.ts`), browser (`browser-test-turned.mjs`).
+
+Numbers, pictures and what is not met: the Result in `.scratch/toile-v2/issues/25-turned-edges-and-lapels.md`.
+
 ## Export glTF (ticket 20)
 
 ```

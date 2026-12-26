@@ -248,9 +248,10 @@ impl Project {
                 self.apply_fold(command, ids)
             }
             // Seams (ticket 10): seam.rs.
-            Command::AddSeam { .. } | Command::FlipSeam { .. } | Command::DeleteSeams { .. } => {
-                self.apply_seam(command, ids)
-            }
+            Command::AddSeam { .. }
+            | Command::FlipSeam { .. }
+            | Command::SetSeamFold { .. }
+            | Command::DeleteSeams { .. } => self.apply_seam(command, ids),
             // Darts and pleats (ticket 47): darts.rs.
             darts @ (Command::AddDart { .. }
             | Command::SetDart { .. }

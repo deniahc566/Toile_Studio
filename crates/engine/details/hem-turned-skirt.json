@@ -1,0 +1,35 @@
+{
+  "format": "toile-detail",
+  "formatVersion": 1,
+  "id": "hem-turned-skirt",
+  "version": 1,
+  "attach": "hem",
+  "for": ["a-line-skirt"],
+  "notWith": ["slit-side-skirt", "pocket-inseam-skirt", "pleats-box-skirt", "pleats-knife-skirt", "lining"],
+  "sources": {},
+  "options": [
+    {"name": "turnUp", "min": 3, "max": 7, "default": 4, "step": 0.5, "handle": {"edge": ["skirtFront.hem", "skirtFrontElastic.hem"], "at": 0.5}}
+  ],
+  "set": [
+    {"name": "hemTurn", "value": "turnUp", "source": {"ref": "assumed", "note": "the skirt is cut longer by the turn"}},
+    {"name": "hemTuck", "value": "turnUp * flare / (hemLength - hipDepth) - 0.3", "source": {"ref": "assumed", "note": "the turned-up part is the mirror image of the side above the fold, 3 mm wider so that it goes round the skirt"}}
+  ],
+  "points": [
+    {"name": "Tc", "x": 0.05, "y": "hemLength", "source": {"ref": "assumed", "note": "the fold, on the finished hem"}},
+    {"name": "Ts", "x": "hemQuarter + pleatSpread", "y": "hemLength", "source": {"ref": "assumed", "note": "the side at the finished hem: the fold"}},
+    {"name": "Te", "x": "hemQuarter + pleatSpread - 0.05", "y": "hemLength", "source": {"ref": "assumed", "note": "the fold, on the finished hem"}}
+  ],
+  "splice": [
+    {"piece": "skirtFront", "edge": "side", "through": ["Hp", "Ts"]},
+    {"piece": "skirtBack", "edge": "side", "through": ["Hp", "Ts"]},
+    {"piece": "skirtFrontElastic", "edge": "side", "through": ["Hp", "Ts"]},
+    {"piece": "skirtBackElastic", "edge": "side", "through": ["Hp", "Ts"]}
+  ],
+  "marks": [
+    {"on": "skirtFront", "through": ["Tc", "Te"], "fold": 180, "turned": true},
+    {"on": "skirtBackRight", "through": ["Tc", "Te"], "fold": 180, "turned": true},
+    {"on": "skirtBackLeft", "through": ["Tc", "Te"], "fold": 180, "turned": true},
+    {"on": "skirtFrontElastic", "through": ["Tc", "Te"], "fold": 180, "turned": true},
+    {"on": "skirtBackElastic", "through": ["Tc", "Te"], "fold": 180, "turned": true}
+  ]
+}

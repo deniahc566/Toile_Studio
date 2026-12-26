@@ -110,6 +110,14 @@ const BUILT_IN: &[(&str, &str)] = &[
         include_str!("../../details/sleeve-puff.json"),
     ),
     (
+        "sleeve-turned",
+        include_str!("../../details/sleeve-turned.json"),
+    ),
+    (
+        "hem-turned-skirt",
+        include_str!("../../details/hem-turned-skirt.json"),
+    ),
+    (
         "sleeve-cuff",
         include_str!("../../details/sleeve-cuff.json"),
     ),

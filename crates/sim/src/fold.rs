@@ -323,6 +323,28 @@ pub struct Folds {
     /// Vertices (piece, mesh vertex) that rest this much farther from the body, m: they lie on
     /// another piece.
     pub lifted: Vec<(usize, u32, f32)>,
+    /// The creases along seams with a fold angle (v2 ticket 25, [`crate::lie`]).
+    pub turns: Vec<SeamCrease>,
+    /// True for a cloth that goes on from a drape (the finer cloth of a picture): the contacts of
+    /// a turned hem are as firm as any other. Set it before the pieces' folds are added.
+    pub firm: bool,
+}
+
+/// A crease across a seam: on the edge `edge` of one piece of the cloth, with the vertex beside it
+/// in that piece and the one beside the sewn edge in the other piece. Pieces are indices into the
+/// pieces of the cloth, vertices mesh vertices of their piece.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SeamCrease {
+    pub base: usize,
+    /// The edge and the vertex opposite it, `(edge[0], edge[1], beside)` counterclockwise seen
+    /// from the right side of the base.
+    pub edge: [u32; 2],
+    pub beside: u32,
+    pub turned: usize,
+    pub across: u32,
+    /// Radians, positive toward the base's right side.
+    pub angle: f32,
+    pub strength: f32,
 }
 
 /// A vertex of a layer and a triangle of the layer next to it (mesh vertex indices).

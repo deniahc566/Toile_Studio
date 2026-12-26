@@ -201,6 +201,8 @@ export type Command =
   /** Sew two edges (ticket 10): a new seam with the next free tag. The engine chooses the direction of side B; flipSeam changes it. */
   | { type: "addSeam"; a: EdgeSpan; b: EdgeSpan }
   | { type: "flipSeam"; seam: SeamId }
+  /** The fold angle of a seam (v2 ticket 25), degrees: positive toward the right side; -180 turns a facing to the inside. */
+  | { type: "setSeamFold"; seam: SeamId; angle: number }
   | { type: "deleteSeams"; seams: SeamId[] }
   /** An internal line through the points, in order (2 or more), inside the piece or on its outline. Its points and segments take the point and segment commands above; deletePoints deletes a line with fewer than 2 points left. */
   | { type: "addInternalLine"; piece: PieceId; points: Point[] }
