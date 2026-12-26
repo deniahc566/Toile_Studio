@@ -708,6 +708,7 @@ fn flat(piece: PieceId, mesh: &Mesh, offset: f64, fabric: Fabric) -> ClothPiece<
         layer: 0,
         elastic: Vec::new(),
         interfacing: Vec::new(),
+        on_arm: false,
     }
 }
 

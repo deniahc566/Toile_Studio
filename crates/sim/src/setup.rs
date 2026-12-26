@@ -249,6 +249,58 @@ pub struct ClothPiece<'a> {
     /// What its interfacing adds to each triangle of the mesh (v2 ticket 27,
     /// [`crate::interfacing`]); empty: none.
     pub interfacing: Vec<Added>,
+    /// It is placed on an arm: a sleeve or a part of one (v2 ticket 39, see [`SLEEVED_STRETCH`]).
+    pub on_arm: bool,
+}
+
+/// A woven garment with sleeves (v2 ticket 39). A woven hardly stretches (cotton poplin:
+/// 3 100 N/m along the warp), and a mesh of 2 cm triangles of such cloth cannot take the round of
+/// the back between the armholes: it stays in sharp folds, the left side unlike the right. Its
+/// pieces drape with a stretch stiffness of at most [`SLEEVED_STRETCH`] and a bending stiffness of
+/// at least [`SLEEVED_BEND`] (warp, weft): cloth that lies smooth, as a pressed shirt does. Both
+/// numbers are chosen by the drape, not measured. The shear, the mass, the friction and the
+/// seams stay the fabric's. A knit (at most [`WOVEN_STRETCH`]), and any garment without a sleeve,
+/// drapes as its fabric says.
+pub const SLEEVED_STRETCH: f32 = 300.0;
+/// N·m, warp and weft.
+pub const SLEEVED_BEND: [f32; 2] = [5.0e-5, 3.2e-5];
+/// A fabric stiffer than this along a thread, N/m, is a woven here (the knits of the presets are
+/// at most 1 230).
+const WOVEN_STRETCH: f32 = 1500.0;
+
+/// The fabric of a piece's triangles and bending hinges.
+fn draped(fabric: &Fabric, sleeved: bool) -> Fabric {
+    if !sleeved || fabric.stretch_warp.max(fabric.stretch_weft) <= WOVEN_STRETCH {
+        return *fabric;
+    }
+    Fabric {
+        stretch_warp: fabric.stretch_warp.min(SLEEVED_STRETCH),
+        stretch_weft: fabric.stretch_weft.min(SLEEVED_STRETCH),
+        bend_warp: fabric.bend_warp.max(SLEEVED_BEND[0]),
+        bend_weft: fabric.bend_weft.max(SLEEVED_BEND[1]),
+        ..*fabric
+    }
+}
+
+/// Which pieces are part of a garment with a sleeve: a piece on an arm, and every piece that
+/// seams join to one.
+fn sleeved(pieces: &[ClothPiece<'_>], seams: &[ClothSeam]) -> Vec<bool> {
+    let mut sleeved: Vec<bool> = pieces.iter().map(|p| p.on_arm).collect();
+    loop {
+        let mut grew = false;
+        for seam in seams {
+            let (a, b) = (seam.a.piece, seam.b.piece);
+            if let (Some(&x), Some(&y)) = (sleeved.get(a), sleeved.get(b))
+                && x != y
+            {
+                (sleeved[a], sleeved[b]) = (true, true);
+                grew = true;
+            }
+        }
+        if !grew {
+            return sleeved;
+        }
+    }
 }
 
 /// An elastic's stiffness along its edge, N/m (on the Green strain): a soft knit elastic, about
@@ -358,6 +410,9 @@ impl<'a> ClothPiece<'a> {
             layer: piece.layer(),
             elastic: piece.elastic_bands(),
             interfacing: crate::stiffen::interfacing(piece, mesh),
+            on_arm: piece
+                .placement()
+                .is_some_and(|p| p.point.starts_with("arm-")),
         }
     }
 }
@@ -485,6 +540,7 @@ impl ClothSetup {
         // 1. All vertices in piece order ("global" indices), elements on them.
         let mut globals = Builder::default();
         let mut bases = Vec::with_capacity(pieces.len());
+        let sleeved = sleeved(pieces, seams);
         for (index, piece) in pieces.iter().enumerate() {
             if piece.positions.len() != piece.mesh.vertex_count() {
                 bases.push(None);
@@ -508,7 +564,7 @@ impl ClothSetup {
                 .map(|c| &c.1)
                 .collect();
             let first = globals.triangles.len();
-            globals.add_piece(piece, &creased, &contacts);
+            globals.add_piece(piece, sleeved[index], &creased, &contacts);
             for crease in creases {
                 mark_side(
                     &mut globals.triangles[first..],
@@ -1144,6 +1200,7 @@ impl Builder {
     fn add_piece(
         &mut self,
         piece: &ClothPiece<'_>,
+        sleeved: bool,
         creased: &HashMap<(u32, u32), (f32, f32)>,
         contacts: &[&LayerContact],
     ) {
@@ -1186,13 +1243,20 @@ impl Builder {
         // v2 ticket 27: what the interfacing adds to a triangle. Without one, zeros, and every
         // number below is as it was.
         let added = |t: usize| piece.interfacing.get(t).copied().unwrap_or(Added::NONE);
+        // The cloth as it stretches and bends (its mass and contacts stay the fabric's).
+        let mut cloth = draped(fabric, sleeved);
+        // A piece with a pressed fold keeps its own stretch: with the softer one, the folded layers
+        // of a turned hem did not come to rest.
+        if !creased.is_empty() {
+            (cloth.stretch_warp, cloth.stretch_weft) = (fabric.stretch_warp, fabric.stretch_weft);
+        }
         // The fabric as it bends in a triangle.
         let bending = |t: usize| {
             let add = (added(t).bend * 1.0e-6) as f32;
             Fabric {
-                bend_warp: fabric.bend_warp + add,
-                bend_weft: fabric.bend_weft + add,
-                ..*fabric
+                bend_warp: cloth.bend_warp + add,
+                bend_weft: cloth.bend_weft + add,
+                ..cloth
             }
         };
 
@@ -1226,8 +1290,8 @@ impl Builder {
             let (mut e1, mut e2, mut det) = (e1, e2, det);
             let add = added(t);
             let (mut warp, mut weft) = (
-                fabric.stretch_warp as f64 + add.stretch,
-                fabric.stretch_weft as f64 + add.stretch,
+                cloth.stretch_warp as f64 + add.stretch,
+                cloth.stretch_weft as f64 + add.stretch,
             );
             let pattern = [i0, i1, i2].map(|i| mesh.positions[i as usize]);
             let centroid = Point::new(
