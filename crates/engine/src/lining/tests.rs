@@ -270,3 +270,29 @@ fn a_pleated_skirt_takes_no_lining_and_a_lined_one_no_pleats() {
         );
     }
 }
+
+/// v2 ticket 25: the lining of a skirt is drafted from its pieces, which a turned hem makes
+/// longer: it would hang below the hem. The two do not go together.
+#[test]
+fn a_turned_hem_takes_no_lining_and_a_lined_skirt_no_turned_hem() {
+    let add = |design| Command::SetDesignDetail {
+        design,
+        attach: "hem".into(),
+        detail: Some("hem-turned-skirt".into()),
+        names: Default::default(),
+    };
+
+    let (mut engine, design) = dress("a-line-skirt", "M");
+    line(&mut engine, design, Some(30.0));
+    assert!(engine.apply(add(design)).is_err());
+
+    let (mut engine, design) = dress("a-line-skirt", "M");
+    engine.apply(add(design)).unwrap();
+    let refused = engine.apply(Command::SetDesignLining {
+        design,
+        shorter: Some(30.0),
+        names: BTreeMap::new(),
+        fabric_name: "Lining".into(),
+    });
+    assert!(refused.is_err());
+}

@@ -71,6 +71,9 @@ pub enum Command {
     AddSeam { a: EdgeSpan, b: EdgeSpan },
     /// Change the direction of side B of a seam: the other end of B goes to the start of A.
     FlipSeam { seam: SeamId },
+    /// v2 ticket 25: the fold angle of a seam, degrees from -180 to 180 (positive: toward the
+    /// right side; -180 turns a facing to the inside). One undo step.
+    SetSeamFold { seam: SeamId, angle: f64 },
     /// Delete seams (one undo step for all of them).
     DeleteSeams { seams: Vec<SeamId> },
 

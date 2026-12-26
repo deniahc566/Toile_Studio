@@ -9,11 +9,15 @@
 //! A piece lies on another one when a seam sews it to a line inside that piece (outside it), or
 //! when it was traced from that piece, is sewn to it and is placed nearer to the body (a facing,
 //! inside it). The upper piece starts on the lower one, [`GAP`] from it.
+//!
+//! A seam with a fold angle (v2 ticket 25, `Seam::fold`) also gets a crease along it, across the
+//! two pieces. From [`crate::fold::FLAT`] on it says itself which way one piece lies on the other,
+//! wherever the two are placed: negative inside (a facing turned in), positive outside.
 
 use glam::{DVec2, Vec3};
 use toile_engine::{Engine, SeamOrigin, SewnSeam};
 
-use crate::fold::{Folds, LayerContact};
+use crate::fold::{self, Folds, LayerContact, SeamCrease};
 use crate::setup::ClothPiece;
 use crate::sew::ClothSeam;
 
@@ -146,6 +150,10 @@ fn laid(
         return None;
     }
     let spans = sewn.iter().find(|s| s.origin == seam.origin)?;
+    if spans.fold.to_radians().abs() > fold::FLAT {
+        let (upper, lower) = turned_of(engine, pieces, a, b)?;
+        return Some((upper, lower, spans.fold > 0.0));
+    }
     let on_line = |index: usize, span| {
         engine
             .piece(pieces[index].piece)
@@ -182,6 +190,103 @@ fn laid(
         (true, false) => Some((a, b, false)),
         (false, true) => Some((b, a, false)),
         _ => None,
+    }
+}
+
+/// Of two pieces sewn with a fold angle, the one that is turned and the one it is turned on: a
+/// piece traced from the other (a facing), else the smaller one.
+fn turned_of(
+    engine: &Engine,
+    pieces: &[ClothPiece<'_>],
+    a: usize,
+    b: usize,
+) -> Option<(usize, usize)> {
+    let [first, second] = [a, b].map(|i| engine.piece(pieces[i].piece));
+    let (first, second) = (first?, second?);
+    let traced = |p: &toile_engine::Piece, from: &toile_engine::Piece| {
+        p.traced_from().iter().any(|n| n == from.name())
+    };
+    let area = |i: usize| {
+        let mesh = pieces[i].mesh;
+        (mesh.triangles.iter())
+            .map(|t| {
+                let [a, b, c] = t.map(|v| pattern(&pieces[i], v));
+                (b - a).perp_dot(c - a).abs()
+            })
+            .sum::<f64>()
+    };
+    Some(match (traced(first, second), traced(second, first)) {
+        (true, false) => (a, b),
+        (false, true) => (b, a),
+        _ if area(a) < area(b) => (a, b),
+        _ => (b, a),
+    })
+}
+
+/// The creases along the seams with a fold angle (v2 ticket 25): one for each mesh edge of the
+/// seam, where both sides have the same vertices.
+fn turns(
+    engine: &Engine,
+    sewn: &[SewnSeam],
+    pieces: &[ClothPiece<'_>],
+    seams: &[ClothSeam],
+    folds: &mut Folds,
+) {
+    for seam in seams {
+        let Some(spans) = sewn.iter().find(|s| s.origin == seam.origin) else {
+            continue;
+        };
+        if spans.fold == 0.0 || seam.a.piece == seam.b.piece {
+            continue;
+        }
+        let Some((turned, base)) = turned_of(engine, pieces, seam.a.piece, seam.b.piece) else {
+            continue;
+        };
+        let (of_base, of_turned) = match seam.a.piece == base {
+            true => (&seam.a, &seam.b),
+            false => (&seam.b, &seam.a),
+        };
+        if of_base.vertices.len() != of_turned.vertices.len() {
+            continue;
+        }
+        let flipped = engine
+            .piece(pieces[base].piece)
+            .and_then(|p| p.placement())
+            .is_some_and(|p| p.flip);
+        let angle = (spans.fold.to_radians() * if flipped { -1.0 } else { 1.0 }) as f32;
+        let beside = |i: usize, e: [u32; 2]| {
+            (pieces[i].mesh.triangles.iter())
+                .find(|t| e.iter().all(|v| t.contains(v)))
+                .and_then(|t| t.iter().copied().find(|v| !e.contains(v)))
+        };
+        for (at, (x, y)) in of_base
+            .vertices
+            .windows(2)
+            .zip(of_turned.vertices.windows(2))
+            .enumerate()
+        {
+            if of_base.jumps.contains(&at) || of_turned.jumps.contains(&at) {
+                continue;
+            }
+            let mut edge = [x[0], x[1]];
+            let (Some(near), Some(across)) = (beside(base, edge), beside(turned, [y[0], y[1]]))
+            else {
+                continue;
+            };
+            let [e0, e1, o] = [edge[0], edge[1], near].map(|v| pattern(&pieces[base], v));
+            if (e1 - e0).perp_dot(o - e0) > 0.0 {
+                edge.swap(0, 1);
+            }
+            folds.turns.push(SeamCrease {
+                base,
+                edge,
+                beside: near,
+                turned,
+                across,
+                angle,
+                strength: fold::STRENGTH,
+            });
+        }
     }
 }
 
@@ -266,6 +371,7 @@ fn pairs(
 /// contacts to `folds`. A garment without such a piece is not changed.
 pub fn lay(engine: &Engine, pieces: &mut [ClothPiece<'_>], seams: &[ClothSeam], folds: &mut Folds) {
     let sewn = engine.sewn_seams();
+    turns(engine, &sewn, pieces, seams, folds);
     let mut lies: Vec<Lie> = Vec::new();
     for seam in seams {
         let Some((upper, lower, outside)) = laid(engine, &sewn, pieces, seam) else {

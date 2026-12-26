@@ -489,6 +489,50 @@ fn template_pieces_come_back_after_a_cut_and_a_join() {
     }
 }
 
+/// v2 ticket 25: a join makes one seam of two that a cut made only if both are folded alike; the
+/// angle stays.
+#[test]
+fn a_join_keeps_the_fold_of_a_seam_and_merges_no_two_folds() {
+    for both in [true, false] {
+        let mut engine = template("t-shirt");
+        let name = piece(&engine, "back").name().to_owned();
+        let before: Vec<_> = engine.seams().iter().map(|s| s.id).collect();
+        let line = across(piece(&engine, &name), 0.25);
+        cut(&mut engine, &name, line);
+        let new_seam = last_seam(&engine);
+        // The two halves of a seam that the cut split: one keeps the ID, the other is new.
+        let half = (engine.seams().iter())
+            .find(|s| !before.contains(&s.id) && s.id != new_seam)
+            .unwrap()
+            .clone();
+        let folded: Vec<_> = (engine.seams().iter())
+            .filter(|s| s.id != new_seam)
+            // Both halves (and every other seam), or one half only.
+            .filter(|s| both || s.id == half.id)
+            .map(|s| s.id)
+            .collect();
+        for &seam in &folded {
+            engine
+                .apply(Command::SetSeamFold { seam, angle: 30.0 })
+                .unwrap();
+        }
+        let count = engine.seams().len();
+        engine.apply(Command::JoinSeam { seam: new_seam }).unwrap();
+        let kept = engine.seams().iter().filter(|s| s.fold == 30.0).count();
+        if both {
+            assert_eq!(engine.seams().len(), before.len());
+            assert_eq!(kept, before.len(), "a fold is gone");
+        } else {
+            assert_eq!(
+                engine.seams().len(),
+                count - 1,
+                "only the join's own seam goes"
+            );
+            assert_eq!(kept, 1);
+        }
+    }
+}
+
 #[test]
 fn a_cut_splits_the_seams_that_it_crosses() {
     let mut engine = template("t-shirt");

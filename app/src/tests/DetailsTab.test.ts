@@ -44,6 +44,7 @@ describe('the Details tab (v2 ticket 05)', () => {
       'Three-quarter sleeve',
       'Long sleeve',
       'Puff sleeve',
+      'Short, turned hem',
       'Cuffed sleeve',
       'Ruffle sleeve',
     ]);

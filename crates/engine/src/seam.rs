@@ -141,6 +141,15 @@ pub struct Seam {
     /// The planned ease (v2 ticket 05), or `None`: the sides are planned equal.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ease: Option<SeamEase>,
+    /// The fold angle of the seam, degrees from -180 to 180 (v2 ticket 25), positive toward the
+    /// right side as a fold line's: -180 turns one piece to the inside of the other (a facing),
+    /// 180 to its outside; 0 joins them flat. A design keeps it when its pieces are made again.
+    #[serde(default, skip_serializing_if = "is_flat")]
+    pub fold: f64,
+}
+
+fn is_flat(angle: &f64) -> bool {
+    *angle == 0.0
 }
 
 impl Seam {
@@ -196,12 +205,14 @@ pub enum SeamOrigin {
 
 /// One seam that the garment is sewn with: its two sides, the direction of side B (as
 /// [`Seam::reversed`]) and where it comes from.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub struct SewnSeam {
     pub a: EdgeSpan,
     pub b: EdgeSpan,
     pub reversed: bool,
     pub origin: SeamOrigin,
+    /// The fold angle of the seam, degrees (v2 ticket 25, [`Seam::fold`]).
+    pub fold: f64,
 }
 
 impl SewnSeam {
@@ -211,6 +222,7 @@ impl SewnSeam {
             b: seam.b,
             reversed: seam.reversed,
             origin,
+            fold: seam.fold,
         }
     }
 
@@ -558,6 +570,8 @@ pub struct SeamSnapshot {
     pub signed_difference: f64,
     /// The ease the template plans for the seam (v2 ticket 05), or `None`.
     pub ease: Option<SeamEase>,
+    /// The fold angle of the seam, degrees (v2 ticket 25, [`Seam::fold`]).
+    pub fold: f64,
     /// True if the difference is a problem: more than [`SEAM_TOLERANCE`], or, for a seam with
     /// planned ease, outside the planned range (the seam with ease is "eased", not unequal).
     pub unequal: bool,
@@ -598,6 +612,19 @@ impl Project {
                     .ok_or(CommandError::SeamNotFound(seam))?;
                 seam.reversed = !seam.reversed;
                 Ok(Some("undo.flipSeam"))
+            }
+            Command::SetSeamFold { seam, angle } => {
+                if !(angle.is_finite() && angle.abs() <= 180.0) {
+                    return Err(CommandError::AngleNotValid);
+                }
+                let seam = self
+                    .seams
+                    .iter_mut()
+                    .find(|s| s.id == seam)
+                    .ok_or(CommandError::SeamNotFound(seam))?;
+                let changed = seam.fold != angle;
+                seam.fold = angle;
+                Ok(changed.then_some("undo.setSeamFold"))
             }
             Command::DeleteSeams { seams } => {
                 if let Some(&missing) = seams
@@ -661,6 +688,7 @@ impl Project {
             b,
             reversed,
             ease: None,
+            fold: 0.0,
         };
         // The same two edges, or (both pieces folded) the mirror of a seam: it sews them already.
         let folded = self.is_folded(a.piece) && self.is_folded(b.piece);
@@ -854,6 +882,7 @@ impl Project {
                     a,
                     b,
                     reversed: false,
+                    fold: 0.0,
                     origin,
                 };
                 out.push(seam);
@@ -935,6 +964,9 @@ impl Project {
             if !self.seam_is_valid(seam) {
                 return Err(format!("seam {id}: the two sides overlap"));
             }
+            if !(seam.fold.is_finite() && seam.fold.abs() <= 180.0) {
+                return Err(format!("seam {id}: the fold angle is out of range"));
+            }
         }
         Ok(())
     }
@@ -960,6 +992,7 @@ impl Project {
                     difference,
                     signed_difference,
                     ease: seam.ease,
+                    fold: seam.fold,
                     unequal,
                     mirror_sewn: self.mirror_is_sewn(seam),
                     a,
@@ -1182,6 +1215,7 @@ mod tests {
             b: span(&engine, 0, left[2], left[3]),
             reversed: false,
             ease: None,
+            fold: 0.0,
         };
         assert_eq!(seam.color(), 0);
     }
@@ -1513,6 +1547,34 @@ mod tests {
         );
     }
 
+    /// v2 ticket 25: a seam's fold angle is one undo step, goes through a save and a load, and
+    /// only a seam with one has the field.
+    #[test]
+    fn a_seam_takes_a_fold_angle() {
+        let (mut engine, left, right) = engine();
+        engine.apply(side_seam(&engine, left, right)).unwrap();
+        let id = engine.seams()[0].id;
+        let file = |engine: &mut Engine| String::from_utf8(engine.save().unwrap()).unwrap();
+        let folds = |text: &str| text.contains("\"fold\": -180.0");
+        assert!(!folds(&file(&mut engine)));
+        let set = |angle| Command::SetSeamFold { seam: id, angle };
+        let snapshot = apply_and_check_undo(&mut engine, set(-180.0), "undo.setSeamFold");
+        assert_eq!(seams(&snapshot)[0].fold, -180.0);
+        let saved = file(&mut engine);
+        assert!(folds(&saved), "{saved}");
+        let mut other = Engine::new();
+        other.load(saved.as_bytes()).unwrap();
+        assert_eq!(other.seams()[0].fold, -180.0);
+        // The same angle again is no step; an angle out of range is refused.
+        let steps = engine.snapshot().undo;
+        assert_eq!(engine.apply(set(-180.0)).unwrap().undo, steps);
+        for bad in [180.5, f64::NAN] {
+            assert_eq!(engine.apply(set(bad)), Err(CommandError::AngleNotValid));
+        }
+        let damaged = saved.replace("\"fold\": -180.0", "\"fold\": -190.0");
+        assert!(Engine::new().load(damaged.as_bytes()).is_err());
+    }
+
     #[test]
     fn delete_seams() {
         let (mut engine, left, right) = engine();
@@ -1714,7 +1776,7 @@ mod tests {
                 "a": { "piece": 1, "from": 3, "to": 4, "mirrored": false, "segments": [3], "length": 50.0 },
                 "b": { "piece": 6, "from": 10, "to": 7, "mirrored": false, "segments": [10], "length": 50.0 },
                 "reversed": false, "difference": 0.0, "signedDifference": 0.0, "ease": null,
-                "unequal": false, "mirrorSewn": false
+                "unequal": false, "mirrorSewn": false, "fold": 0.0
             }])
         );
     }

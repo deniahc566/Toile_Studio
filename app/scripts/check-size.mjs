@@ -33,9 +33,11 @@ import { brotliCompressSync, constants, gzipSync } from 'node:zlib';
  * then the outfit, one garment over another (v2 ticket 34: 3 288 247 bytes, about 20 000 more: the
  * held garment in the body's field, pressed and drawn under the outer one, in the engine's .wasm, the
  * command, the export with it and the texts; the collection's part loads on demand).
+ * then turned hems and the fold angle of a seam (v2 ticket 25: 3 293 979 bytes, about 6 000 more:
+ * the two detail files, their flats and texts).
  * About 15 000 bytes are left for small changes.
  */
-const LIMIT = 3_303_000;
+const LIMIT = 3_309_000;
 
 const dist = fileURLToPath(new URL('../dist/', import.meta.url));
 const worker = readFileSync(`${dist}sw.js`, 'utf8');

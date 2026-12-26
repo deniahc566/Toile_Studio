@@ -518,6 +518,9 @@ impl ClothSetup {
         for between in &folds.between {
             globals.add_between(between, pieces, &bases);
         }
+        for turn in &folds.turns {
+            globals.add_turn(turn, pieces, &bases);
+        }
         for &(index, vertex, farther) in &folds.lifted {
             if let Some(&Some(base)) = bases.get(index) {
                 globals.contacts[(base + vertex) as usize].distance += farther;
@@ -1069,6 +1072,26 @@ impl Builder {
                 along: fractions.iter().map(|f| (f * mean) as f32).collect(),
             });
         }
+    }
+
+    /// The crease of a seam with a fold angle (v2 ticket 25), across two pieces.
+    fn add_turn(
+        &mut self,
+        turn: &fold::SeamCrease,
+        pieces: &[ClothPiece<'_>],
+        bases: &[Option<u32>],
+    ) {
+        let base = |i: usize| bases.get(i).copied().flatten();
+        let (Some(of), Some(other)) = (base(turn.base), base(turn.turned)) else {
+            return;
+        };
+        let [a, b] = turn
+            .edge
+            .map(|v| pieces[turn.base].mesh.positions[v as usize]);
+        let k = turn.strength.max(0.0) * a.distance(b) as f32 * 1e-3;
+        let [e0, e1] = turn.edge.map(|v| of + v);
+        let v = [e0, e1, of + turn.beside, other + turn.across];
+        self.hinges.push(fold::crease(v, turn.angle, k));
     }
 
     /// A contact of a vertex of one piece with a triangle of another (v2 ticket 26).

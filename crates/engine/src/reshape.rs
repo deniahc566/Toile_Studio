@@ -401,6 +401,7 @@ impl Project {
             b: split.new_edge,
             reversed: false,
             ease: None,
+            fold: 0.0,
         };
         for design in self.designs_of(id) {
             design.seams.push(seam.id);
@@ -1127,6 +1128,8 @@ impl Project {
             || s.b.mirrored != t.b.mirrored
             || s.b.piece != t.b.piece
             || s.reversed != t.reversed
+            // Two seams folded to other angles stay two (v2 ticket 25).
+            || s.fold != t.fold
         {
             return None;
         }
@@ -1170,6 +1173,7 @@ impl Project {
                 b,
                 reversed: s.reversed,
                 ease,
+                fold: s.fold,
             },
         })
     }

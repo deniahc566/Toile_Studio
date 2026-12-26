@@ -1,0 +1,17 @@
+{
+  "format": "toile-flat",
+  "formatVersion": 1,
+  "id": "sleeve-turned",
+  "front": [
+    {"type": "sleeve", "piece": "sleeveLeft", "armhole": [["front.armhole"]], "turn": "turnUp"}
+  ],
+  "back": [
+    {"type": "sleeve", "piece": "sleeveLeft", "armhole": [["back.armhole"], ["backYoke.armhole", "backLower.armhole"]], "turn": "turnUp"}
+  ],
+  "measures": [
+    {"name": "sleeveLength", "view": "front", "kind": "sleeve", "part": "length"},
+    {"name": "upperSleeve", "view": "back", "kind": "sleeve", "part": "upper"},
+    {"name": "sleeveOpening", "view": "front", "kind": "sleeve", "part": "opening"},
+    {"name": "turnUp", "view": "front", "kind": "sleeve", "part": "cuffHeight"}
+  ]
+}

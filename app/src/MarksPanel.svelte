@@ -15,6 +15,7 @@ bias "/" (a positive angle turns clockwise on the screen). The engine keeps it i
   import Trash2 from '@lucide/svelte/icons/trash-2';
   import { Button, InspectorSection, NumberField, Prop } from '@toile/ui';
   import type { Editor } from './editor.svelte.js';
+  import FoldAngle from './FoldAngle.svelte';
   import { flatFoldDegrees, type NotchId, type PieceId } from './generated/toile_web.js';
   import { t, type MessageKey } from './i18n/i18n.svelte.js';
 
@@ -28,19 +29,10 @@ bias "/" (a positive angle turns clockwise on the screen). The engine keeps it i
   /** The first selected line's angle; the field and the side buttons set all of them. */
   const fold = $derived(angles[0] ?? 0);
   const mixed = $derived(angles.some((angle) => angle !== fold));
-  /** The side for a line that is flat: it gets the side when it gets an angle. */
-  let flatSide = $state(1);
-  const side = $derived(fold === 0 ? flatSide : Math.sign(fold));
-
   const SIDES: { label: MessageKey; sign: number }[] = [
     { label: 'foldAngle.right', sign: 1 },
     { label: 'foldAngle.wrong', sign: -1 },
   ];
-
-  function foldToward(sign: number) {
-    flatSide = sign;
-    if (fold !== 0) editor.setFoldAngle(sign * Math.abs(fold));
-  }
 
   const PRESETS: { label: MessageKey; angle: number }[] = [
     { label: 'grain.vertical', angle: 0 },
@@ -61,23 +53,14 @@ bias "/" (a positive angle turns clockwise on the screen). The engine keeps it i
 {#if editor.canEdit && piece}
   {#if angles.length > 0}
     <InspectorSection title={t('foldAngle.title')}>
-      <Prop label={t('foldAngle.label')}>
-        <NumberField
-          unit="°"
-          step={5}
-          precision={1}
-          min={0}
-          max={180}
-          aria-label={t('foldAngle.label')}
-          bind:value={() => Math.abs(fold), (angle) => editor.setFoldAngle(side * angle)}
-        />
-      </Prop>
-      <p class="caption" id="fold-side">{t('foldAngle.side')}</p>
-      <div class="presets" role="group" aria-labelledby="fold-side">
-        {#each SIDES as option (option.sign)}
-          <Button pressed={side === option.sign} onclick={() => foldToward(option.sign)}>{t(option.label)}</Button>
-        {/each}
-      </div>
+      <FoldAngle
+        angle={fold}
+        label={'foldAngle.label'}
+        sideLabel={'foldAngle.side'}
+        sides={SIDES}
+        id="fold-side"
+        onchange={(angle) => editor.setFoldAngle(angle)}
+      />
       {#if Math.abs(fold) > flatFoldDegrees()}
         <p class="caption">{t('foldAngle.flatHint')}</p>
       {/if}

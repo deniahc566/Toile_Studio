@@ -69,16 +69,23 @@ fn element(value: &Value) -> Read<Element> {
     let kind = string(o, "type")?;
     Ok(match kind.as_str() {
         "piece" => {
-            known(o, &["type", "piece", "move", "at"])?;
+            known(o, &["type", "piece", "move", "turned", "at"])?;
             let mut moves = BTreeMap::new();
             if let Some(value) = o.get("move") {
                 for (name, place) in object(value)? {
                     moves.insert(name.clone(), at(place)?);
                 }
             }
+            let mut turned = BTreeMap::new();
+            if let Some(value) = o.get("turned") {
+                for (name, place) in object(value)? {
+                    turned.insert(name.clone(), at(place)?);
+                }
+            }
             Element::Piece {
                 piece: names(need(o, "piece")?)?,
                 moves,
+                turned,
                 at: o.get("at").map(at).transpose()?,
             }
         }
@@ -100,11 +107,15 @@ fn element(value: &Value) -> Read<Element> {
             }
         }
         "sleeve" => {
-            known(o, &["type", "piece", "armhole", "cuff", "puff", "ruffle"])?;
+            known(
+                o,
+                &["type", "piece", "armhole", "cuff", "puff", "ruffle", "turn"],
+            )?;
             Element::Sleeve {
                 piece: string(o, "piece")?,
                 armhole: each(Some(need(o, "armhole")?), |chain| strings(Some(chain)))?,
                 cuff: o.get("cuff").map(|_| string(o, "cuff")).transpose()?,
+                turn: o.get("turn").map(num).transpose()?,
                 puff: o.get("puff").map(num).transpose()?,
                 ruffle: o.get("ruffle").map(|_| string(o, "ruffle")).transpose()?,
             }

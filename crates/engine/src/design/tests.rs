@@ -214,7 +214,7 @@ fn a_t_shirt_design_is_its_pieces_seams_fabric_and_placements() {
         attach,
         [
             ("neckline", Some("neckline-round"), 7),
-            ("armhole", Some("sleeve-short"), 8),
+            ("armhole", Some("sleeve-short"), 9),
             ("chestPocket", None, 1)
         ]
     );
@@ -2002,5 +2002,183 @@ fn the_leggings_seams_have_the_same_length_on_both_sides() {
             println!("{name} {seam}: front {front:.0} mm, back {back:.0} mm");
             assert!((front - back).abs() < 4.0, "{name} {seam}: {front} {back}");
         }
+    }
+}
+
+/// The fold angles of the internal lines of the piece with this template name.
+fn fold_angles(engine: &Engine, key: &str) -> Vec<f64> {
+    let project = engine.snapshot().project.unwrap();
+    let design = engine.project.as_ref().unwrap().designs.first().unwrap();
+    let piece = design
+        .pieces
+        .iter()
+        .find(|p| p.key.as_deref() == Some(key))
+        .unwrap_or_else(|| panic!("no piece {key} in {}", project.pieces.len()));
+    let piece = engine.piece(piece.piece).unwrap();
+    piece
+        .internal_lines()
+        .iter()
+        .map(|l| l.fold_angle())
+        .collect()
+}
+
+/// v2 ticket 25: a turned hem is the piece made longer by the turn, with a flat fold toward the
+/// right side on the finished hem.
+#[test]
+fn a_turned_hem_makes_the_sleeve_longer_and_folds_it_outward() {
+    let (mut engine, id) = t_shirt();
+    let before = set_detail(&mut engine, id, "armhole", Some("sleeve-short"));
+    let short = piece_size(&before, "Left sleeve").1;
+    let turned = set_detail(&mut engine, id, "armhole", Some("sleeve-turned"));
+    let turn = detail_number(&turned, "armhole", "turnUp");
+    let long = piece_size(&turned, "Left sleeve").1;
+    assert!(
+        (long - short - turn * 10.0).abs() < 1.0e-6,
+        "{long} {short}"
+    );
+    for key in ["sleeveLeft", "sleeveRight"] {
+        assert_eq!(fold_angles(&engine, key), [180.0], "{key}");
+    }
+    // One undo step takes it away again.
+    let undone = engine.apply(Command::Undo).unwrap();
+    assert_eq!(piece_size(&undone, "Left sleeve").1, short);
+}
+
+#[test]
+fn a_turned_hem_makes_the_skirt_longer_and_folds_it_outward() {
+    let mut engine = Engine::new();
+    engine
+        .apply(Command::NewProject { name: "S".into() })
+        .unwrap();
+    engine
+        .apply(Command::AddDesign {
+            template: "a-line-skirt".into(),
+            size: size("M"),
+            options: BTreeMap::new(),
+            names: names(),
+        })
+        .unwrap();
+    let id = id_of(&engine);
+    let before = engine.snapshot();
+    let plain = piece_size(&before, "skirtFront").1;
+    let turned = set_detail(&mut engine, id, "hem", Some("hem-turned-skirt"));
+    let turn = detail_number(&turned, "hem", "turnUp");
+    let long = piece_size(&turned, "skirtFront").1;
+    assert!(
+        (long - plain - turn * 10.0).abs() < 1.0e-6,
+        "{long} {plain}"
+    );
+    for key in ["skirtFront", "skirtBackLeft", "skirtBackRight"] {
+        assert_eq!(fold_angles(&engine, key), [180.0], "{key}");
+    }
+}
+
+/// v2 ticket 25: a fold angle on a design's seam does not take the design off its template, and
+/// its pieces made again keep it.
+#[test]
+fn a_design_keeps_the_fold_angle_of_a_seam() {
+    let (mut engine, id) = t_shirt();
+    let seam = engine.snapshot().project.unwrap().seams[0].id;
+    engine
+        .apply(Command::SetSeamFold { seam, angle: 30.0 })
+        .unwrap();
+    let snapshot = option(&mut engine, id, "length", OptionValue::Number(70.0));
+    assert!(!engine.project.as_ref().unwrap().designs[0].detached);
+    let seams = &snapshot.project.as_ref().unwrap().seams;
+    assert_eq!(seams.iter().find(|s| s.id == seam).unwrap().fold, 30.0);
+}
+
+/// The internal lines of the piece with this template name: their IDs and whether each turns a
+/// part back.
+fn lines_of(engine: &Engine, key: &str) -> Vec<(crate::id::InternalLineId, bool)> {
+    let design = engine.project.as_ref().unwrap().designs.first().unwrap();
+    let piece = (design.pieces.iter())
+        .find(|p| p.key.as_deref() == Some(key))
+        .unwrap();
+    let piece = engine.piece(piece.piece).unwrap();
+    (piece.internal_lines().iter())
+        .map(|l| (l.id(), l.turned()))
+        .collect()
+}
+
+/// v2 ticket 25: the fold of a turned hem says so itself, so a copy of the piece and a piece of a
+/// design taken off its template keep it.
+#[test]
+fn a_turned_hem_stays_one_on_a_copy_of_its_piece() {
+    let (mut engine, id) = t_shirt();
+    set_detail(&mut engine, id, "armhole", Some("sleeve-turned"));
+    assert!(lines_of(&engine, "sleeveLeft")[0].1);
+    let project = engine.project.as_ref().unwrap();
+    let sleeve = project.designs[0]
+        .pieces
+        .iter()
+        .find(|p| p.key.as_deref() == Some("sleeveLeft"))
+        .unwrap()
+        .piece;
+    let before: Vec<_> = engine.pieces().map(|p| p.id()).collect();
+    engine
+        .apply(Command::DuplicatePieces {
+            pieces: vec![sleeve],
+        })
+        .unwrap();
+    let copy = engine.pieces().find(|p| !before.contains(&p.id())).unwrap();
+    assert!(copy.internal_lines()[0].turned());
+    // And through a save.
+    let mut opened = Engine::new();
+    opened.load(&engine.save().unwrap()).unwrap();
+    assert!(
+        opened
+            .pieces()
+            .any(|p| p.internal_lines().iter().any(|l| l.turned()))
+    );
+}
+
+/// v2 ticket 25: a design made again keeps the IDs of its fold lines, so the cloth goes on from
+/// its state.
+#[test]
+fn a_remade_piece_keeps_the_ids_of_its_fold_lines() {
+    let (mut engine, id) = t_shirt();
+    set_detail(&mut engine, id, "armhole", Some("sleeve-turned"));
+    let before = lines_of(&engine, "sleeveLeft");
+    option(&mut engine, id, "length", OptionValue::Number(70.0));
+    assert_eq!(lines_of(&engine, "sleeveLeft"), before);
+}
+
+/// v2 ticket 25: a seam's fold goes with its two template sides, not with its place in the list.
+#[test]
+fn a_remake_does_not_move_a_fold_to_another_seam() {
+    let (mut engine, id) = t_shirt();
+    set_detail(&mut engine, id, "neckline", Some("neckline-ruffle"));
+    let count = engine.snapshot().project.unwrap().seams.len();
+    for k in 0..count {
+        let seams = engine.snapshot().project.unwrap().seams;
+        let seam = seams[k].id;
+        engine
+            .apply(Command::SetSeamFold { seam, angle: 30.0 })
+            .unwrap();
+        let joins = |engine: &Engine| -> Vec<(Vec<String>, bool, bool)> {
+            let project = engine.project.as_ref().unwrap();
+            let key = |piece| {
+                let found = project.designs[0].pieces.iter().find(|p| p.piece == piece);
+                found.unwrap().key.clone().unwrap()
+            };
+            (project.seams.iter())
+                .filter(|s| s.fold != 0.0)
+                .map(|s| {
+                    (
+                        vec![key(s.a.piece), key(s.b.piece)],
+                        s.a.mirrored,
+                        s.b.mirrored,
+                    )
+                })
+                .collect()
+        };
+        let folded = joins(&engine);
+        set_detail(&mut engine, id, "neckline", Some("neckline-round"));
+        for now in joins(&engine) {
+            assert!(folded.contains(&now), "seam {k}: {now:?} is not {folded:?}");
+        }
+        engine.apply(Command::Undo).unwrap();
+        engine.apply(Command::Undo).unwrap();
     }
 }

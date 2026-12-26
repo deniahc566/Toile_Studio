@@ -6,6 +6,7 @@ between two folded pieces says that its mirror is sewn too (ticket 36). The list
 one, arrows move, Delete or Backspace deletes the selected seams, Esc clears the selection.
 -->
 <script lang="ts">
+  import FoldAngle from './FoldAngle.svelte';
   import { t } from './i18n/i18n.svelte.js';
   import ArrowRightLeft from '@lucide/svelte/icons/arrow-right-left';
   import Combine from '@lucide/svelte/icons/combine';
@@ -30,6 +31,12 @@ one, arrows move, Delete or Backspace deletes the selected seams, Esc clears the
   const sizeName = (index: number) => sizes?.sizes[index] ?? '';
 
   const seam = $derived(seams.selectedSeams.length === 1 ? seams.selectedSeams[0] : null);
+
+  /** The sides a seam's fold turns to (v2 ticket 25): the first is inside, as a facing. */
+  const SIDES = [
+    { label: 'seam.turnInside', sign: -1 },
+    { label: 'seam.turnOutside', sign: 1 },
+  ] as const;
 
   let focusId: SeamId | null = $state(null);
   const tabId = $derived(
@@ -206,6 +213,19 @@ one, arrows move, Delete or Backspace deletes the selected seams, Esc clears the
             {t('seam.unequal', { tag: seam.tag, difference: formatLength(seam.difference) })}
           {/if}
         </p>
+      {/if}
+      {#if seam.a.piece !== seam.b.piece}
+        {@const turned = seam}
+        {#key turned.id}
+          <FoldAngle
+            angle={turned.fold}
+            label={'seam.turn'}
+            sideLabel={'seam.turnSide'}
+            sides={SIDES}
+            id="seam-turn-side"
+            onchange={(angle) => seams.setFold(turned.id, angle)}
+          />
+        {/key}
       {/if}
       <div class="tl-section__actions">
         <Button icon={ArrowRightLeft} onclick={() => seams.flip(seam.id)}>{t('seam.flip')}</Button>

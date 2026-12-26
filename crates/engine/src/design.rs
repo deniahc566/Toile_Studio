@@ -715,6 +715,17 @@ impl Project {
         // The user's trims on the old pieces, by the template names of their points (the new
         // pieces have new point IDs).
         let named = self.named_places(&old_pieces, before.as_ref());
+        // The seams the user turned (v2 ticket 25), by the template names of their two sides.
+        let turned: Vec<(NamedPlace, NamedPlace, f64)> = (old_seams.iter())
+            .filter(|seam| seam.fold != 0.0)
+            .filter_map(|seam| {
+                let side = |span: EdgeSpan| {
+                    let (key, piece) = old_pieces.iter().find(|(_, p)| p.id() == span.piece)?;
+                    named_side(before.as_ref()?, key, piece, span)
+                };
+                Some((side(seam.a)?, side(seam.b)?, seam.fold))
+            })
+            .collect();
 
         let mut pieces = Vec::with_capacity(drafted.pieces.len());
         let mut point_ids: Vec<Vec<PointId>> = Vec::with_capacity(drafted.pieces.len());
@@ -763,6 +774,7 @@ impl Project {
                     }
                     piece.set_print(old.print());
                     piece.keep_dart_ids(old);
+                    piece.keep_line_ids(old);
                 }
                 None => piece.set_fabric(match &drafted_piece.lines_piece {
                     Some(_) => recipe.lining.and_then(|l| l.fabric),
@@ -819,6 +831,20 @@ impl Project {
                 }
             };
             let old = old_seams.get(k);
+            let side = |span: EdgeSpan, at: usize| {
+                named_side(
+                    &drafted,
+                    &drafted.pieces[at].key,
+                    self.piece(span.piece)?,
+                    span,
+                )
+            };
+            let sides = (span(&seam.a), span(&seam.b));
+            let sides = side(sides.0, seam.a.piece).zip(side(sides.1, seam.b.piece));
+            // The user's turn of a seam goes with its two sides, wherever it is in the list.
+            let fold = sides
+                .and_then(|(a, b)| turned.iter().find(|(x, y, _)| *x == a && *y == b))
+                .map_or(0.0, |&(.., fold)| fold);
             let seam = Seam {
                 id: old.map_or_else(|| ids.seam(), |s| s.id),
                 number: old.map_or_else(|| self.next_seam_number(), |s| s.number),
@@ -827,6 +853,7 @@ impl Project {
                 // Side A runs from `from` to `to`; side B as the template says, turned with A.
                 reversed: seam.a.forward == seam.b.forward,
                 ease: seam.ease.map(|(min, max)| SeamEase { min, max }),
+                fold,
             };
             seam_ids.push(seam.id);
             let (a, b) = (seam.a, seam.b);
@@ -899,7 +926,13 @@ impl Project {
                     }
                 });
                 let edited_seam = design.seams.iter().any(|id| {
-                    old_seams.iter().find(|s| s.id == *id) != seams.iter().find(|s| s.id == *id)
+                    // A seam's fold angle is kept by a remake (v2 ticket 25): no edit.
+                    let flat = |s: &Seam| Seam {
+                        fold: 0.0,
+                        ..s.clone()
+                    };
+                    old_seams.iter().find(|s| s.id == *id).map(flat)
+                        != seams.iter().find(|s| s.id == *id).map(flat)
                 });
                 let sewn = seams.iter().any(|s| {
                     old_seams.iter().all(|old| old.id != s.id)
@@ -1196,11 +1229,31 @@ impl Engine {
 }
 
 /// A place of a trim on a design's piece by the template names of its two points.
+#[derive(PartialEq)]
 struct NamedPlace {
     piece: String,
     from: String,
     to: String,
     mirrored: bool,
+}
+
+/// A place on the piece of key `key`, made from `drafted`, by the template names of its points;
+/// an end of an internal line by the line's place among the lines. `None` for another point.
+fn named_side(drafted: &Drafted, key: &str, piece: &Piece, span: EdgeSpan) -> Option<NamedPlace> {
+    let made = drafted.pieces.iter().find(|p| p.key == key)?;
+    let name = |point: PointId| match piece.outline().iter().position(|s| s.start == point) {
+        Some(index) => made.points.get(index).map(|(name, _)| name.clone()),
+        None => (piece.internal_lines().iter().enumerate()).find_map(|(line, l)| {
+            let end = l.points().iter().position(|&p| p == point)?;
+            Some(format!("line {line} {end}"))
+        }),
+    };
+    Some(NamedPlace {
+        piece: key.to_owned(),
+        from: name(span.from)?,
+        to: name(span.to)?,
+        mirrored: span.mirrored,
+    })
 }
 
 /// The pieces a remake made, in the order of the drafted pieces.
@@ -1248,11 +1301,6 @@ impl Project {
         let Some(before) = before else {
             return BTreeMap::new();
         };
-        let name = |key: &str, piece: &Piece, point: PointId| -> Option<String> {
-            let drafted = before.pieces.iter().find(|p| p.key == key)?;
-            let index = piece.outline().iter().position(|s| s.start == point)?;
-            drafted.points.get(index).map(|(name, _)| name.clone())
-        };
         self.trims
             .iter()
             .map(|trim| {
@@ -1262,12 +1310,7 @@ impl Project {
                     .filter_map(|place| {
                         let (key, piece) =
                             old_pieces.iter().find(|(_, p)| p.id() == place.piece)?;
-                        Some(NamedPlace {
-                            piece: key.clone(),
-                            from: name(key, piece, place.from)?,
-                            to: name(key, piece, place.to)?,
-                            mirrored: place.mirrored,
-                        })
+                        named_side(before, key, piece, *place)
                     })
                     .collect();
                 (trim.id, places)

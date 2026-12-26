@@ -67,6 +67,11 @@ export class Seams implements SewHost {
     return this.#engine.dispatch({ type: 'flipSeam', seam });
   }
 
+  /** Sets the fold angle of a seam (v2 ticket 25): positive toward the right side, negative inside. */
+  setFold(seam: SeamId, angle: number): boolean {
+    return this.#engine.dispatch({ type: 'setSeamFold', seam, angle });
+  }
+
   /** Deletes the selected seams (one undo step). */
   deleteSelected(): boolean {
     const seams = this.selected;

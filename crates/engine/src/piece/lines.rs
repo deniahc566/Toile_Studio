@@ -45,6 +45,10 @@ pub struct InternalLine {
     /// angle and toward its wrong side for a negative one; 0 is flat (v2 ticket 23).
     #[serde(default, skip_serializing_if = "is_flat")]
     fold_angle: f64,
+    /// The line turns a part of the piece back onto it (v2 ticket 25, a turned hem): the drape
+    /// holds those layers by soft contacts (version 29).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    turned: bool,
     /// An elastic along the line (v2 ticket 37, `elastic.rs`): its length as a share of the
     /// line's.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -78,6 +82,7 @@ impl InternalLine {
             points,
             curves,
             fold_angle: 0.0,
+            turned: false,
             elastic: None,
         }
     }
@@ -85,8 +90,14 @@ impl InternalLine {
     /// The line with the fold angle of `other` (the images of an unfolded piece's lines).
     pub(super) fn folding_as(mut self, other: &InternalLine) -> Self {
         self.fold_angle = other.fold_angle;
+        self.turned = other.turned;
         self.elastic = other.elastic;
         self
+    }
+
+    /// True if the line turns a part of its piece back ([`InternalLine`]).
+    pub fn turned(&self) -> bool {
+        self.turned
     }
 
     /// The fold angle, degrees ([`InternalLine`]).
@@ -139,6 +150,23 @@ impl Piece {
             }
         }
         Ok(changed)
+    }
+
+    /// Marks the line `id` as one that turns a part of the piece back.
+    pub(crate) fn set_turned(&mut self, id: InternalLineId) {
+        for line in self.internal_lines.iter_mut().filter(|l| l.id == id) {
+            line.turned = true;
+        }
+    }
+
+    /// A design's piece made again keeps the IDs of its internal lines, if it has as many as
+    /// before: the cloth then knows its folds again and goes on from its state.
+    pub(crate) fn keep_line_ids(&mut self, old: &Piece) {
+        if self.internal_lines.len() == old.internal_lines.len() {
+            for (line, was) in self.internal_lines.iter_mut().zip(&old.internal_lines) {
+                line.id = was.id;
+            }
+        }
     }
 
     /// The internal lines, in the order they were added.
@@ -332,6 +360,7 @@ impl Piece {
             points: ids.to_vec(),
             curves: vec![Curve::Line; ids.len() - 1],
             fold_angle: 0.0,
+            turned: false,
             elastic: None,
         });
         Ok(())

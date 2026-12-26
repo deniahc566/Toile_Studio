@@ -1,0 +1,14 @@
+{
+  "format": "toile-flat",
+  "formatVersion": 1,
+  "id": "hem-turned-skirt",
+  "front": [
+    {"type": "band", "edge": ["skirtFront.hem", "skirtFrontElastic.hem"], "width": "turnUp", "toward": "in"}
+  ],
+  "back": [
+    {"type": "band", "edge": ["skirtBackRight.hem", "skirtBackElastic.hem"], "width": "turnUp", "toward": "in"}
+  ],
+  "measures": [
+    {"name": "turnUp", "view": "front", "kind": "height", "from": ["skirtFront.hem.start", "skirtFrontElastic.hem.start"], "to": ["skirtFront.hem.start", "skirtFrontElastic.hem.start"], "plus": "turnUp", "shift": [3, "-turnUp"]}
+  ]
+}

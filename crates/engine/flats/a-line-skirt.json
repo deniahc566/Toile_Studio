@@ -3,13 +3,13 @@
   "formatVersion": 1,
   "id": "a-line-skirt",
   "front": [
-    {"type": "piece", "piece": ["skirtFront", "skirtFrontElastic"], "move": {"Ws": ["waistQuarter - dartWidth", 0], "Gs": ["elasticQuarter", 0]}},
+    {"type": "piece", "piece": ["skirtFront", "skirtFrontElastic"], "move": {"Ws": ["waistQuarter - dartWidth", 0], "Gs": ["elasticQuarter", 0]}, "turned": {"Hm": ["hemQuarter + pleatSpread", "hemLength"], "Ts": ["hemQuarter + pleatSpread", "hemLength"], "Hc": [0, "hemLength"]}},
     {"type": "band", "edge": ["skirtFront.waist", "skirtFrontElastic.waist"], "width": "bandWidth"},
     {"type": "gather", "edge": "skirtFrontElastic.waist", "offset": "-bandWidth / 2", "depth": "bandWidth * 0.4"},
     {"type": "gather", "edge": "skirtFrontElastic.waist", "offset": 0, "depth": 2.6, "ticks": true}
   ],
   "back": [
-    {"type": "piece", "piece": ["skirtBackRight", "skirtBackElastic"], "move": {"Ws": ["waistQuarter - dartWidth", 0], "Gs": ["elasticQuarter", 0]}},
+    {"type": "piece", "piece": ["skirtBackRight", "skirtBackElastic"], "move": {"Ws": ["waistQuarter - dartWidth", 0], "Gs": ["elasticQuarter", 0]}, "turned": {"Hm": ["hemQuarter + pleatSpread", "hemLength"], "Ts": ["hemQuarter + pleatSpread", "hemLength"], "Hc": [0, "hemLength"]}},
     {"type": "band", "edge": ["skirtBackRight.waist", "skirtBackElastic.waist"], "width": "bandWidth"},
     {"type": "line", "with": "waistbandBackRight", "weight": "detail", "path": [[0, "backDip"], [0, "backDip - bandWidth"]]},
     {"type": "gather", "edge": "skirtBackElastic.waist", "offset": "-bandWidth / 2", "depth": "bandWidth * 0.4"},

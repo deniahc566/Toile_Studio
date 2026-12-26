@@ -11,7 +11,7 @@ use glam::Vec3;
 use toile_avatar::Avatar;
 use toile_engine::{Command, DesignNames, DesignSize, Engine, TracePart};
 use toile_mesher::{mesh, mesh_inputs};
-use toile_sim::fold::Folds;
+use toile_sim::fold::{self, Folds};
 use toile_sim::sew::seam_gaps;
 use toile_sim::{
     Body, ClothPiece, ClothSetup, CpuSolver, Fabric, SimParams, cloth_seams, lay, unpin_sewn,
@@ -265,6 +265,86 @@ fn a_front_neck_facing_lies_inside_the_t_shirt() {
     assert!(gap < 1e-3, "a seam is {gap} m open");
     assert!(out <= 1, "the facing shows through: {out}");
     assert!(apart.len() > 30);
+}
+
+/// v2 ticket 25: the facing's seam turned to the inside. It lies inside wherever it is placed, and
+/// a crease holds it along the neck.
+#[test]
+fn a_seam_turned_in_holds_the_facing_inside() {
+    let mut engine = design("t-shirt", "M", ("chestPocket", "pocket-chest-t-shirt"));
+    let front = engine.pieces().find(|p| p.name() == "front").unwrap();
+    let (front, edge) = (front.id(), front.outline()[6].start);
+    let neck = TracePart {
+        piece: front,
+        edge: Some(edge),
+        line: None,
+        offset: 0.0,
+    };
+    engine
+        .apply(Command::TracePiece {
+            parts: vec![neck],
+            width: 50.0,
+            sew: true,
+            name: "facing".into(),
+        })
+        .unwrap();
+    // Placed as far out as the front: it lies on nothing by its place alone.
+    let facing = engine.pieces().find(|p| p.name() == "facing").unwrap().id();
+    let mut placement = engine.piece(facing).unwrap().placement().unwrap().clone();
+    placement.offset = engine.piece(front).unwrap().placement().unwrap().offset;
+    engine
+        .apply(Command::SetPlacement {
+            piece: facing,
+            placement,
+        })
+        .unwrap();
+    assert!(!contacts(&engine).iter().any(|c| c.0 == "facing"));
+    let seam = engine.snapshot().project.unwrap();
+    let seam = seam
+        .seams
+        .iter()
+        .find(|s| s.a.piece == facing || s.b.piece == facing)
+        .unwrap()
+        .id;
+    engine
+        .apply(Command::SetSeamFold {
+            seam,
+            angle: -180.0,
+        })
+        .unwrap();
+    assert!(contacts(&engine).iter().any(|c| c.0 == "facing"));
+    let draped = drape(&engine, "cotton-jersey", false);
+    let solver = &draped.solver;
+    let piece_of = |name: &str| {
+        solver
+            .setup()
+            .pieces
+            .iter()
+            .position(|p| engine.piece(p.piece).unwrap().name() == name)
+            .unwrap()
+    };
+    let (facing, front) = (piece_of("facing"), piece_of("front"));
+    let out = (solver.x.iter().zip(&draped.of))
+        .filter(|&(_, &of)| of == facing)
+        .filter_map(|(&p, _)| over(&draped, front, p))
+        .filter(|&d| d > 0.0005)
+        .count();
+    let creases: Vec<f32> = (solver.setup().hinges.iter())
+        .filter(|h| fold::is_crease(h))
+        .map(|h| fold::fold_angle(h.v.map(|v| solver.x[v as usize])).to_degrees())
+        .collect();
+    let mean = creases.iter().sum::<f32>() / creases.len() as f32;
+    let gap = seam_gaps(solver.setup(), &solver.x).fold(0.0, f32::max);
+    println!(
+        "turned facing: rest {:?}; {out} out; {} creases, mean {mean:.0} deg; seam gap {:.2} mm",
+        draped.rest,
+        creases.len(),
+        gap * 1e3
+    );
+    assert!(draped.rest.is_some(), "not at rest");
+    assert!(gap < 1e-3, "a seam is {gap} m open");
+    assert!(out <= 1, "the facing shows through: {out}");
+    assert!(!creases.is_empty() && mean < -90.0, "turned in: {mean}");
 }
 
 /// The contacts between the pieces of the cloth, as at the start of a drape (no solver).
