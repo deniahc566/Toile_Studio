@@ -422,6 +422,7 @@ fn read_params(r: &mut Reader<'_>) -> Result<SimParams, WireError> {
 fn write_setup(w: &mut Writer, s: &ClothSetup) {
     w.list(&s.positions)
         .list(&s.pattern)
+        .list(&s.lies)
         .list(&s.masses)
         .list(&s.pinned.iter().map(|&p| u8::from(p)).collect::<Vec<u8>>())
         .list(&s.gravity_start)
@@ -455,6 +456,7 @@ fn write_setup(w: &mut Writer, s: &ClothSetup) {
 fn read_setup(r: &mut Reader<'_>) -> Result<ClothSetup, WireError> {
     let positions = r.list()?;
     let pattern = r.list()?;
+    let lies = r.list()?;
     let masses = r.list()?;
     let pinned = r.list::<u8>()?.into_iter().map(|p| p != 0).collect();
     let gravity_start = r.list()?;
@@ -490,6 +492,7 @@ fn read_setup(r: &mut Reader<'_>) -> Result<ClothSetup, WireError> {
     let setup = ClothSetup {
         positions,
         pattern,
+        lies,
         masses,
         pinned,
         gravity_start,
@@ -517,6 +520,7 @@ fn check_setup(s: &ClothSetup) -> Result<(), WireError> {
     let wrong = |what: &str| Err(WireError(format!("the setup's {what} do not fit")));
     if [
         s.pattern.len(),
+        s.lies.len(),
         s.masses.len(),
         s.pinned.len(),
         s.gravity_start.len(),
