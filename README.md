@@ -385,7 +385,7 @@ The Model tab's **Body** chooses Female or Male. The choice is the `kind` of the
 
 ## The mannequin's legs (v2 ticket 38)
 
-From the ankle to the top of the thigh the leg is a loft through cross-sections (`mannequin.rs`, `LEG_ROWS`), in place of a cone, a calf ellipsoid and a shin. Above `THIGH_SHARE` it follows the thigh measurement; below, the height and the square root of the thigh. The proportions and their sources are in the ticket's Result; `crates/avatar/tests/legs.rs` holds them.
+From the ankle to the top of the thigh the leg is a loft through cross-sections (`mannequin.rs`, `LEG_ROWS`), in place of a cone, a calf ellipsoid and a shin. Above `THIGH_SHARE` it follows the thigh measurement; below, the height and the square root of the thigh. The proportions and their sources are in the ticket's Result; `crates/avatar/tests/legs.rs` holds them. From the hip and from the seat down to the thigh the surface is filled out to the taut line over its outline (`Shape::outline_fill`), so there is no hollow at the side and no shelf under the seat.
 
 ## The person (v2 ticket 22)
 
@@ -1465,7 +1465,7 @@ Final pictures also turn a cut edge as thick as the fabric (`hem.rs`), and a qui
 
 - **Stretch limit** (the Fabric panel, 5 to 300 %): past it a knit gets stiffer, so that it holds the body. The cotton–spandex jersey has 50 %, the new "Swim knit (nylon–elastane)" preset 60 %. The values are assumed: no published curve was read. A fabric without a limit drapes as before.
 - **Elastic** (select an edge or an inner line): a length of 60 to 100 % of the line, one undo step. It is in every size, in the PDF (a dashed line and its cut length) and in the DXF (a note). A template's elastic is also in the tech pack. An elastic that you set by hand detaches a template design, and a detached design has no tech pack.
-- **Leggings** template: waist to ankle in a stretch knit, an elastic waist, four pieces, sizes S to XL and your measurements. "Negative ease" (0 to 20 %, default 10) makes them narrower than the body. From the hip to the ankle each girth is 8 to 13 % under the mannequin's. Toile has no knee, calf or ankle measurement: these widths follow the mannequin's legs, as a function of the thigh. The mannequin's mid thigh is only about 62 % of its thigh measurement, much less than on most people, so check the thigh of a pattern before you sew it.
+- **Leggings** template: waist to ankle in a stretch knit, an elastic waist, four pieces, sizes S to XL and your measurements. "Negative ease" (0 to 20 %, default 10) makes them narrower than the body. From the hip to the ankle each girth is narrower than the mannequin's. Toile has no knee, calf or ankle measurement: these widths follow the mannequin's legs, as a function of the thigh.
 - The fit map judges a knit by the share of its stretch limit (see Fit map).
 - Seams of a knit with a stretch limit are 10 times stiffer: with the jersey they close to under 1 mm. The drawing covers their openings, as for a lined garment.
 - With leggings in swim knit they can slide down and a seam can stay open: the Fabric panel says so.
