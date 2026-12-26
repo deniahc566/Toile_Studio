@@ -291,6 +291,30 @@
    }
   },
   {
+   "name": "backAcross",
+   "value": 1.2,
+   "source": {
+    "ref": "assumed",
+    "note": "more across the back than the front, for the arms"
+   }
+  },
+  {
+   "name": "backSide",
+   "value": 1.5,
+   "source": {
+    "ref": "assumed",
+    "note": "the back is this much wider than the front down its side seam"
+   }
+  },
+  {
+   "name": "backFlare",
+   "value": 1.5,
+   "source": {
+    "ref": "assumed",
+    "note": "the center back seam flares below the waist, over the seat"
+   }
+  },
+  {
    "name": "sideBackLength",
    "value": "hypot(chestWidth - waistQuarter - 1, backWaistLevel - armholeDepth)",
    "source": {
@@ -525,6 +549,24 @@
    }
   },
   {
+   "name": "Gb",
+   "x": "G.x + backAcross",
+   "y": "G.y",
+   "source": {
+    "ref": "assumed",
+    "note": "the back is wider across, for the arms"
+   }
+  },
+  {
+   "name": "Uk",
+   "x": "U.x + backSide",
+   "y": "U.y",
+   "source": {
+    "ref": "assumed",
+    "note": "the back under the arm"
+   }
+  },
+  {
    "name": "B",
    "x": "bustApartHalf",
    "y": "bustPointDepth",
@@ -580,7 +622,7 @@
   },
   {
    "name": "Bh",
-   "x": "backWaistIn - 0.5",
+   "x": "backWaistIn - 0.5 - backFlare",
    "y": "backWaistLevel + belowWaist",
    "source": {
     "ref": "assumed",
@@ -589,7 +631,7 @@
   },
   {
    "name": "Wb",
-   "x": "waistQuarter + 1",
+   "x": "waistQuarter + 1 + backSide",
    "y": "backWaistLevel",
    "source": {
     "ref": "assumed",
@@ -598,7 +640,7 @@
   },
   {
    "name": "Hb",
-   "x": "hemQuarter",
+   "x": "hemQuarter + backSide",
    "y": "backWaistLevel + belowWaist",
    "source": {
     "ref": "assumed",
@@ -870,7 +912,7 @@
      }
     },
     {
-     "point": "G",
+     "point": "Gb",
      "curve": {
       "start": 80,
       "end": 0,
@@ -880,7 +922,7 @@
       }
      }
     },
-    "U",
+    "Uk",
     "Wb",
     "Hb",
     "Bh",
@@ -915,14 +957,14 @@
     ],
     "armholeUpper": [
      "S",
-     "G"
+     "Gb"
     ],
     "armholeLower": [
-     "G",
-     "U"
+     "Gb",
+     "Uk"
     ],
     "side": [
-     "U",
+     "Uk",
      "Hb"
     ],
     "hem": [

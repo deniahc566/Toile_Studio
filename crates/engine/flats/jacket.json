@@ -119,6 +119,22 @@
    "type": "piece",
    "piece": "backRight",
    "move": {
+    "Gb": [
+     "G.x",
+     "G.y"
+    ],
+    "Uk": [
+     "U.x",
+     "U.y"
+    ],
+    "Wb": [
+     "waistQuarter + 1",
+     "Wb.y"
+    ],
+    "Hb": [
+     "hemQuarter",
+     "Hb.y"
+    ],
     "Bk": [
      0,
      "Bk.y"
