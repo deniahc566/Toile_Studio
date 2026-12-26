@@ -154,6 +154,7 @@ impl ViewportCanvas {
         core: &toile_engine::Engine,
         pieces: &[Draped],
         drawn: &[Drawn],
+        under: Option<(&crate::outfit::Under, &toile_sim::under::Covered)>,
     ) {
         let meshes: Vec<PieceMesh<'_>> = drawn
             .iter()
@@ -178,15 +179,19 @@ impl ViewportCanvas {
                     .piece(draped.piece)
                     .and_then(|p| p.placement())
                     .is_some_and(|p| p.flip);
+                // A piece of the garment under: its hidden triangles hold the trims' places too.
+                let (triangles, covered) = under
+                    .and_then(|(u, covered)| u.trim_mesh(draped.piece, Some(covered)))
+                    .unwrap_or_else(|| {
+                        let all = draped.indices.chunks_exact(3);
+                        (all.map(|t| [t[0], t[1], t[2]]).collect(), Vec::new())
+                    });
                 let geometry = PieceGeometry {
                     source: TrimSource::Piece(index),
                     pattern: draped.pattern.clone(),
-                    triangles: draped
-                        .indices
-                        .chunks_exact(3)
-                        .map(|t| [t[0], t[1], t[2]])
-                        .collect(),
+                    triangles,
                     flip,
+                    covered,
                 };
                 (draped.piece, geometry)
             })
@@ -198,6 +203,9 @@ impl ViewportCanvas {
     /// The view's pieces and trims are made again before it draws.
     pub(crate) fn drop_drape(&mut self) {
         self.placed.invalidate();
+        // The trims too: the pieces' key alone may come out as before (a paused cloth), and the
+        // trims of the pictures would stay.
+        self.trim_key = None;
         self.trim_key = None;
         self.studio_shown = None;
     }
@@ -308,7 +316,7 @@ impl ViewportCanvas {
                     drawn.push(mesh);
                 }
             }
-            self.show_drape(core, &pieces, &drawn);
+            self.show_drape(core, &pieces, &drawn, drape.covered());
         }
         let read = self.record_still(
             &camera,

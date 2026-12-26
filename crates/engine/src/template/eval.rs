@@ -166,6 +166,8 @@ pub struct DraftedPiece {
     pub grain: f64,
     /// The library fabric (a preset key).
     pub fabric: Option<String>,
+    /// The piece keeps this fabric in the design and does not take the design's.
+    pub own_fabric: bool,
     pub placement: Option<Placement>,
     /// Internal lines, as points (v2 ticket 18: where a pocket goes).
     pub lines: Vec<Vec<Point>>,
@@ -838,6 +840,7 @@ impl Template {
             line_turned: Vec::new(),
             grain: piece.grain,
             fabric: piece.fabric.clone().or_else(|| self.fabric.clone()),
+            own_fabric: piece.own_fabric,
             placement: match placement {
                 None => None,
                 Some(p) => {

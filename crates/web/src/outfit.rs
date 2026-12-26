@@ -83,6 +83,29 @@ impl Under {
         under::cover(&self.body, &self.setup, &self.positions, outer, positions)
     }
 
+    /// For the trims on a piece (v2 ticket 35): all its triangles, the hidden ones too, and
+    /// which of its vertices (in the order of its mesh) the outer garment covers.
+    pub(crate) fn trim_mesh(
+        &self,
+        piece: PieceId,
+        covered: Option<&under::Covered>,
+    ) -> Option<(Vec<[u32; 3]>, Vec<bool>)> {
+        let slots = self.setup.pieces.iter().find(|p| p.piece == piece)?;
+        let local: std::collections::HashMap<u32, u32> =
+            slots.slots.iter().copied().zip(0..).collect();
+        let range = slots.triangles.start as usize..slots.triangles.end as usize;
+        let triangles = self.setup.triangles[range]
+            .iter()
+            .map(|t| [t.v[0], t.v[1], t.v[2]].map(|v| local[&v]))
+            .collect();
+        let covered = covered.map_or_else(Vec::new, |covered| {
+            (slots.slots.iter())
+                .map(|&s| covered.covered[s as usize])
+                .collect()
+        });
+        Some((triangles, covered))
+    }
+
     /// Its pieces as meshes, at `covered`'s positions or as it is.
     pub(crate) fn pieces(
         &self,

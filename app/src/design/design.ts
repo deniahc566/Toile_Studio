@@ -19,6 +19,7 @@ export function designPicture(template: string | null): GarmentKind {
   if (template === 'a-line-skirt') return 'skirt';
   if (template === 'leggings') return 'leggings';
   if (template === 'shirt') return 'shirt';
+  if (template === 'waistcoat') return 'waistcoat';
   return template === 'shift-dress' ? 'dress' : 'bodice';
 }
 
@@ -37,7 +38,7 @@ export function designNames(template: DesignTemplate, fabricName: string): Desig
   return {
     design: templateName(template.id),
     fabric: fabricName,
-    pieces: { ...detailPieceNames(), ...Object.fromEntries(template.pieces.map((key) => [key, templateText(`designPiece.${key}`)])) },
+    pieces: { liningFabric: t('design.liningFabric'), ...detailPieceNames(), ...Object.fromEntries(template.pieces.map((key) => [key, templateText(`designPiece.${key}`)])) },
   };
 }
 

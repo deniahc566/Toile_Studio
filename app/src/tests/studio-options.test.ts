@@ -161,6 +161,7 @@ describe('the template cards (v2, ticket 03)', () => {
       ['a-line-skirt', false, 'design'],
       ['shift-dress', false, 'design'],
       ['leggings', false, 'design'],
+      ['waistcoat', false, 'design'],
       ['sample-bodice', false, 'design'],
       ['blank', false, 'advanced'],
     ]);
@@ -170,8 +171,8 @@ describe('the template cards (v2, ticket 03)', () => {
       openSample: (key: string) => (calls.push(`sample:${key}`), true),
       newProject: () => (calls.push('new'), true),
     };
-    expect(TEMPLATE_CARDS.map((card) => startTemplate(card, host))).toEqual([true, true, true, true, true, true, true]);
-    expect(calls).toEqual(['template:t-shirt', 'template:shirt', 'template:a-line-skirt', 'template:shift-dress', 'template:leggings', 'sample:bodice', 'new']);
+    expect(TEMPLATE_CARDS.map((card) => startTemplate(card, host))).toEqual([true, true, true, true, true, true, true, true]);
+    expect(calls).toEqual(['template:t-shirt', 'template:shirt', 'template:a-line-skirt', 'template:shift-dress', 'template:leggings', 'template:waistcoat', 'sample:bodice', 'new']);
   });
 
   it("each number option has a slider that sets it, a detail's option with its attach point (v2 ticket 04)", () => {

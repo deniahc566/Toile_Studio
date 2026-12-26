@@ -81,6 +81,7 @@ fn placed(
                     .collect(),
                 triangles: mesh.triangles.clone(),
                 flip: placement.flip,
+                covered: Vec::new(),
             },
         );
     }
@@ -253,4 +254,37 @@ fn the_export_has_a_mesh_for_the_buttons_and_the_topstitch_of_each_piece() {
         "{} {length}",
         found.len()
     );
+}
+
+/// v2 ticket 35: the trims of a garment under another one are not drawn where it covers them,
+/// and a zipper's tape that the cover cuts stays in two parts.
+#[test]
+fn a_covered_trim_is_left_out() {
+    let anchor = |vertices: [u32; 3]| Anchor {
+        vertices,
+        weights: [0.6, 0.2, 0.2],
+        along: [0.0; 3],
+        across: [0.0; 3],
+        sign: 1.0,
+    };
+    let run = TrimRun {
+        shape: Shape::Tape,
+        kind: kind::TAPE,
+        anchors: vec![
+            anchor([0, 1, 2]),
+            anchor([3, 0, 1]),
+            anchor([1, 0, 2]),
+            anchor([3, 1, 2]),
+        ],
+        size: 0.003,
+        color: [0.0; 3],
+        arcs: vec![0.0, 1.0, 2.0, 3.0],
+    };
+    // Vertex 3 is under the outer garment: an anchor with most of its weight there.
+    let parts = uncovered(run.clone(), &[false, false, false, true]);
+    let arcs: Vec<&[f32]> = parts.iter().map(|r| &*r.arcs).collect();
+    assert_eq!(arcs, [&[0.0][..], &[2.0][..]]);
+    assert!(parts.iter().all(|r| r.anchors.len() == 1));
+    assert_eq!(uncovered(run.clone(), &[]), std::slice::from_ref(&run));
+    assert!(uncovered(run, &[true; 4]).is_empty());
 }

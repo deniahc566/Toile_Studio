@@ -603,3 +603,16 @@ No Vietnamese source was checked: the user should review them.
 | swim knit (nylon–elastane) | thun đồ bơi | shop words; no source checked |
 | leggings | quần legging | the English word as shops use it |
 | briefs | quần lót | common word |
+
+## Waistcoat (v2 ticket 35)
+
+No Vietnamese source was checked: the user should review these words.
+
+| English | Vietnamese | Note |
+| --- | --- | --- |
+| waistcoat | áo gi-lê | common word |
+| welt pocket; welt | túi cơi; cơi túi | the trade words |
+| princess seam | đường ráp dọc (princess) | the English name helps the search |
+| plain front; side front; center front | thân trước trơn; thân trước sườn; thân trước giữa | plain words |
+| front point (of the waistcoat) | vạt nhọn | plain words |
+| lining fabric | vải lót | as in ticket 27 |

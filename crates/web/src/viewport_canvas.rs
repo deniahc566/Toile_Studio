@@ -91,6 +91,8 @@ pub struct ViewportCanvas {
     /// The engine and its meshes: the placed pieces (ticket 14, `viewport_pieces.rs`).
     pub(crate) engine: Rc<RefCell<toile_engine::Engine>>,
     pub(crate) meshes: SharedMeshes,
+    /// The kept drapes (the engine's): the trims of a garment under another one.
+    pub(crate) drapes: crate::drapes::SharedDrapes,
     pub(crate) placed: PlacedPieces,
     /// The cloth (ticket 13, `simulation.rs`).
     pub(crate) sim: Simulation,
@@ -139,6 +141,7 @@ impl ViewportCanvas {
             moved: false,
             engine: engine.core.clone(),
             meshes: engine.meshes.clone(),
+            drapes: engine.drapes.clone(),
             placed: PlacedPieces::default(),
             sim: Simulation::default(),
             fit_source: None,

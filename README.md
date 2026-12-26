@@ -1339,7 +1339,8 @@ In the collection view, **Outfit** chooses two designs: one **Underneath**, one 
 - **Order of the drape:** the inner garment drapes alone, as always, and is then held still. If it has no drape that matches the design as it is now, the app shows it first until it is at rest, then goes back ("T-shirt drapes first"); any act of the person ends that return.
 - **The outer garment collides with it** through the body's distance field: the space between the body and the held cloth (plus 1.3 mm) counts as body (`crates/sim/src/under.rs`, `over`). The solver and `solver.wgsl` are the same, so a frame costs as one garment and GPU and CPU stay equal (0 m).
 - **Pressed where covered:** where the outer garment will cover it, the inner one is first pressed to the body (`press`). So a skirt on top gives a tucked T-shirt, and a T-shirt on top hangs over the skirt.
-- **Hidden in pictures:** mockups, final pictures, the 360° video, the line sheet and glTF draw the covered vertices 3 mm below the outer cloth and leave out the triangles that nobody can see (`cover`, a drawing trick). The live 3D view draws the whole pressed garment.
+- **Hidden in pictures:** mockups, final pictures, the 360° video, the line sheet and glTF draw the covered vertices 3 mm below the outer cloth and leave out the triangles that nobody can see (`cover`, a drawing trick). Where the outer cloth stands more than 12 mm off, the inner cloth stays drawn (one can see in under an armhole). The live 3D view draws the whole pressed garment.
+- **Covered trims are not drawn** (v2 ticket 35): a button or a zipper of the inner garment under the outer one is left out in pictures, glTF and, once the cloth is at rest and its drape is kept, in the live view (`trims.rs`, `uncovered`); else a shirt's buttons stand through a waistcoat.
 - **Limits:** two garments, no more. The inner garment does not react to the outer one (no weight, no pull). No contacts between the two besides the field.
 - **Tests:** `outfit/tests.rs`, `under/tests.rs`, `crates/sim/tests/outfit.rs` (release, about 7 minutes), `browser-test-outfit.mjs` (`ONLY="v2 ticket 34"`).
 
@@ -1471,6 +1472,14 @@ Final pictures also turn a cut edge as thick as the fabric (`hem.rs`), and a qui
 - With leggings in swim knit they can slide down and a seam can stay open: the Fabric panel says so.
 - Pictures of a garment in a stretch knit do not use the finer cloth: it does not come to rest and bunches.
 - Briefs, a bra and a swimsuit are not made.
+
+## Waistcoat (v2, ticket 35)
+
+The template **Waistcoat** (Áo gi-lê): a V neck, deep armholes, five buttons, a point on each front, two welt pockets and a back in a lining fabric. Women's sizes start with princess seams, men's sizes with a plain front; **Front shape** changes this. The options are the fit, the length below the waist, the neck depth and the length of the front points. A waistcoat takes no lining yet: **Add lining** (More menu) is off and says why. With a lining, the cloth showed through at 9 points at men's XL (mostly where the two fronts lap; the limit is 3), one seam at women's S rested 1.04 mm open (limit 1 mm), and a blue corner showed at the lowest button at M.
+
+It is drafted from the dress block of the other templates (the sources are Vietnamese drafting pages that were read only in a search summary). No published waistcoat method was found: every waistcoat value is assumed, and "How it is drafted" marks each one.
+
+Limits: there is no lapel and no collar. The welts are sewn on the front; there is no pocket bag. A man's waistcoat is drafted on the same block with the men's chart. When the size or an option changes, the cloth starts again from its placement.
 
 ## The shirt's upper back (v2, ticket 39)
 
