@@ -29,6 +29,19 @@
 
 **After the merge** with ticket 34: 1 056 Rust tests (10 ignored) and 641 app tests pass; browser checks of tickets 25 and 34 and "Export mockup" pass; a T-shirt and a skirt rest bit for bit as on main after 90 frames; first load 3 293 979 bytes after gzip (limit 3 309 000).
 
+**Two faults found after release, fixed** (release, CPU).
+- The finer cloth of a final picture could still crumple a turned skirt (size M on ticket 38's legs: 1 % of the vertices went more than 206 mm, with the firm contacts). Cause: the front is cut on the fold, so its fold line comes in two halves 1 mm apart at the center front, and the mesh edge between them was an ordinary bending edge folded flat, far stiffer than the cloth round it. It is creased now. The firm contacts had passed earlier by luck.
+- With the cloth collision on (off by default), a turned sleeve left its underarm seam open: 20 mm on S, 34 mm on M, 75 mm on XL (T-shirt, 200 frames). Cause: the collision judged neighbours by the flat pattern, so the turned part and what it lies on pushed each other apart where the seam closes. It judges by the folded place now (`ClothSetup::lies`).
+
+Measured after the fixes, on the turned skirt and the turned sleeve (T-shirt, dress), the drape and then 120 frames of the finer cloth. Seams after the drape at most 3 mm open.
+
+| Cloth collision | Bodies | Largest step in the first 5 frames (skirt / T-shirt / dress) | 99 % of vertices within (skirt / T-shirt / dress) |
+|---|---|---|---|
+| off | S, M, L, XL, three made-to-measure (petite, tall, plus) | 4 / 23 / 30 mm | 27 / 18 / 18 mm |
+| on | S, M, XL, tall, plus | 8 / 15 / 18 mm | 37 / 19 / 21 mm |
+
+A T-shirt, a skirt and a dress without a turned hem are bit for bit as before (drape and finer cloth, collision on and off). Final picture of the M skirt: it keeps its shape, the hem is even.
+
 **Pictures** (`.scratch/toile-v2/pictures/25/`, final quality, WebGL2): `turned-sleeve-skirt.jpg` (front, side, back).
 
 **How it looks.** The hems read as turned hems. An earlier picture of the skirt had a small step at the side seam at hip height (a catch of the seam). The pictures of the current build do not have it, with a turned hem or without.
