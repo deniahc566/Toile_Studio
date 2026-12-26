@@ -748,8 +748,8 @@ fn the_leggings_are_evenly_narrower_than_the_body() {
                 let ys = || mesh.positions.iter().map(|p| p.y);
                 let top = ys().fold(f64::MAX, f64::min);
                 let hem = ys().fold(f64::MIN, f64::max);
-                // The crotch line is the fourth level of the outline's points from the hem up
-                // (the ankle, the knee, half way to it, the crotch).
+                // The crotch line is the fifth level of the outline's points from the hem up
+                // (the ankle, the calf, the knee, half way to it, the crotch).
                 let mut levels: Vec<f64> = mesh
                     .segment_starts
                     .iter()
@@ -757,7 +757,7 @@ fn the_leggings_are_evenly_narrower_than_the_body() {
                     .collect();
                 levels.sort_by(|a, b| b.total_cmp(a));
                 levels.dedup_by(|a, b| (*a - *b).abs() < 0.5);
-                let tip = levels[3];
+                let tip = levels[4];
                 // The back's center is higher than the side by 20 mm or so.
                 let zero = if top < -8.0 { 0.0 } else { top.max(0.0) };
                 (mesh.clone(), zero, tip, hem)

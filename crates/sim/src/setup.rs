@@ -256,7 +256,7 @@ pub const ELASTIC_STIFFNESS: f64 = 500.0;
 /// (2.5 mm: the least of the values tried with which no size of the leggings shows the body).
 const KNIT_LIFT: f32 = 0.0025;
 /// How much stiffer the seams of a knit with a stretch limit are.
-const KNIT_SEAM: f32 = 3.0;
+const KNIT_SEAM: f32 = 10.0;
 /// And the seams that cross an elastic, over the elastic's stiffness.
 const ELASTIC_SEAM: f32 = 20.0;
 /// How far from its edge the centroid of a triangle takes the elastic, mm: one row of a coarse

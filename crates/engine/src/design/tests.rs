@@ -1777,3 +1777,37 @@ fn a_number_option_says_its_unit() {
     let wire = serde_json::to_value(option).unwrap();
     assert_eq!(wire["unit"], "%", "{wire}");
 }
+
+#[test]
+fn the_leggings_seams_have_the_same_length_on_both_sides() {
+    // v2 ticket 37: the side seams and the inseams of front and back are sewn to each other.
+    for name in ["S", "M", "L", "XL"] {
+        let mut engine = Engine::new();
+        engine
+            .apply(Command::NewProject { name: "P".into() })
+            .unwrap();
+        engine
+            .apply(Command::AddDesign {
+                template: "leggings".into(),
+                size: size(name),
+                options: BTreeMap::new(),
+                names: names(),
+            })
+            .unwrap();
+        let snapshot = engine.snapshot();
+        let project = snapshot.project.as_ref().unwrap();
+        let lengths = |piece: usize, segments: std::ops::Range<usize>| -> f64 {
+            project.pieces[piece].segments[segments]
+                .iter()
+                .map(|s| s.length)
+                .sum()
+        };
+        // In the outline's order: the waist (1), the side (6), the hem (1), the inseam (5).
+        for (seam, range) in [("side", 1..7), ("inseam", 8..12)] {
+            // The two pieces that are not mirrored copies: front left and back right.
+            let [front, back] = [0, 3].map(|piece| lengths(piece, range.clone()));
+            println!("{name} {seam}: front {front:.0} mm, back {back:.0} mm");
+            assert!((front - back).abs() < 4.0, "{name} {seam}: {front} {back}");
+        }
+    }
+}
