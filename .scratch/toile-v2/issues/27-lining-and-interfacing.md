@@ -33,7 +33,7 @@ Pictures (final pictures on the person model, WebGL2 and the CPU path; the views
 
 **Assumed.** The interfacing values (no published per-class bending values found). The lining fabric and its 3 cm and 1 cm. "About 3 times slower" for the iPad: no iPad was tried.
 
-- Checks: engine 537 tests (1 ignored), `toile-sim` all files in release (shirts 37 of 37, skirts 29), web, mesher and render, app 623 tests; `ONLY="v2 ticket 27"` with axe (15 s); clippy and fmt; first load 3 250 593 bytes (limit 3 266 000). `check:all` was not run.
+- Checks: engine 537 tests (1 ignored), `toile-sim` all files in release (shirts 37 of 37), web, mesher and render, app 623 tests; `ONLY="v2 ticket 27"` with axe (15 s); clippy and fmt; first load 3 250 593 bytes (limit 3 266 000). `check:all` was not run.
 - Keyboard: the controls are the inspector's and the More menu's own buttons, fields and lists; a whole run by keyboard only, touch and Pencil were not tried.
 
 **Not met, and limits.**
