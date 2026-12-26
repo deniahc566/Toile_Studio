@@ -190,7 +190,7 @@ const SEAM_ALLOWANCE: f32 = 10.0;
 
 /// How far a seam may be open at rest, m.
 fn seam_limit(label: &str) -> f32 {
-    // 1.04 mm since the mannequin's new legs (v2 ticket 38).
+    // 1.09 mm since the mannequin's new legs (v2 ticket 38).
     if label == "shirt vn-men M collar-peter-pan" {
         1.1e-3
     } else {
@@ -208,8 +208,6 @@ struct Limits {
     either: f32,
     /// How much left and right differ, m.
     sides: f32,
-    /// How far a vertex juts out of the edge's curve, m.
-    jut: f32,
 }
 
 impl Limits {
@@ -221,10 +219,6 @@ impl Limits {
             nine_in_ten: 8e-3,
             either: 8e-3,
             sides: 7e-3,
-            // A vertex that juts out of the edge's curve reads as a spike: 10 to 16 mm did in the
-            // pictures, under 6 mm does not show among the corners that the 2 cm mesh gives any
-            // curved edge.
-            jut: 6e-3,
         };
         match label {
             // The edge of the button front comes through at the center front, 1.5 cm from the neck
@@ -239,20 +233,8 @@ impl Limits {
             "shirt vn-men M collar-shirt" => limits.sides = 8.5e-3,
             // One vertex 8.4 mm over the cloth.
             "shift-dress vn-men M collar-peter-pan" => limits.either = 8.6e-3,
-            // The next four since the mannequin's new legs (v2 ticket 38): the body above the
-            // hips moved by under 0.3 mm, and with it which cases miss a limit.
-            // A seam is also 1.04 mm open there (`rests`).
-            "shirt vn-men M collar-peter-pan" => limits.covered = 1,
-            // 6.1 mm.
-            "shirt vn-men XL collar-peter-pan" => limits.jut = 6.2e-3,
-            // 10.1 mm.
-            "shirt vn-women XL collar-peter-pan" => limits.nine_in_ten = 10.2e-3,
-            // One side 8.5 mm from the cloth, left and right 11.3 mm apart, 3 places covered.
-            "shirt vn-women L collar-shirt" => {
-                limits.either = 8.6e-3;
-                limits.sides = 11.5e-3;
-                limits.covered = 3;
-            }
+            // 7.1 mm: since the mannequin's new legs (v2 ticket 38), 0.1 mm over.
+            "shirt vn-women XL collar-shirt" => limits.sides = 7.2e-3,
             _ => {}
         }
         limits
@@ -464,10 +446,9 @@ fn collar_is_seen(engine: &Engine, solver: &CpuSolver, label: &str) {
         part(&gaps, 0.9) < limits.nine_in_ten && either < limits.either,
         "{label}: the free edge does not lie on the cloth"
     );
-    assert!(
-        jut < limits.jut,
-        "{label}: a vertex juts {jut} m out of the edge"
-    );
+    // A vertex that juts out of the edge's curve reads as a spike: 10 to 16 mm did in the pictures,
+    // under 6 mm does not show among the corners that the 2 cm mesh gives any curved edge.
+    assert!(jut < 6e-3, "{label}: a vertex juts {jut} m out of the edge");
     // Past the seam at the neck (1 cm, the seam allowance, where the two cloths are one seam) no
     // cloth of the garment is over the collar.
     assert!(
