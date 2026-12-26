@@ -1766,15 +1766,27 @@ impl View<'_> {
     /// The internal lines of a drafted piece where this view has it (cm).
     fn marked(&self, index: usize) -> Vec<Vec<Point>> {
         let piece = &self.input.drafted.pieces[index];
-        // How far the view moved the piece from where the pattern has it.
-        let shift = self
+        // How far the view moved the piece from where the pattern has it: what most of its
+        // points say, for `move` puts some of them elsewhere (v2 ticket 35).
+        let shifts: Vec<Point> = self
             .placed
             .get(&index)
-            .and_then(|outline| {
-                let (name, at) = piece.points.iter().next_back()?;
-                let here = outline.point(name)?;
-                Some(sub(here, scale(sub(*at, piece.origin), 0.1)))
+            .map(|outline| {
+                piece
+                    .points
+                    .iter()
+                    .filter_map(|(name, at)| {
+                        let here = outline.point(name)?;
+                        Some(sub(here, scale(sub(*at, piece.origin), 0.1)))
+                    })
+                    .collect()
             })
+            .unwrap_or_default();
+        let shared = |a: &Point| shifts.iter().filter(|b| a.distance(**b) < 1.0e-6).count();
+        let shift = shifts
+            .iter()
+            .max_by_key(|a| shared(a))
+            .copied()
             .unwrap_or(pt(0.0, 0.0));
         piece
             .lines

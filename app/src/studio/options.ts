@@ -14,7 +14,7 @@ import { detailName, detailOptions, setDetail, setDetailOption, setOption, shown
 import { partName, partOfSelection, partsOf, type Part, type PartKind } from '../design/parts.js';
 import { commonFabric, fabricTypeHeading, presetName } from '../fabric/fabric.js';
 import type { Command, DesignSnapshot, FabricPreset, OptionValue, PieceSnapshot, ProjectSnapshot, SizeChart } from '../generated/toile_web.js';
-import { t } from '../i18n/i18n.svelte.js';
+import { t, type MessageKey } from '../i18n/i18n.svelte.js';
 import type { LiveSlider } from './live-slider.js';
 import { designTrims, partTrims } from './trim-options.js';
 import type { SelectOption, ToolbarOption, ToolbarSubject } from './toolbar.js';
@@ -125,7 +125,11 @@ export function designOptions(host: OptionsHost, design: DesignSnapshot): Toolba
 /** The lining of a design that takes one (v2 ticket 27), in the More menu. */
 function liningOptions(host: OptionsHost, design: DesignSnapshot): ToolbarOption[] {
   const { lining } = design;
-  if (!lining) return [];
+  if (!lining) {
+    // A template that takes none says why (v2 ticket 35, the waistcoat).
+    if (!design.noLining) return [];
+    return [{ kind: 'button', id: 'lining', more: true, label: t('undo.addLining'), note: t(design.noLining as MessageKey), disabled: true, onclick: () => {} }];
+  }
   const shorter = lining.shorter;
   const set = (next: number | null) => host.dispatch(setLining(design, next));
   if (shorter === undefined || shorter === null) {

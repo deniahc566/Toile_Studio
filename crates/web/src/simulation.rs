@@ -170,7 +170,7 @@ pub(crate) struct Simulation {
     /// What the designs were made of when it was built (v2 ticket 04).
     made: Vec<Made>,
     /// The design of the cloth (v2 ticket 12).
-    design: Option<DesignId>,
+    pub(crate) design: Option<DesignId>,
     /// Goes up when the cloth is built, reset or cleared: a state read before is not its state.
     epoch: u64,
     /// The inner garment that the cloth is draped over (v2 ticket 34, `outfit.rs`).
@@ -320,7 +320,7 @@ impl Simulation {
     }
 
     /// True once the cloth is at rest, with its collar laid on it.
-    fn settled(&self) -> bool {
+    pub(crate) fn settled(&self) -> bool {
         self.at_rest && self.collar.as_ref().is_none_or(Collar::done)
     }
 
@@ -864,8 +864,10 @@ impl ViewportCanvas {
             let core = engine.core.borrow();
             Collar::new(&setup, core.sized())
         };
-        let carried =
-            carry.and_then(|(old, state)| carried_over(&old, &state, &setup, &moved, remade));
+        let afresh = engine.core.borrow().remakes_from_placement();
+        let carried = carry
+            .filter(|_| !(remade && afresh))
+            .and_then(|(old, state)| carried_over(&old, &state, &setup, &moved, remade));
         let mut info = ClothInfo {
             vertices: setup.vertex_count(),
             triangles: setup.triangle_count(),

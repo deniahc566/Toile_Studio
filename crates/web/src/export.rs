@@ -168,6 +168,13 @@ impl ViewportCanvas {
                     // Without what nobody can see.
                     if let Some(covered) = &covered {
                         under.hide(part.id, covered, &mut part.indices);
+                        // Nor the buttons and zippers there (v2 ticket 35).
+                        if let Some((_, hidden)) = under.trim_mesh(part.id, Some(covered)) {
+                            part.runs = std::mem::take(&mut part.runs)
+                                .into_iter()
+                                .flat_map(|run| crate::trims::uncovered(run, &hidden))
+                                .collect();
+                        }
                     }
                 }
                 // A piece that is hidden whole has no mesh to write.
@@ -285,6 +292,7 @@ impl ViewportCanvas {
                             .map(|t| [t[0], t[1], t[2]])
                             .collect(),
                         flip: part.flip,
+                        covered: Vec::new(),
                     },
                 )
             })

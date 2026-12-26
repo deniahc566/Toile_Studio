@@ -63,10 +63,9 @@ impl Drape {
 
     /// The memory it keeps, bytes.
     pub(crate) fn bytes(&self) -> usize {
-        let covered = self
-            .covered
-            .get()
-            .map_or(0, |c| size_of_val(&*c.positions) + size_of_val(&*c.hidden));
+        let covered = self.covered.get().map_or(0, |c| {
+            size_of_val(&*c.positions) + size_of_val(&*c.hidden) + size_of_val(&*c.covered)
+        });
         setup_bytes(&self.setup)
             + size_of_val(&*self.state.positions)
             + size_of_val(&*self.state.velocities)

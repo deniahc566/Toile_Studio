@@ -59,12 +59,13 @@ describe('the home screen and the design editor (v2, ticket 03)', () => {
       ['A-line skirt', false],
       ['Shift dress', false],
       ['Leggings', false],
+      ['Waistcoat', false],
       ['Sample bodice', false],
       ['Blank pattern', false],
     ]);
     // Each card has its description.
-    expect(cards[5].getAttribute('aria-describedby')).toBeTruthy();
-    expect(document.getElementById(cards[5].getAttribute('aria-describedby')!)?.textContent).toBe('Front and back on the avatar. A sample project to try Toile.');
+    expect(cards[6].getAttribute('aria-describedby')).toBeTruthy();
+    expect(document.getElementById(cards[6].getAttribute('aria-describedby')!)?.textContent).toBe('Front and back on the avatar. A sample project to try Toile.');
     const recent = screen.getByRole('list', { name: 'Recent projects' });
     expect(within(recent).getByRole('button', { name: /Shirt/ })).toBeTruthy();
     // Not the MVP's window.

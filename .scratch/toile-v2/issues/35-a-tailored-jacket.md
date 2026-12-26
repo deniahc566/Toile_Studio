@@ -6,7 +6,7 @@
 
 **Blocked by:** 23, 25, 26, 27, 30
 
-**Status:** ready-for-agent
+**Status:** in progress: step 1 (the waistcoat) is built; step 2 (the jacket body and the lapel) is not started
 
 - [ ] Drafted from a named method for women and men, S to XL, with sources and assumed values listed; a person who has sewn a jacket should check it.
 - [ ] The lapel rolls, the collar lies on the neck, the shoulder keeps its form with a pad or interfacing, the sleeve hangs without a twist: pictures from four sides.
@@ -14,3 +14,41 @@
 - [ ] The first version may leave out what does not read well; it says so and is offered only if it reads as a jacket.
 - [ ] CPU and GPU give the same cloth (0 m). Garments that do not use this drape bit for bit as before.
 - [ ] README section and the Result: what was chosen, what was measured, how it looks (pictures from the front, the side and near), what is assumed, what is not met.
+
+## Result, step 1: the waistcoat (2026-12-26, after the first review)
+
+Pictures in `.scratch/toile-v2/pictures/35/`: `women-S-M-XL.jpg`, `men-S-M-XL.jpg` (front, side, back; final pictures of the app without WebGPU), `person-M.jpg` (women and men M on the person model), `outfit-over-shirt.jpg` (women M), `flats-M.jpg`, `shirt-crease.jpg` (from the native drape: M, without the yoke, without sleeves, loose). No box above is ticked: each one is about the jacket too.
+
+**Chosen.**
+- A template `waistcoat`: V neck, deep armholes, five buttons, a point on each front, two welts, a back with a center seam in the lining fabric (polyester taffeta, the library's blue). Princess seams (bust dart turned into the seam) on women's charts, a plain front on men's; an option changes it.
+- Drafted from the dress block of the other templates (Vietnamese drafting pages, read in a search summary only). **No published waistcoat method was found** (two searches in Vietnamese, one in English): every waistcoat value is assumed and marked so.
+- The side seam at the hem goes only a fifth of the way from the waist out to the hip. The first build went almost all the way, and the cloth stood out as two wings below the waist.
+- **A waistcoat takes no lining.** "Add lining" is off in the More menu and says why. With one, men's XL had 9 points of the garment outside the lining (mostly where the fronts lap; the limit is 3), one seam at women's S rested 1.04 mm open (limit 1 mm), and a blue corner showed at the lowest button at M.
+- New, for any template: `maleDefault` on a choice, `ownFabric` on a piece, `remakeFromPlacement` on a template (with the drape carried over from M, a man's XL never came to rest: the deep armhole stayed caught under the shoulder).
+- Under another garment (any outfit): the inner garment's buttons and zippers are not drawn where the outer one covers them, and its cloth stays drawn where the outer cloth stands more than 12 mm off. In the live view the trims go once the cloth is at rest.
+- The A-line skirt's flat drew its patch pocket 3 cm above its own dimension line when the flat moves points of the piece; fixed (this changes four skirt flats and their tech packs, no pattern and no drape).
+
+**Measured.**
+- Native drape, S, M and XL, women and men: seam gap 0.25 to 0.50 mm, nothing inside the body, all at rest.
+- At the side, from 8 cm above the waist to 4.5 cm below it, the cloth stands 0.7 to 2.3 cm off the body in all six drapes (first build, women's S: up to 4.2 cm, 2 cm below the waist).
+- Seams match within 4 mm at S to XL, women and men.
+- GPU and CPU: 0 m over 30 frames (M).
+- Browser, without WebGPU: M, men M and XL at rest with seams under 1 mm open and nothing inside the body; tech pack and pattern PDF are made.
+
+**The pinch in the men's back** (center back, between the shoulder blades): the draft has no corner there (the center back is straight to the armhole depth and leaves it on a tangent), so it was a fold of that drape. With the new side seam the drape does not have it (S, M, XL and the person model looked at). The draft's center back was not changed.
+
+**Checks** (after the review): clippy and fmt; engine 568 tests (1 ignored), web 68; `toile-sim` unit, `waistcoat`, `outfit` and `lining` in release (its other files were run before the review and their code did not change); app svelte-check and 641 tests (with a 60 s test timeout: the machine was loaded); build; first load within 3 309 000 bytes (4 426 left after the second review); browser checks `ticket 03`, `12`, `13`, `27`, `34`, `35`, `39` pass. `v2 ticket 07` passes but for `Seam allowance (ticket 07)` ("at 100 %, top: the line covers 100 %"), and `v2 ticket 17` but for its WebGPU pixel check of the placed buttons ("webgpu placed: 0 buttons"); both fail the same way on a build of the base commit on this machine, so they are not from this work and not from its load alone. After the second review: engine 568, web 68, app 642, `ticket 06`, `34` and `35` pass. `check:all` was not run.
+
+**How it looks.** It reads as a waistcoat from front, side and back at S, M and XL on both bodies, also on the person model, and the outline goes on smoothly below the waist. Over the shirt it is wearable: no shirt button shows through, and the armhole no longer shows the skin. Beside a professional 3D garment tool it is not yet as good: the edges are thin paper edges (no facing, no roll), the welts are small flat strips that are hard to see, the armhole stands off the shoulder (from the side one sees the inside of the cloth), the back has soft wrinkles, and under the waistcoat the shirt stands out at the hips just below the hem.
+
+**Assumed.** Every waistcoat value (armhole drop, shoulder, neck, waist and hem, the side seam's fifth, welts, points, buttons); light interfacing on fronts and back, medium on welts; 12 mm as the distance from which covered inner cloth stays drawn.
+
+**Not met, and limits.**
+- No lapel, no collar, no jacket: step 2.
+- No lining (see above); the ticket asks for one.
+- The welts have no pocket bag; the fronts have no facing; no adjuster strap on the back.
+- The tech pack and the pattern give no facing piece and no order of work.
+- Outfit: looked at for women M only.
+- A person who has sewn a waistcoat has not checked the draft. Not tried on an iPad, in Safari, by Pencil or by keyboard only. The Vietnamese words need the user's review.
+
+**The shirt's crease at the upper back (looked at here, fixed in ticket 39).** It is in the plain shirt itself and shows in the native drape: at M a fold across one shoulder blade to the armhole. Without sleeves it is not there, so it comes with the sleeve. Which side gets it differs from size to size (S has a strong one on the other side), so it is a buckle whose side is chance, not a wrong piece. A looser fit is much worse. The likely cause is back cloth pressed together between the armholes when the sleeves are sewn; this is not proven. No small fix was found, and nothing of the shirt was changed.

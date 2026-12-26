@@ -1,0 +1,27 @@
+{
+  "format": "toile-flat",
+  "formatVersion": 1,
+  "id": "waistcoat",
+  "front": [
+    {"type": "inside", "from": "backRight.neckline", "to": ["centreFront.neckline", "front.neckline"]},
+    {"type": "piece", "piece": "sideFrontRight", "move": {"Gt": ["G.x", "G.y"], "Ut": ["U.x", "U.y"], "Ws": ["Wc.x", "Wc.y"], "Hs1": ["Hc1.x", "Hc1.y"]}},
+    {"type": "piece", "piece": ["frontRight", "plainFrontRight"]},
+    {"type": "pocket", "piece": ["sideFrontRight", "plainFrontRight"]},
+    {"type": "piece", "piece": "sideFrontLeft", "move": {"Gt": ["G.x", "G.y"], "Ut": ["U.x", "U.y"], "Ws": ["Wc.x", "Wc.y"], "Hs1": ["Hc1.x", "Hc1.y"]}},
+    {"type": "piece", "piece": ["frontLeft", "plainFrontLeft"]},
+    {"type": "pocket", "piece": ["sideFrontLeft", "plainFrontLeft"]}
+  ],
+  "back": [
+    {"type": "piece", "piece": "backRight", "move": {"Bk": [0, "Bk.y"], "Bw": [0, "Bw.y"], "Bh": [0, "Bh.y"]}}
+  ],
+  "shows": ["backLeft", "welt", "weltTwin"],
+  "measures": [
+    {"name": "chestWidth", "view": "front", "kind": "width", "at": ["sideFront.armhole.end", "front.armhole.end"]},
+    {"name": "shoulderWidth", "view": "back", "kind": "width", "at": "backRight.shoulder.end"},
+    {"name": "neckWidth", "view": "back", "kind": "width", "at": "backRight.shoulder.start", "shift": [0, -6]},
+    {"name": "frontNeckDrop", "view": "front", "kind": "height", "from": ["centreFront.shoulder.start", "front.shoulder.start"], "to": ["centreFront.neckline.start", "front.neckline.start"], "shift": ["-N.x", 0]},
+    {"name": "armhole", "view": "front", "kind": "straight", "from": ["centreFront.armhole.start", "front.armhole.start"], "to": ["sideFront.armhole.end", "front.armhole.end"], "line": [["-S.x", "S.y"], ["-U.x", "U.y"]]},
+    {"name": "bodyLength", "view": "back", "kind": "height", "from": "backRight.shoulder.start", "to": "backRight.hem.end", "shift": ["-2 * N.x", 0]},
+    {"name": "hemWidth", "view": "back", "kind": "width", "at": "backRight.hem.start", "shift": [0, -3]}
+  ]
+}

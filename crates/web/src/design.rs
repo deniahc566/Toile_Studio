@@ -64,6 +64,8 @@ export interface DesignSnapshot {
   seams: SeamId[];
   /** The lining (v2 ticket 27): absent if the design takes none. `shorter`: how much above the hem, mm; null: no lining. */
   lining?: { shorter: number | null };
+  /** Why the template takes no lining (v2 ticket 35): the key of the app's message for it. */
+  noLining?: string;
 }
 
 /** An attach point of a design (v2 ticket 05): where details go. The kind is "neckline" or "armhole" for the T-shirt. */

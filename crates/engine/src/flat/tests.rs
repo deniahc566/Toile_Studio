@@ -209,6 +209,37 @@ fn is_long_drop(d: &str) -> bool {
     d.matches('L').count() == 1 && n.len() == 4 && n[3] - n[1] > 30.0
 }
 
+/// v2 ticket 35: a pocket marked on a piece stays at its place when the flat moves other points
+/// of the piece (the waistcoat's side fronts are turned back to close the princess seams).
+#[test]
+fn the_waistcoats_welts_lie_at_the_same_height() {
+    let base = template("waistcoat").unwrap();
+    let case = combinations(base, "M")
+        .into_iter()
+        .find(|c| c.name().contains("fit=regular") && c.name().contains("shaping=princess"))
+        .unwrap();
+    let (_, views, _) = draw(&case).unwrap();
+    let front = views.iter().find(|v| v.view == "front").unwrap();
+    // The welts are the only closed four-corner outlines.
+    let tops: Vec<f64> = front
+        .shapes
+        .iter()
+        .filter(|s| s.fill == Some("paper") && s.d.matches('L').count() == 4 && !s.d.contains('C'))
+        .map(|s| {
+            let numbers: Vec<f64> =
+                s.d.split(|c: char| !(c.is_ascii_digit() || c == '.' || c == '-'))
+                    .filter_map(|w| w.parse().ok())
+                    .collect();
+            numbers
+                .chunks(2)
+                .map(|p| p[1])
+                .fold(f64::INFINITY, f64::min)
+        })
+        .collect();
+    assert_eq!(tops.len(), 2, "{tops:?}");
+    assert!((tops[0] - tops[1]).abs() < 0.05, "{tops:?}");
+}
+
 #[test]
 fn every_built_in_flat_parses() {
     for (id, _) in BUILT_IN {

@@ -26,6 +26,8 @@ pub(crate) struct PieceGeometry {
     pub pattern: Vec<[f32; 2]>,
     pub triangles: Vec<[u32; 3]>,
     pub flip: bool,
+    /// The vertices that another garment covers (v2 ticket 35, [`uncovered`]); empty: none.
+    pub covered: Vec<bool>,
 }
 
 impl PieceGeometry {
@@ -48,6 +50,42 @@ impl PieceGeometry {
     }
 }
 
+/// `run` without what lies under another garment: its anchors where the cover (`covered`, per
+/// vertex) is less than half. A zipper's tape that it cuts in two stays two tapes.
+pub(crate) fn uncovered(run: TrimRun, covered: &[bool]) -> Vec<TrimRun> {
+    if covered.is_empty() {
+        return vec![run];
+    }
+    let seen = |a: &Anchor| {
+        let under: f32 = (a.vertices.iter().zip(a.weights))
+            .filter(|&(&v, _)| covered.get(v as usize) == Some(&true))
+            .map(|(_, w)| w)
+            .sum();
+        under < 0.5
+    };
+    let mut runs: Vec<TrimRun> = Vec::new();
+    let mut open = false;
+    for (i, anchor) in run.anchors.iter().enumerate() {
+        if !seen(anchor) {
+            open = false;
+            continue;
+        }
+        if !open {
+            runs.push(TrimRun {
+                anchors: Vec::new(),
+                arcs: Vec::new(),
+                ..run.clone()
+            });
+            open = true;
+        }
+        if let Some(part) = runs.last_mut() {
+            part.anchors.push(*anchor);
+            part.arcs.extend(run.arcs.get(i).copied());
+        }
+    }
+    runs
+}
+
 /// The batches of the buttons and zippers of the project on the meshes that `geometry` gives,
 /// one batch for each source. A trim on a piece without a mesh is left out.
 pub(crate) fn batches(
@@ -59,11 +97,13 @@ pub(crate) fn batches(
         let Some(mesh) = geometry.get(&piece) else {
             return;
         };
+        let runs = uncovered(run, &mesh.covered);
         match batches.iter_mut().find(|b| b.source == mesh.source) {
-            Some(batch) => batch.runs.push(run),
+            Some(batch) => batch.runs.extend(runs),
+            None if runs.is_empty() => {}
             None => batches.push(TrimBatch {
                 source: mesh.source,
-                runs: vec![run],
+                runs,
             }),
         }
     };
@@ -216,7 +256,7 @@ pub(crate) fn flat_spots(engine: &Engine, piece: PieceId) -> Vec<[f32; 3]> {
 
 /// What the canvas's trims were made from: the project's revision, the cloth's epoch (and whether
 /// there is a cloth) and the placed pieces.
-pub(crate) type TrimKey = (u64, u64, bool, Option<(u64, u64, u64, u64)>);
+pub(crate) type TrimKey = (u64, u64, bool, Option<(u64, u64, u64, u64)>, Option<u64>);
 
 impl ViewportCanvas {
     /// Before each draw, after the placed pieces and the cloth: the trims on them.
@@ -224,11 +264,21 @@ impl ViewportCanvas {
         let engine = self.engine.borrow();
         let engine = engine.sized();
         let setup = self.sim.cloth_setup();
+        // The drape of the cloth at rest over another garment (v2 ticket 35): it says which of
+        // that garment's trims are covered. A mockup finds that itself (`under_covered`).
+        let drapes = self.drapes.borrow();
+        let resting = (self.sim.under.as_deref())
+            .filter(|_| self.under_covered.is_none() && self.sim.settled())
+            .zip(self.sim.design.and_then(|d| drapes.get(&d)))
+            .filter(|(under, drape)| {
+                drape.settled && drape.over.as_ref().map(|u| u.stamp) == Some(under.stamp)
+            });
         let key = (
             engine.revision(),
             self.sim.epoch(),
             setup.is_some(),
             self.placed.key(),
+            resting.map(|(_, drape)| drape.stamp),
         );
         if self.trim_key == Some(key) {
             return;
@@ -268,6 +318,7 @@ impl ViewportCanvas {
                             .map(|t| [t.v[0], t.v[1], t.v[2]])
                             .collect(),
                         flip: flip(slots.piece),
+                        covered: Vec::new(),
                     },
                 );
             }
@@ -291,30 +342,34 @@ impl ViewportCanvas {
                         .collect(),
                     triangles: mesh.triangles.clone(),
                     flip: flip(piece),
+                    covered: Vec::new(),
                 },
             );
         }
         // Those of the garment under the cloth (v2 ticket 34).
         let placed = self.placed.pieces().count();
+        let cover = (self.under_covered.as_ref())
+            .or_else(|| resting.and_then(|(_, drape)| drape.covered().map(|c| c.1)));
         for (index, piece) in self.placed.under().enumerate() {
-            if on_trim(piece.piece) {
+            if !on_trim(piece.piece) {
+                continue;
+            }
+            let mesh = (self.sim.under.as_deref()).and_then(|u| u.trim_mesh(piece.piece, cover));
+            if let Some((triangles, covered)) = mesh {
                 geometry.insert(
                     piece.piece,
                     PieceGeometry {
                         source: TrimSource::Piece(placed + index),
                         pattern: piece.pattern.clone(),
-                        triangles: piece
-                            .indices
-                            .chunks_exact(3)
-                            .map(|t| [t[0], t[1], t[2]])
-                            .collect(),
+                        triangles,
                         flip: flip(piece.piece),
+                        covered,
                     },
                 );
             }
         }
         let batches = batches(engine, &geometry);
-        drop((engine, meshes));
+        drop((engine, meshes, drapes));
         self.renderer.set_trims(&self.gpu.device, &batches);
     }
 }
