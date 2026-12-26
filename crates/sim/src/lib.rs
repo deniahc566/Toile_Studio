@@ -31,6 +31,8 @@
 //!   GPU kernel in `toile-render`.
 //! - [`collide`]: the cloth collides with itself and with its other pieces, and the pieces have
 //!   layers (ticket 46): vertex–triangle and edge–edge contacts, the broad phase by patches.
+//! - [`under`]: a garment worn over another one (v2 ticket 34): the inner one is held still and
+//!   added to the body's field.
 //!
 //! Units: metres, kilograms, seconds; y up (the 3D view's world).
 
@@ -55,6 +57,7 @@ mod setup;
 pub mod sew;
 mod stiffen;
 pub mod strain;
+pub mod under;
 
 pub use body::Body;
 pub use collar::CollarLeaf;
