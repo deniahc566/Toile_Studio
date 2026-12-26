@@ -208,6 +208,14 @@
    }
   },
   {
+   "name": "sideHem",
+   "value": "waistQuarter + 1 + 0.2 * (hemQuarter - waistQuarter)",
+   "source": {
+    "ref": "assumed",
+    "note": "the side seam at the hem: a waistcoat lies close over the high hip, so only a fifth of the way out to the hip"
+   }
+  },
+  {
    "name": "bustApartHalf",
    "value": "bust / 10 + 0.6",
    "source": {
@@ -491,7 +499,7 @@
   },
   {
    "name": "Hb",
-   "x": "hemQuarter + 1",
+   "x": "sideHem",
    "y": "backWaistLevel + belowWaist - 1.5",
    "source": {
     "ref": "assumed",
@@ -509,7 +517,7 @@
   },
   {
    "name": "Hf",
-   "x": "hemQuarter + 1",
+   "x": "sideHem",
    "y": "frontHemLevel",
    "source": {
     "ref": "assumed",
@@ -757,7 +765,7 @@
      "placement": {
       "point": "torso-back",
       "shift": [
-       "((0) + (hemQuarter + 1)) / 2",
+       "((0) + (sideHem)) / 2",
        "(backLength + 23) / 2 - ((0) + (backWaistLevel + belowWaist)) / 2"
       ]
      }
@@ -768,7 +776,7 @@
      "placement": {
       "point": "torso-back",
       "shift": [
-       "0 - ((0) + (hemQuarter + 1)) / 2",
+       "0 - ((0) + (sideHem)) / 2",
        "(backLength + 23) / 2 - ((0) + (backWaistLevel + belowWaist)) / 2"
       ]
      }
@@ -1074,7 +1082,7 @@
      "placement": {
       "point": "torso-front",
       "shift": [
-       "((-overlap) + (hemQuarter + 1)) / 2",
+       "((-overlap) + (sideHem)) / 2",
        "(backLength + 23) / 2 - ((0) + (tipLevel)) / 2"
       ]
      }
@@ -1085,7 +1093,7 @@
      "placement": {
       "point": "torso-front",
       "shift": [
-       "0 - ((-overlap) + (hemQuarter + 1)) / 2",
+       "0 - ((-overlap) + (sideHem)) / 2",
        "(backLength + 23) / 2 - ((0) + (tipLevel)) / 2"
       ]
      }
