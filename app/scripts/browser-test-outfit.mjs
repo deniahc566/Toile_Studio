@@ -47,7 +47,9 @@ export async function outfitChecks(h) {
     const bytes = new Uint8Array(Buffer.concat(chunks));
     const { issues } = await validator.validateBytes(bytes);
     assert.equal(issues.numErrors, 0, 'glTF errors');
-    return parseGlb(bytes).json.meshes.length;
+    const { json } = parseGlb(bytes);
+    const triangles = json.meshes.flatMap((mesh) => mesh.primitives).reduce((sum, p) => sum + json.accessors[p.indices].count / 3, 0);
+    return { meshes: json.meshes.length, triangles };
   }
 
   /** Chooses the item `at` (0: No design) in a Select of the outfit with the keyboard. */
@@ -63,13 +65,14 @@ export async function outfitChecks(h) {
   }
 
   /** The home screen: the T-shirt at rest, then the skirt as the second design. */
-  async function twoDesigns(page, took, skirtAtRest) {
+  async function twoDesigns(page, took, skirtAtRest, atShirt = async () => {}) {
     await page.goto(url);
     await ready(page);
     await page.locator('[data-template="tshirt"]').click();
     await page.getByTestId('studio').waitFor();
     await rest(page);
     took('the T-shirt alone');
+    await atShirt();
     await strip(page).getByRole('button', { name: 'Add design' }).click();
     await page.getByRole('menuitem', { name: 'A-line skirt', exact: true }).click();
     if (skirtAtRest) await rest(page);
@@ -117,7 +120,8 @@ export async function outfitChecks(h) {
     const problems = watch(page);
     try {
       const took = timer();
-      await twoDesigns(page, took, true);
+      let shirt;
+      await twoDesigns(page, took, true, async () => (shirt = await gltf(page)));
       took('the skirt alone');
       await facts(page, 'the skirt alone');
       const alone = await gltf(page);
@@ -132,7 +136,9 @@ export async function outfitChecks(h) {
       await facts(page, 'the outfit');
       await shot(page, 'outfit-view');
       const worn = await gltf(page);
-      assert.ok(worn > alone, `${worn} meshes with the T-shirt, ${alone} without`);
+      assert.ok(worn.meshes > alone.meshes, `${worn.meshes} meshes with the T-shirt, ${alone.meshes} without`);
+      // Without the triangles of the T-shirt that the skirt hides.
+      assert.ok(worn.triangles < alone.triangles + shirt.triangles, `${worn.triangles} of ${alone.triangles} + ${shirt.triangles} triangles`);
 
       // The choice is one undo step (showing a design is none).
       await page.keyboard.press('ControlOrMeta+z');
@@ -170,7 +176,7 @@ export async function outfitChecks(h) {
       await rest(page);
       took('after a reload, both');
       assert.equal(await shownName(page), 'A-line skirt');
-      assert.equal(await gltf(page), worn);
+      assert.equal((await gltf(page)).meshes, worn.meshes);
 
       assert.deepEqual(problems, []);
     } finally {

@@ -157,10 +157,8 @@ pub(crate) fn made_from(core: &toile_engine::Engine, design: DesignId) -> u64 {
     for &id in &ids {
         format!("{:?}{:?}", sized.piece(id), sized.piece_fabric(id)).hash(&mut hasher);
     }
-    for seam in sized.sewn_seams() {
-        if ids.contains(&seam.a.piece) || ids.contains(&seam.b.piece) {
-            format!("{seam:?}").hash(&mut hasher);
-        }
+    for seam in sized.design_seams(design) {
+        format!("{seam:?}").hash(&mut hasher);
     }
     core.cloth_collision().hash(&mut hasher);
     hasher.finish()
@@ -403,5 +401,17 @@ mod tests {
         .unwrap();
         forget_stale(&core, &mut drapes);
         assert_eq!(drapes.keys().collect::<Vec<_>>(), [&inner]);
+    }
+
+    /// The number of a design is the same whichever design is on screen: it is made while the
+    /// design is on screen and checked while the one over it is.
+    #[test]
+    fn what_a_design_is_made_from_does_not_depend_on_the_design_on_screen() {
+        let (mut core, inner, outer) = worn();
+        let mut at = |shown: DesignId| {
+            core.apply(Command::ShowDesign { design: shown }).unwrap();
+            (made_from(&core, inner), made_from(&core, outer))
+        };
+        assert_eq!(at(inner), at(outer));
     }
 }
