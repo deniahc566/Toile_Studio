@@ -562,7 +562,8 @@ export class Simulation {
       this.state = 'rest';
       const engine = this.#engine();
       // The drape of a design of a collection (v2 ticket 12).
-      if (engine && engine.designCount > 1) void this.#keep(canvas, engine);
+      // And drawn again with it: it says which trims of a garment under the cloth are covered.
+      if (engine && engine.designCount > 1) void this.#keep(canvas, engine).then(() => this.#host.requestFrame());
       return { draw: stepped, more: false };
     }
     // Without WebGPU, while both steps are out the next frame that the worker sends back wakes

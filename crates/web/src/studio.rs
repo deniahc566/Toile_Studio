@@ -110,7 +110,12 @@ impl ViewportCanvas {
                         under.hide_piece(piece, drawn, covered);
                     }
                 }
-                self.show_drape(core, &pieces, &drawn);
+                self.show_drape(
+                    core,
+                    &pieces,
+                    &drawn,
+                    under.as_deref().zip(covered.as_ref()),
+                );
                 self.studio_shown = Some(colorway);
             }
             self.renderer

@@ -39,6 +39,10 @@ const COVER_IN: f32 = 0.02;
 /// An inner vertex is left out of the drawing if every vertex within this many edges of it is
 /// covered too: about 4 cm from an opening of the outer garment at 2 cm edges.
 const COVER_RINGS: usize = 2;
+/// An inner vertex under outer cloth that stands this far off stays in the drawing, m: the two
+/// cannot cross there, and one can see in under an opening that stands off the body (the
+/// armhole of a waistcoat at the shoulder, v2 ticket 35).
+const STANDS_OFF: f32 = 0.012;
 /// Where the outer garment covers the inner one, its cloth lies at most this much farther from
 /// the body than a garment alone would, m.
 const PRESSED: f32 = 0.002;
@@ -248,6 +252,9 @@ pub struct Covered {
     pub positions: Vec<Vec3>,
     /// Which of its triangles (those of `setup.triangles`) are not drawn.
     pub hidden: Vec<bool>,
+    /// Which of its slots have the outer cloth over them: a button or a zipper there is not
+    /// drawn (it would stand through the outer garment).
+    pub covered: Vec<bool>,
 }
 
 /// How far from `p` along `n` the nearest of `triangles` is, between `-COVER_IN` and `COVER_OUT`.
@@ -311,12 +318,15 @@ pub fn cover(
         .collect();
     let mut drawn = positions.to_vec();
     let mut covered = vec![false; positions.len()];
+    // Covered, with the outer cloth near: the two can cross there.
+    let mut near = vec![false; positions.len()];
     for (slot, (&p, &n)) in positions.iter().zip(&normals).enumerate() {
         if n == Vec3::ZERO {
             continue;
         }
         if let Some(d) = hit(p, n, &triangles, &boxes) {
             covered[slot] = true;
+            near[slot] = d < STANDS_OFF;
             if d < DRAWN_UNDER {
                 drawn[slot] = p + n * (d - DRAWN_UNDER);
             }
@@ -324,7 +334,7 @@ pub fn cover(
     }
     // A vertex with an uncovered one within COVER_RINGS edges stays in the drawing. The two
     // sides of a seam are one place.
-    let mut deep = covered.clone();
+    let mut deep = near;
     for _ in 0..COVER_RINGS {
         let mut next = deep.clone();
         for t in &setup.triangles {
@@ -351,6 +361,7 @@ pub fn cover(
     Covered {
         positions: drawn,
         hidden,
+        covered,
     }
 }
 
