@@ -274,6 +274,18 @@ const HIP_CONE_END: f64 = 0.80;
 /// The fillet between the legs and the torso, metres (of the base body).
 const LEG_BLEND: f64 = 0.10;
 
+/// The outline from the hip to the thigh, seen from the front, and from the seat to the thigh,
+/// seen from the side, has no hollow: between these heights (base body) the surface is moved out
+/// (or back) to the taut line over it. Without this the outline went in under the hip and out
+/// again at the upper thigh, and the back had a flat shelf under the seat.
+const SIDE_SPAN: [f64; 2] = [0.58, 0.93];
+const BACK_SPAN: [f64; 2] = [0.62, 0.87];
+/// How many steps each span is read in.
+const SPAN_STEPS: usize = 35;
+
+/// How far the surface is moved out at the heights of a span.
+type Fill = [f64; SPAN_STEPS + 1];
+
 /// A girth set by a measurement is met within this, metres (of the base body): a shape whose
 /// target is this near the table keeps the table as it is. The bust, waist and hip.
 const GIRTH_TOLERANCE: f64 = 2.0e-4;
@@ -381,6 +393,8 @@ pub struct Shape {
     /// The trunk's distance is the base body's at moved heights times this (≤ 1): a stretch
     /// makes distances up to that much longer, so the field stays a bound.
     lipschitz: f64,
+    /// What fills the outline from the front and from the side ([`SIDE_SPAN`], [`BACK_SPAN`]).
+    fill: [Fill; 2],
 }
 
 /// The landmarks of a unit body that the person is moved by (`person.rs`).
@@ -502,6 +516,7 @@ impl Shape {
             shoulder_base,
             arm: Arm::new(base, shoulder_base, factors.arm, factors.upper_arm),
             lipschitz,
+            fill: [[0.0; SPAN_STEPS + 1]; 2],
         };
         let joint_y = shape.unit_y(shoulder_base.y);
         // The shoulder joint goes where the shoulder width puts it, but not so far in that the
@@ -528,7 +543,63 @@ impl Shape {
         }
         let joint = DVec3::new(shape.shoulder_base.x, joint_y, shoulder_base.z);
         shape.arm = Arm::new(base, joint, factors.arm, factors.upper_arm);
+        shape.fill = shape.outline_fill();
         shape
+    }
+
+    /// What the surface, as it is without it, lacks of the taut line over its outline.
+    fn outline_fill(&self) -> [Fill; 2] {
+        // How far the surface reaches from `from` along `way`, at base heights.
+        let reach = |from: DVec3, way: DVec3| {
+            let (mut low, mut high) = (0.0, 0.25);
+            for _ in 0..16 {
+                let r = 0.5 * (low + high);
+                if self.unit_trunk_distance(self.unit_point(from + way * r)) < 0.0 {
+                    low = r;
+                } else {
+                    high = r;
+                }
+            }
+            low
+        };
+        let side = taut(SIDE_SPAN, |y| {
+            [-0.04, -0.03, -0.02, -0.01, 0.0]
+                .map(|z| 0.05 + reach(DVec3::new(0.05, y, z), DVec3::X))
+                .into_iter()
+                .fold(f64::MIN, f64::max)
+        });
+        let back = taut(BACK_SPAN, |y| {
+            [0.06, 0.08]
+                .map(|x| 0.01 + reach(DVec3::new(x, y, -0.01), DVec3::NEG_Z))
+                .into_iter()
+                .fold(f64::MIN, f64::max)
+        });
+        // A thigh far fuller than any size is its own outline: it keeps it (the person's skin
+        // follows the sizes, not such a thigh).
+        let sizes = 1.0 - smoothstep([66.0, 80.0], self.measurements.thigh).0;
+        [side, back].map(|fill| fill.map(|w| w * sizes))
+    }
+
+    /// The point of the unfilled body that stands for the left side's point `b` (base heights):
+    /// the outer side moved in by the side's fill, the back moved forward by the back's.
+    fn filled(&self, b: DVec3) -> DVec3 {
+        let [side, back] = &self.fill;
+        let at = |fill: &Fill, [from, to]: [f64; 2]| {
+            let t = (b.y - from) / (to - from) * SPAN_STEPS as f64;
+            if !(0.0..SPAN_STEPS as f64).contains(&t) {
+                return 0.0;
+            }
+            let i = t as usize;
+            fill[i] + (fill[i + 1] - fill[i]) * (t - i as f64)
+        };
+        DVec3::new(
+            b.x - at(side, SIDE_SPAN) * smoothstep([0.04, 0.14], b.x).0,
+            b.y,
+            // Not at the middle: the cleft of the seat and the crotch stay.
+            b.z + at(back, BACK_SPAN)
+                * smoothstep([0.01, 0.08], -b.z).0
+                * smoothstep([0.0, 0.05], b.x).0,
+        )
     }
 
     /// The default mannequin ([`Measurements::DEFAULT`]): the shape of [`crate::Avatar::sample`]
@@ -847,11 +918,12 @@ impl Shape {
         // The body is symmetric: model the left side (+x) only.
         let q = DVec3::new(p.x.abs(), p.y, p.z);
         let b = self.base_point(q);
-        let mut d = self.torso(b);
+        let filled = self.filled(b);
+        let mut d = self.torso(filled);
         d = smooth_min(d, self.neck_and_head(b), 0.04);
         d = smooth_min(d, self.shoulder(b), 0.05) * self.lipschitz;
         d = smooth_min(d, self.arm(q), 0.035);
-        d = smooth_min(d, self.legs(b) * self.lipschitz, LEG_BLEND);
+        d = smooth_min(d, self.legs(filled) * self.lipschitz, LEG_BLEND);
         // Flat soles on the floor.
         d.max(-p.y)
     }
@@ -859,10 +931,11 @@ impl Shape {
     fn unit_trunk_distance(&self, p: DVec3) -> f64 {
         let q = DVec3::new(p.x.abs(), p.y, p.z);
         let b = self.base_point(q);
-        let mut d = self.torso(b);
+        let filled = self.filled(b);
+        let mut d = self.torso(filled);
         d = smooth_min(d, self.neck_and_head(b), 0.04);
         d = smooth_min(d, self.shoulder(b), 0.05) * self.lipschitz;
-        d = smooth_min(d, self.legs(b) * self.lipschitz, LEG_BLEND);
+        d = smooth_min(d, self.legs(filled) * self.lipschitz, LEG_BLEND);
         d.max(-p.y)
     }
 
@@ -982,7 +1055,7 @@ impl Shape {
         let radius = self.thigh_top_radius();
         let along = radius + (0.050 * self.base.leg - radius) * t;
         let full = smoothstep([66.0, 80.0], self.measurements.thigh).0;
-        let at_end = along + (0.92 * radius - along).max(0.0) * full;
+        let at_end = along + (0.97 * radius - along).max(0.0) * full;
         let cone = round_cone(p, hip, hip.lerp(knee, t), radius, at_end);
         // It is deeper than wide, and flush with the belly and the seat.
         let upper = ellipsoid(
@@ -1551,6 +1624,33 @@ pub fn hull_perimeter(mut points: Vec<DVec2>) -> f64 {
 
 /// Polynomial smooth minimum: a fillet of about `k` metres where two parts meet.
 #[inline(always)]
+/// Over `span`, what `outline` lacks of the taut line over it (its upper convex hull), at
+/// [`SPAN_STEPS`] even steps.
+fn taut([from, to]: [f64; 2], outline: impl Fn(f64) -> f64) -> Fill {
+    let y = |i: usize| from + (to - from) * i as f64 / SPAN_STEPS as f64;
+    let edge: Fill = std::array::from_fn(|i| outline(y(i)));
+    let mut hull: Vec<usize> = Vec::with_capacity(SPAN_STEPS + 1);
+    for i in 0..=SPAN_STEPS {
+        while let [.., a, b] = hull[..] {
+            let line = edge[a] + (edge[i] - edge[a]) * (b - a) as f64 / (i - a) as f64;
+            if edge[b] > line {
+                break;
+            }
+            hull.pop();
+        }
+        hull.push(i);
+    }
+    let mut fill = [0.0; SPAN_STEPS + 1];
+    for w in hull.windows(2) {
+        let (a, b) = (w[0], w[1]);
+        for i in a..=b {
+            let line = edge[a] + (edge[b] - edge[a]) * (i - a) as f64 / (b - a) as f64;
+            fill[i] = (line - edge[i]).max(0.0);
+        }
+    }
+    fill
+}
+
 fn smooth_min(a: f64, b: f64, k: f64) -> f64 {
     let h = (k - (a - b).abs()).max(0.0) / k;
     a.min(b) - h * h * k * 0.25

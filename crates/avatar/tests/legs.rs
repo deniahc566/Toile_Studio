@@ -9,7 +9,7 @@
 
 use glam::{DVec2, DVec3};
 use toile_avatar::mannequin::hull_perimeter;
-use toile_avatar::{BodyKind, Measurements, Shape};
+use toile_avatar::{BodyKind, Measurement, Measurements, Shape};
 
 /// The girth of the left leg at height `y`, metres, as a tape takes it: the convex hull of its
 /// section, from rays out of its middle.
@@ -155,3 +155,127 @@ const VN_WOMEN: [(&str, [f64; 6]); 4] = [
     ("L", [165.0, 92.5, 74.5, 98.0, 54.5, 74.0]),
     ("XL", [167.0, 97.0, 79.0, 102.0, 57.0, 75.0]),
 ];
+
+/// name, height, bust, waist, hip, thigh, crotch height (cm), the men's chart's.
+const VN_MEN: [(&str, [f64; 6]); 4] = [
+    ("S", [162.5, 90.0, 73.0, 92.0, 52.0, 74.0]),
+    ("M", [167.5, 94.0, 79.0, 96.0, 55.0, 76.0]),
+    ("L", [172.5, 98.0, 85.0, 100.0, 57.0, 78.5]),
+    ("XL", [177.5, 103.0, 91.0, 105.0, 60.0, 81.0]),
+];
+
+/// How far the body reaches from the plane x = 0 (`way` = x) or behind z = 0 (`way` = -z) at
+/// height `y`: the outline as it is seen from the front, or from the side.
+fn outline(shape: &Shape, y: f64, way: DVec3) -> f64 {
+    let across = if way == DVec3::X { DVec3::Z } else { DVec3::X };
+    let from = if way == DVec3::X { -40..20 } else { 4..40 };
+    from.filter_map(|k| {
+        let start = across * (f64::from(k) * 0.004) + DVec3::Y * y;
+        // From outside toward the body.
+        let mut r = 0.3;
+        while shape.distance(start + way * r) >= 0.0 {
+            r -= 0.002;
+            if r < -0.05 {
+                return None;
+            }
+        }
+        let (mut low, mut high) = (r, r + 0.002);
+        for _ in 0..16 {
+            let m = 0.5 * (low + high);
+            if shape.distance(start + way * m) < 0.0 {
+                low = m;
+            } else {
+                high = m;
+            }
+        }
+        Some(low)
+    })
+    .fold(f64::MIN, f64::max)
+}
+
+#[test]
+fn the_hip_runs_into_the_thigh_in_one_curve() {
+    let mut list = bodies();
+    for (name, [height, bust, waist, hip, thigh, crotch]) in VN_MEN {
+        let mut m = Measurements::proportional_of(BodyKind::Male, height, bust, waist, hip);
+        m.thigh = thigh;
+        m.crotch_height = crotch;
+        list.push((format!("vn-men {name}"), m));
+    }
+    let mut failed = Vec::new();
+    for (name, m) in list {
+        let shape = Shape::new(m);
+        let crotch = shape.measure().crotch_height / 100.0;
+        let mid = 0.5 * (crotch + shape.knee().y);
+        let hip = shape.line_y(Measurement::Hip);
+        let step = 0.01;
+        // From the side: the widest place about the hip line, down to the mid thigh. From
+        // behind: from the fullest of the seat.
+        for (view, way) in [("front", DVec3::X), ("side", DVec3::NEG_Z)] {
+            let mut list = Vec::new();
+            let mut y = hip + 0.05;
+            while y > mid {
+                list.push((y, outline(&shape, y, way)));
+                y -= step;
+            }
+            let widest = list
+                .iter()
+                .enumerate()
+                .take_while(|(_, (y, _))| *y > hip - 0.08)
+                .max_by(|a, b| a.1.1.total_cmp(&b.1.1))
+                .map(|(i, _)| i)
+                .unwrap_or(0);
+            let list = &list[widest..];
+            let ((y0, x0), (y1, x1)) = (list[0], list[list.len() - 1]);
+            let mut least = x0;
+            let mut again = 0.0f64;
+            for &(_, x) in list {
+                again = again.max(x - least);
+                least = least.min(x);
+            }
+            if way == DVec3::X {
+                // No hollow: nowhere far inside the straight line from the widest to the mid
+                // thigh, and on the way down it never goes in and out again.
+                let inside = list
+                    .iter()
+                    .map(|&(y, x)| (x0 + (x1 - x0) * (y0 - y) / (y0 - y1) - x, y))
+                    .fold((0.0, 0.0), |a, b| if b.0 > a.0 { b } else { a });
+                println!(
+                    "{name:16} {view}: {:.1} mm inside the line at {:.0} mm, out again {:.1} mm",
+                    inside.0 * 1000.0,
+                    inside.1 * 1000.0,
+                    again * 1000.0
+                );
+                if inside.0 > 0.003 || again > 0.001 {
+                    failed.push(format!("{name}, {view}"));
+                }
+            } else {
+                // The seat goes in under the buttock (inside any straight line). No shelf there:
+                // once it goes in less and less steeply it does not turn steep again.
+                // (Further down the leg's own taper to the knee begins.)
+                let slopes: Vec<f64> = list
+                    .windows(2)
+                    .take_while(|w| w[1].0 > crotch - 0.04)
+                    .map(|w| w[0].1 - w[1].1)
+                    .collect();
+                let steepest = (0..slopes.len())
+                    .max_by(|&a, &b| slopes[a].total_cmp(&slopes[b]))
+                    .unwrap_or(0);
+                let mut flattest = slopes[steepest];
+                let mut steeper = 0.0f64;
+                for &slope in &slopes[steepest..] {
+                    steeper = steeper.max(slope - flattest);
+                    flattest = flattest.min(slope);
+                }
+                println!(
+                    "{name:16} {view}: steeper again by {:.1} mm per cm",
+                    steeper * 1000.0
+                );
+                if steeper > 0.0012 || again > 0.001 {
+                    failed.push(format!("{name}, {view}"));
+                }
+            }
+        }
+    }
+    assert!(failed.is_empty(), "{failed:#?}");
+}
