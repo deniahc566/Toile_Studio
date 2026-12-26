@@ -147,7 +147,7 @@ const FEMALE: Base = Base {
     shoulder: SHOULDER,
     neck: [0.06035, 0.05197],
     trapezius: [0.045, 0.050],
-    arm: [0.047, 0.036],
+    arm: [0.04741, 0.036],
     forearm: [0.038, 0.026],
     hand: 1.0,
     leg: 1.0,
@@ -195,7 +195,7 @@ const MALE: Base = Base {
     shoulder: DVec3::new(0.2225, 1.405, -0.012),
     neck: [0.06212, 0.05385],
     trapezius: [0.048, 0.052],
-    arm: [0.05385, 0.041],
+    arm: [0.05415, 0.041],
     forearm: [0.043, 0.030],
     hand: 1.08,
     leg: 1.06,
@@ -228,6 +228,8 @@ const CROTCH: f64 = 0.70623;
 const LEG_BAND: [f64; 2] = [0.10, 0.81];
 const BACK_BAND: [f64; 2] = [1.08, 1.50];
 
+/// How far down the arm from the shoulder joint the folds of the armpit reach.
+const FOLD_REACH: f64 = 0.07;
 /// The shoulder joint of the base body (left side).
 const SHOULDER: DVec3 = DVec3::new(0.178, 1.405, -0.012);
 /// The length of the upper arm of the base body, from the shoulder joint to the elbow, and of
@@ -451,8 +453,8 @@ impl Arm {
         let [top, low] = [base.arm[0], base.arm[1]].map(|r| r * girth * 0.947);
         let [f0, f1] = base.forearm;
         let upper = [
-            [0.0, top * 0.91],
-            [0.3, top * 0.97],
+            [0.0, top * 0.99],
+            [0.3, top * 0.965],
             [0.6, top * 0.90],
             [0.85, low * 1.07],
             [1.0, low],
@@ -905,6 +907,9 @@ impl Shape {
         let mut d = self.torso(b);
         d = smooth_min(d, self.neck_and_head(b), 0.04);
         d = smooth_min(d, self.shoulder(b), 0.052) * self.lipschitz;
+        // The folds of the armpit: the chest and the back run out onto the arm, so that the
+        // shoulder is one with the trunk and not a ball beside it.
+        d = smooth_min(d, self.folds(b), 0.03);
         d = smooth_min(d, self.arm(q), 0.035);
         d = smooth_min(d, self.legs(b) * self.lipschitz, self.leg_blend());
         // Flat soles on the floor.
@@ -984,15 +989,47 @@ impl Shape {
         let slope = round_cone(
             p,
             DVec3::new(0.05, 1.455, -0.02),
-            self.shoulder_base + DVec3::new(-0.016, 0.0333, 0.0),
+            self.shoulder_base + DVec3::new(-0.016, 0.0328, 0.0),
             self.base.trapezius[0],
             self.base.trapezius[1] * 0.78,
         );
-        let deltoid = ellipsoid(
-            p - (self.shoulder_base + DVec3::new(-0.006, -0.012, 0.0)),
-            DVec3::new(0.052, 0.064, 0.047),
+        let deltoid = round_cone(
+            p,
+            self.shoulder_base + DVec3::new(-0.012, -0.002, 0.0),
+            self.shoulder_base + arm_direction() * 0.10,
+            0.046,
+            0.024,
         );
         smooth_min(slope, deltoid, 0.022)
+    }
+
+    fn folds(&self, p: DVec3) -> f64 {
+        let joint = self.shoulder_base;
+        let onto = joint + arm_direction() * FOLD_REACH;
+        let x = joint.x * 0.55;
+        let front = round_cone(
+            p,
+            DVec3::new(x, 1.383, 0.008),
+            onto + DVec3::Z * 0.006,
+            0.034,
+            0.027,
+        );
+        let back = round_cone(
+            p,
+            DVec3::new(x, 1.383, -0.033),
+            onto - DVec3::Z * 0.006,
+            0.032,
+            0.027,
+        );
+        // Over the fold, up to the slope of the shoulder, so that no groove is left in front.
+        let top = round_cone(
+            p,
+            DVec3::new(x * 0.8, 1.420, 0.004),
+            joint + DVec3::new(-0.012, 0.015, 0.006),
+            0.037,
+            0.032,
+        );
+        smooth_min(smooth_min(front, back, 0.02), top, 0.02)
     }
 
     fn arm(&self, p: DVec3) -> f64 {
