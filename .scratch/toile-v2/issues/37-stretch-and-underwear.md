@@ -45,6 +45,7 @@ The lumps came from the pattern: more cloth than leg at the thigh (negative numb
 - App, size M: seams 0.74 mm open; GPU against CPU, 40 frames: 0 m; axe passes on the design editor.
 - Fit map, size M: 82 % of the cloth fits, 17 % is tight, under 1 % too tight (share of the limit: half of the cloth under 30 %, 95 % under 65 %). So the strain is mostly 5 to 25 %, not everywhere: it is higher at the waist elastic and in patches on the inner side of the knee and the calf.
 - Seams: the even strain did not close them. The stiffer seam springs did (3 → 10 times).
+- Cloth tests (`cargo test --release -p toile-sim`), engine, render, web, mesher, avatar and app tests pass; clippy and fmt are clean. Browser: the two checks of this ticket and the two mockup export checks pass; 5 of 6 fit map checks pass. The sixth (the narrow bodice) fails on this machine: the WebGPU 3D canvas comes out blank in screenshots, so no pixel changes while the cloth runs. It fails the same way with this ticket's fit map shader changes taken out. It was not run on the branch without the ticket. CI must run it.
 - First load 3 239 551 bytes after gzip, with ticket 24; limit now 3 255 000.
 
 **Assumed**
