@@ -177,7 +177,7 @@ use crate::{Engine, Snapshot};
 /// The `format` field of every project file.
 pub const FILE_FORMAT: &str = "toile";
 /// The version of the project file that this engine writes. It opens this version and older ones.
-pub const FILE_VERSION: u32 = 26;
+pub const FILE_VERSION: u32 = 29;
 /// The largest project file that the engine opens, in bytes.
 pub const MAX_FILE_BYTES: usize = 64 * 1024 * 1024;
 /// The largest ID in a file: IDs are numbers in JavaScript too (`Number.MAX_SAFE_INTEGER`).
@@ -256,6 +256,11 @@ const MIGRATIONS: &[Migration] = &[
     // 24 → 25 (v2 ticket 24): pressed pleats.
     no_change,
     // 25 → 26 (v2 ticket 27): interfacing and lining, default none.
+    no_change,
+    // 26 → 27 and 27 → 28: kept for v2 tickets 37 and 25.
+    no_change,
+    no_change,
+    // 28 → 29 (v2 ticket 34): the outfit, default none.
     no_change,
 ];
 const _: () = assert!(
@@ -688,6 +693,9 @@ fn check_project(project: &mut Project) -> Result<u64, String> {
         .into_iter()
         .filter(|&id| id != 0)
         .collect();
+    project
+        .check_outfit(&project.outfit)
+        .map_err(|_| "the outfit is not two designs of the project".to_owned())?;
     let others: Vec<u64> = project
         .seams
         .iter()

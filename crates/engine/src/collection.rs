@@ -17,6 +17,8 @@
 //! design when it was added or its size changed, else the project's mannequin
 //! ([`Project::body`]). "Change avatar measurements" gives every design the same one.
 //!
+//! An outfit is on one mannequin (v2 ticket 34, `outfit.rs`).
+//!
 //! **Undo and Redo** go to the design that the step changed (`history.rs`).
 
 use toile_avatar::Measurements;
@@ -74,7 +76,8 @@ impl Project {
     /// The measurements of the mannequin that the design on screen is on.
     pub(crate) fn body(&self) -> Measurements {
         self.shown_index()
-            .and_then(|i| self.designs[i].body)
+            // One person wears an outfit (v2 ticket 34).
+            .and_then(|i| self.designs[self.mannequin_of(i)].body)
             .unwrap_or(self.mannequin)
     }
 

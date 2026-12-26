@@ -162,6 +162,7 @@ pub const UNDO_LABELS: &[&str] = &[
     "undo.deleteNotches",
     "undo.deleteDesign",
     "undo.duplicateDesign",
+    "undo.outfit",
     "undo.moveDesign",
     "undo.renameDesign",
     "undo.deletePiece",

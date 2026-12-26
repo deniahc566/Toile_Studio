@@ -46,6 +46,7 @@ pub mod measure;
 mod mesh_edge;
 pub mod message;
 mod offset;
+mod outfit;
 mod pattern;
 mod piece;
 mod placement;
@@ -1260,7 +1261,7 @@ mod tests {
             .unwrap();
         assert_eq!(
             serde_json::to_value(engine.snapshot()).unwrap(),
-            json!({ "revision": 1, "project": { "name": "Untitled", "pieceCount": 0, "pieces": [], "seams": [], "fabrics": [], "mannequin": { "kind": "female", "height": 175.0, "bust": 88.0, "waist": 70.0, "hip": 96.0, "neck": 39.4, "shoulder": 35.6, "backLength": 44.5, "armLength": 59.1, "underBust": 75.9, "upperArm": 26.1, "thigh": 50.8, "crotchHeight": 70.6 }, "clothCollision": false, "designs": [], "bodies": [], "images": [], "imageBytes": 0, "prints": [], "logos": [], "colorways": [], "trims": [] }, "undo": null, "redo": null })
+            json!({ "revision": 1, "project": { "name": "Untitled", "pieceCount": 0, "pieces": [], "seams": [], "fabrics": [], "mannequin": { "kind": "female", "height": 175.0, "bust": 88.0, "waist": 70.0, "hip": 96.0, "neck": 39.4, "shoulder": 35.6, "backLength": 44.5, "armLength": 59.1, "underBust": 75.9, "upperArm": 26.1, "thigh": 50.8, "crotchHeight": 70.6 }, "clothCollision": false, "designs": [], "outfit": [], "bodies": [], "images": [], "imageBytes": 0, "prints": [], "logos": [], "colorways": [], "trims": [] }, "undo": null, "redo": null })
         );
         engine
             .apply(add(vec![p(0.0, 0.0), p(30.0, 0.0), p(0.0, 40.0)]))
@@ -1304,6 +1305,7 @@ mod tests {
                     "mannequin": { "kind": "female", "height": 175.0, "bust": 88.0, "waist": 70.0, "hip": 96.0, "neck": 39.4, "shoulder": 35.6, "backLength": 44.5, "armLength": 59.1, "underBust": 75.9, "upperArm": 26.1, "thigh": 50.8, "crotchHeight": 70.6 },
                     "clothCollision": false,
                     "designs": [],
+                    "outfit": [],
                     "bodies": [],
                     "images": [],
                     "imageBytes": 0,
@@ -1461,6 +1463,7 @@ mod tests {
             CommandError::LiningNotOffered,
             CommandError::LiningNotValid,
             CommandError::DesignNotFound(DesignId(1)),
+            CommandError::Outfit,
             CommandError::BodyNotFound("Lan".into()),
             CommandError::TemplateNotFound("coat".into()),
             CommandError::SizeNotFound("vn-women XXL".into()),

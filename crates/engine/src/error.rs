@@ -174,6 +174,8 @@ pub enum CommandError {
     },
     // Designs (v2 ticket 01, design.rs).
     DesignNotFound(crate::id::DesignId),
+    /// An outfit that is not two different designs (v2 ticket 34, `outfit.rs`).
+    Outfit,
     /// The project keeps no body of this name (v2 ticket 02, `body.rs`).
     BodyNotFound(String),
     /// No built-in template has this id.
@@ -315,6 +317,7 @@ pub const KEYS: &[&str] = &[
     "error.gradeLoose",
     "error.roundTooLarge",
     "error.designNotFound",
+    "error.outfitNotValid",
     "error.bodyNotFound",
     "error.templateNotFound",
     "error.sizeNotFound",
@@ -486,6 +489,7 @@ impl CommandError {
                 Message::new("error.sizeNotFound").text("size", size.clone())
             }
             Self::DesignDetached => Message::new("error.designDetached"),
+            Self::Outfit => Message::new("error.outfitNotValid"),
             Self::LiningNotOffered => Message::new("error.liningNotOffered"),
             // In cm, as the field has it.
             Self::LiningNotValid => Message::new("error.liningNotValid")

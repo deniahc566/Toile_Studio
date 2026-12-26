@@ -61,6 +61,10 @@ pub(crate) struct Project {
     /// The trims (v2 ticket 17, `trim.rs`), in the order they were made.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub(crate) trims: Vec<crate::trim::Trim>,
+    /// The designs worn together (v2 ticket 34, `outfit.rs`), from inside to outside; written
+    /// only when set.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) outfit: Vec<crate::id::DesignId>,
     /// The design on screen (v2 ticket 12, `collection.rs`): view state, which the file keeps
     /// outside `project`.
     #[serde(skip)]
@@ -92,6 +96,7 @@ impl Project {
             looks: Default::default(),
             grading: None,
             trims: Vec::new(),
+            outfit: Vec::new(),
             shown: None,
             lost_seams: 0,
             smoothed: 0.0,
@@ -130,6 +135,7 @@ impl Project {
                 | Command::RenameDesign { .. }
                 | Command::MoveDesign { .. }
                 | Command::DeleteDesign { .. }
+                | Command::SetOutfit { .. }
         );
         // The pieces and seams before the command (cheap: shared pieces), to see whether it
         // edits a design's pieces (`design.rs`).
@@ -175,6 +181,7 @@ impl Project {
             | Command::RenameDesign { .. }
             | Command::MoveDesign { .. }
             | Command::DeleteDesign { .. }) => self.apply_collection(collection, ids),
+            Command::SetOutfit { designs } => self.apply_outfit(designs),
             // Trims (v2 ticket 17): trim.rs.
             trim @ (Command::AddTrim { .. }
             | Command::SetTrim { .. }
@@ -271,6 +278,7 @@ impl Project {
             );
             self.tidy_decorations();
             self.tidy_trims();
+            self.tidy_outfit();
             // The steps of points that are gone (v2 ticket 33).
             for piece in &mut self.pieces {
                 if graded && piece.has_stale_steps() {
@@ -385,6 +393,7 @@ impl Project {
             mannequin: self.body(),
             cloth_collision: self.cloth_collision,
             designs: self.design_snapshots(),
+            outfit: self.outfit.clone(),
             bodies: self.bodies.clone(),
             images: self.image_snapshots(),
             image_bytes: self.image_bytes(),
