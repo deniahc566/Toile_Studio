@@ -12,8 +12,8 @@ use toile_mesher::{SeamCounts, mesh, mesh_inputs, mesh_inputs_scaled};
 use toile_sim::fold::{self, Folds};
 use toile_sim::sew::seam_gaps;
 use toile_sim::{
-    Body, ClothPiece, ClothSetup, CollarLeaf, CpuSolver, Fabric, SimParams, add_piece_folds,
-    carry_state, cloth_seams, gpu::RestWatch, lay, unpin_sewn,
+    Body, ClothPiece, ClothSetup, CpuSolver, Fabric, SimParams, add_piece_folds, carry_state,
+    cloth_seams, gpu::RestWatch, lay, unpin_sewn,
 };
 
 fn design(template: &str, size: &str, details: &[(&str, &str)]) -> Engine {
@@ -77,8 +77,27 @@ fn the_layers_of_a_turned_hem_are_held_softly_and_no_others() {
     let engine = design("t-shirt", "M", &[("armhole", "sleeve-turned")]);
     let (soft, hard) = contacts(&engine);
     assert!(soft > 0 && hard == 0, "{soft} soft, {hard} hard");
-    // The lapels of a camp shirt roll at the neck: they are no turned hem.
-    let engine = design("shirt", "M", &[("neckline", "collar-camp")]);
+    // A fold of the same angle that the user draws is no turned hem.
+    let mut engine = design("t-shirt", "M", &[]);
+    let piece = engine.snapshot().project.unwrap().designs[0].pieces[0];
+    // Across the back, from the middle to its side.
+    let p = engine.piece(piece).unwrap();
+    let across = |x: f64| {
+        let mut point = p.point(p.outline().first().unwrap().start).unwrap();
+        (point.x, point.y) = (x, 300.0);
+        point
+    };
+    let points = vec![across(265.0), across(509.7)];
+    engine
+        .apply(Command::AddInternalLine { piece, points })
+        .unwrap();
+    let line = engine.piece(piece).unwrap().internal_lines()[0].id();
+    engine
+        .apply(Command::SetFoldAngle {
+            lines: vec![line],
+            angle: 180.0,
+        })
+        .unwrap();
     let (soft, hard) = contacts(&engine);
     assert!(soft == 0 && hard > 0, "{soft} soft, {hard} hard");
 }
@@ -133,11 +152,6 @@ fn drape(engine: &Engine, name: &str) -> (CpuSolver, Option<usize>) {
         solver.frame();
         frame % 6 == 0 && watch.observe(&solver.motion(), frame_time)
     });
-    if let Some(leaf) = CollarLeaf::new(solver.setup(), |piece| engine.worn(piece)) {
-        for (&slot, p) in leaf.slots().iter().zip(leaf.lay(&solver.x)) {
-            solver.x[slot as usize] = p;
-        }
-    }
     if let Ok(folder) = std::env::var("TOILE_DUMP") {
         let mut bytes = Vec::new();
         bytes.extend((solver.x.len() as u32).to_le_bytes());
@@ -219,15 +233,6 @@ fn a_turned_sleeve_lies_at_other_sizes_and_on_other_garments() {
 fn a_turned_hem_lies_on_the_skirt_at_xl() {
     let engine = design("a-line-skirt", "XL", &[("hem", "hem-turned-skirt")]);
     check(&engine, "skirt-hem-xl", 0);
-}
-
-/// The camp collar: both lapels lie open on the fronts and the flat collar is sewn round the back.
-#[test]
-fn a_camp_collar_and_its_lapels_lie_on_the_shirt() {
-    for size in ["S", "M", "XL"] {
-        let details = [("neckline", "collar-camp"), ("armhole", "sleeve-short")];
-        check(&design("shirt", size, &details), &format!("camp-{size}"), 0);
-    }
 }
 
 /// The finer cloth of a final picture goes on from the drape: its turned hem stays where it is.

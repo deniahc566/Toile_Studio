@@ -69,8 +69,6 @@ struct Cloth {
     map_o: vec4<f32>,
     // A quilt's cells: x their size (m), y their pattern (1 diamonds, 2 squares, 3 channels).
     quilt: vec4<f32>,
-    // A part with a facing: xy . pattern > z, if w is 1.
-    faced: vec4<f32>,
 }
 
 @group(0) @binding(0) var<uniform> frame: Frame;
@@ -485,13 +483,6 @@ fn inside_shade(front: bool) -> f32 {
     return select(frame.light.w, 0.0, front);
 }
 
-// The same for a fragment at `uv` (zw: its place on the pattern): on a part with a facing (a
-// lapel turned over) the back is a right side too.
-fn cloth_inside(front: bool, uv: vec4<f32>) -> f32 {
-    let faced = cloth.faced.w > 0.5 && dot(cloth.faced.xy, uv.zw) > cloth.faced.z;
-    return inside_shade(front || faced);
-}
-
 // A selected piece: the selection color at the silhouette, a light tint elsewhere.
 fn selection_tint(color: vec3<f32>, n0: vec3<f32>, to_eye: vec3<f32>) -> vec3<f32> {
     let edge = pow(1.0 - abs(dot(n0, to_eye)), 2.0);
@@ -541,7 +532,7 @@ fn cloth_light(in: ClothOut, front: bool, image_color: vec4<f32>) -> vec3<f32> {
     let slub_length = max(cloth.fibre.y, 1.0e-4);
     let slub = noise(vec2<f32>(in.uv.x / (slub_length * 0.08), in.uv.y / slub_length)) - 0.5;
     // The inside (a still): darker, and its image faint.
-    let inside = cloth_inside(front, in.uv);
+    let inside = inside_shade(front);
     // In a slot between the layers of a pleat the cloth beside it throws light back: a soft line
     // in a still, not a black one.
     bounce = cloth.albedo.a;

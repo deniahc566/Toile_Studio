@@ -113,7 +113,7 @@ fn material_light(in: ClothOut, front: bool, image_color: vec4<f32>) -> vec3<f32
     // Millimetres along the weft and the warp, and how many a pixel spans.
     let m = in.uv.xy * 1000.0;
     let pixel = max(length(fwidth(m)) * 0.7071, 1.0e-4);
-    let inside = cloth_inside(front, in.uv);
+    let inside = inside_shade(front);
     // As `cloth_light`: the slots between the layers of a pleat.
     bounce = cloth.albedo.a;
     var albedo = mix(cloth.albedo.rgb, image_color.rgb, image_color.a * select(1.0, 0.3, inside > 0.0));

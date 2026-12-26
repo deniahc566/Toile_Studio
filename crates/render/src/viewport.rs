@@ -202,8 +202,6 @@ pub(crate) struct ClothUniform {
     map_o: [f32; 4],
     /// A quilt's cells: size (m), pattern.
     quilt: [f32; 4],
-    /// The faced part ([`Surface::faced`]): the half plane, and 1 if there is one.
-    faced: [f32; 4],
 }
 
 impl ClothUniform {
@@ -239,7 +237,6 @@ impl ClothUniform {
                 if look.sheen_both { 1.0 } else { 0.0 },
             ],
             quilt: [look.quilt_size, look.quilt_pattern as f32, 0.0, 0.0],
-            faced: [0.0; 4],
         }
     }
 }
@@ -792,8 +789,6 @@ impl ViewportRenderer {
             surface.print.as_ref(),
             print.is_some(),
         );
-        let faced = surface.faced.map_or([0.0; 4], |[x, y, c]| [x, y, c, 1.0]);
-        let base = ClothUniform { faced, ..base };
         let base = self.bind_cloth(device, &base, print, &self.repeat_sampler, label);
         let logos = surface
             .logos
@@ -801,12 +796,10 @@ impl ViewportRenderer {
             .filter_map(|logo| {
                 let view = texture(Some(logo))?;
                 let uniform = ClothUniform::new(color, &surface.look, selection, Some(logo), true);
-                let uniform = ClothUniform { faced, ..uniform };
                 Some(self.bind_cloth(device, &uniform, Some(view), &self.clamp_sampler, label))
             })
             .collect();
         let cloth = ClothUniform::new(color, &surface.look, selection, None, false);
-        let cloth = ClothUniform { faced, ..cloth };
         // The shades first: the thread lies over them.
         let shades = stitch_chunks(&surface.shades)
             .into_iter()

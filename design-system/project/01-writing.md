@@ -304,7 +304,6 @@ No Vietnamese source was checked (the pages on these terms were not reached): th
 | eased (a seam whose sides differ by plan: the cap of a sleeve), stretched (a rib band shorter than its neckline) | nhún, kéo giãn | "nhún" is the sewing word for ease and gathers; no source checked |
 | planned ease | độ nhún theo kế hoạch | plain words |
 | turned hem | gấu lật | common word |
-| camp collar, lapel, break point | cổ Cuba, ve áo, điểm bẻ ve | common words; no source checked |
 | hem, waist (the other kinds of attach point) | gấu, eo | common words ("lai" is the southern word for the hem: one word in the app) |
 | Remove (a detail), None | Bỏ, Không có | common words |
 | More (the toolbar menu with the options of a detail) | Thêm | common word |

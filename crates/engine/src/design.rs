@@ -1300,44 +1300,6 @@ impl Project {
     }
 }
 
-impl Engine {
-    /// Where a piece is turned over onto a lapel that its facing covers (v2 ticket 25): where
-    /// `x · n0 + y · n1 > c` on the pattern (mm), the cloth's back is seen as a right side.
-    /// `None` without a facing, or on a piece without the roll line.
-    pub fn faced(&self, piece: PieceId) -> Option<[f64; 3]> {
-        let project = self.project.as_ref()?;
-        let design =
-            (project.designs.iter()).find(|d| d.pieces.iter().any(|p| p.piece == piece))?;
-        let facing = |p: &DesignPiece| {
-            p.key
-                .as_deref()
-                .is_some_and(|k| k.starts_with("lapelFacing"))
-        };
-        if !design.pieces.iter().any(facing) {
-            return None;
-        }
-        let piece = self.piece(piece)?;
-        let line = (piece.internal_lines().iter())
-            .find(|l| l.fold_angle().abs() == 180.0 && !l.turned())?;
-        let [a, b] = [line.points().first()?, line.points().last()?].map(|&p| piece.point(p));
-        let (a, b) = (a?, b?);
-        let outline = piece.outline();
-        let middle = (outline.iter())
-            .filter_map(|s| piece.point(s.start))
-            .fold((0.0, 0.0), |(x, y), p| (x + p.x, y + p.y));
-        let n = outline.len() as f64;
-        let (mut x, mut y) = (b.y - a.y, a.x - b.x);
-        let length = x.hypot(y).max(1e-9);
-        (x, y) = (x / length, y / length);
-        let mut c = x * a.x + y * a.y;
-        // The middle of the piece is not turned.
-        if x * middle.0 / n + y * middle.1 / n > c {
-            (x, y, c) = (-x, -y, -c);
-        }
-        Some([x, y, c])
-    }
-}
-
 fn detail_def(id: &str) -> Option<&'static Detail> {
     detail(id)
 }

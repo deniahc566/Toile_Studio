@@ -345,24 +345,3 @@ fn every_point_of_measure_of_a_flat_has_its_key() {
     let keys: std::collections::BTreeSet<_> = POINT_KEYS.iter().map(|k| (*k).to_owned()).collect();
     assert_eq!(used, keys);
 }
-
-/// v2 ticket 25: the front neck drop of a camp shirt is to the neckline at the center front, not
-/// to where its lapel begins to roll.
-#[test]
-fn a_camp_collar_does_not_change_the_front_neck_drop() {
-    let mut engine = engine();
-    let (id, _) = add(&mut engine, "shirt", chart("M"));
-    let before = values(&engine.tech_pack(id).unwrap(), "frontNeckDrop").to_vec();
-    engine
-        .apply(Command::SetDesignDetail {
-            design: id,
-            attach: "neckline".into(),
-            detail: Some("collar-camp".into()),
-            names: BTreeMap::new(),
-        })
-        .unwrap();
-    assert_eq!(
-        values(&engine.tech_pack(id).unwrap(), "frontNeckDrop"),
-        before
-    );
-}

@@ -1,6 +1,6 @@
-// Browser check of v2 ticket 25, run by browser-test.mjs with its helpers: the camp collar with its
-// lapels, the turned hem of a sleeve and of the A-line skirt (each at rest with its seams closed,
-// the GPU as the CPU reference) and the fold angle of a seam in the inspector.
+// Browser check of v2 ticket 25, run by browser-test.mjs with its helpers: the turned hem of the
+// sleeves of a shirt and a T-shirt and of the A-line skirt (each at rest with its seams closed, the
+// GPU as the CPU reference) and the fold angle of a seam in the inspector.
 import assert from 'node:assert/strict';
 import { showInspector } from './browser-test-window.mjs';
 
@@ -98,9 +98,9 @@ export async function turnedChecks(h) {
     await page.waitForFunction((n) => window.__toileSimulation.info().builds > n, builds, { timeout: 120_000 });
   }
 
-  await check('v2 ticket 25: the camp collar of the shirt and the turned hems of a sleeve and a skirt rest with their seams closed (GPU as CPU); a seam takes a fold angle; axe', async () => {
+  await check('v2 ticket 25: the turned hems of the sleeves of a shirt and a T-shirt and of a skirt rest with their seams closed (GPU as CPU); a seam takes a fold angle; axe', async () => {
     for (const [template, id, name, y] of [
-      ['shirt', 'collar-camp', 'camp', 0.17],
+      ['shirt', 'sleeve-turned', 'shirt-sleeve', 0.3],
       ['tshirt', 'sleeve-turned', 'sleeve', 0.3],
       ['a-line-skirt', 'hem-turned-skirt', 'skirt', 0.7],
     ]) {
@@ -111,7 +111,7 @@ export async function turnedChecks(h) {
       await looks(page, `v2t25-${name}`, y);
       await gpuAgainstCpu(page, name);
       await axe(page, name);
-      if (name === 'camp') {
+      if (name === 'shirt-sleeve') {
         await button(page, 'Advanced').click();
         await page.getByRole('menuitem', { name: 'Edit pattern' }).click();
         await showInspector(page);

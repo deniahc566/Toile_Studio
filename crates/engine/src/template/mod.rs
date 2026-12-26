@@ -1180,15 +1180,7 @@ impl Builder<'_> {
                     .filter(|s| (0.0..=180.0).contains(s))
                     .ok_or_else(|| format_error(format!("{at}.slope"), "degrees from 0 to 180"))?;
                 self.source(worn.optional("source"), &format!("{at}.source"))?;
-                if let Some(open) = worn.optional("open") {
-                    open.as_f64()
-                        .filter(|s| (0.0..0.9).contains(s))
-                        .ok_or_else(|| {
-                            format_error(format!("{at}.open"), "a share from 0 to 0.9")
-                        })?;
-                }
-                worn.optional_bool("lies")?;
-                worn.no_other(&["slope", "open", "lies", "source"])?;
+                worn.no_other(&["slope", "source"])?;
             }
             let mesh_edge = match fields.optional("meshEdge") {
                 None => None,

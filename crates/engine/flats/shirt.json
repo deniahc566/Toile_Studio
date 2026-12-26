@@ -4,8 +4,8 @@
   "id": "shirt",
   "front": [
     {"type": "inside", "from": ["back.neckline", "backYoke.neckline"], "to": "front.neckline"},
-    {"type": "piece", "piece": "frontRight", "turned": {"Eo": ["-overlap", "breakDepth"], "Cf": ["-overlap", "breakDepth"]}},
-    {"type": "piece", "piece": "frontLeft", "turned": {"Eo": ["-overlap", "breakDepth"], "Cf": ["-overlap", "breakDepth"]}}
+    {"type": "piece", "piece": "frontRight"},
+    {"type": "piece", "piece": "frontLeft"}
   ],
   "back": [
     {"type": "piece", "piece": ["back", "backLower"]},
@@ -15,7 +15,7 @@
     {"name": "chestWidth", "view": "front", "kind": "width", "at": "front.armhole.end"},
     {"name": "shoulderWidth", "view": "back", "kind": "width", "at": ["back.shoulder.end", "backYoke.shoulder.end"]},
     {"name": "neckWidth", "view": "back", "kind": "width", "at": ["back.shoulder.start", "backYoke.shoulder.start"], "shift": [0, -6]},
-    {"name": "frontNeckDrop", "view": "front", "kind": "value", "value": "frontNeckDepth", "line": [[-4, 0], [-4, "frontNeckDepth"]]},
+    {"name": "frontNeckDrop", "view": "front", "kind": "height", "from": "front.shoulder.start", "to": "front.neckline.start", "shift": ["-N.x - 4", 0]},
     {"name": "backNeckDrop", "view": "back", "kind": "height", "from": ["back.shoulder.start", "backYoke.shoulder.start"], "to": ["back.neckline.start", "backYoke.neckline.start"], "shift": ["-N.x", 0]},
     {"name": "armhole", "view": "front", "kind": "straight", "from": "front.armhole.start", "to": "front.armhole.end", "line": [["-S.x", "S.y"], ["-U.x", "U.y"]]},
     {"name": "bodyLength", "view": "back", "kind": "height", "from": ["back.shoulder.start", "backYoke.shoulder.start"], "to": ["back.hem.end", "backLower.hem.end"], "shift": ["-2 * N.x", 0]},

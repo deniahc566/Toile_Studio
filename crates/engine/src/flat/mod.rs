@@ -101,7 +101,6 @@ pub(crate) const BUILT_IN: &[(&str, &str)] = &[
         "sleeve-turned",
         include_str!("../../flats/sleeve-turned.json"),
     ),
-    ("collar-camp", include_str!("../../flats/collar-camp.json")),
     (
         "hem-turned-skirt",
         include_str!("../../flats/hem-turned-skirt.json"),

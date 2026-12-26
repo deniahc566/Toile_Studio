@@ -511,9 +511,6 @@ pub struct Surface {
     pub shades: Vec<Vec<[f32; 2]>>,
     /// The thickness of a thick material's cut edge, m (v2 ticket 36); 0 for another fabric.
     pub thickness: f32,
-    /// A part turned over that has a facing on it (v2 ticket 25, a lapel): where
-    /// `x · n0 + y · n1 > c` on the pattern (mm), the back of the cloth is a right side.
-    pub faced: Option<[f32; 3]>,
 }
 
 /// Topstitch of one color on a surface (v2 ticket 17): thread lines on the pattern (mm, the `z, w`
@@ -538,7 +535,6 @@ impl Default for Surface {
             pressed: false,
             shades: Vec::new(),
             thickness: 0.0,
-            faced: None,
         }
     }
 }

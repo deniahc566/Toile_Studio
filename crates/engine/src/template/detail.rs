@@ -173,10 +173,6 @@ const BUILT_IN: &[(&str, &str)] = &[
         include_str!("../../details/pocket-patch-dress.json"),
     ),
     (
-        "collar-camp",
-        include_str!("../../details/collar-camp.json"),
-    ),
-    (
         "collar-shirt",
         include_str!("../../details/collar-shirt.json"),
     ),
@@ -821,7 +817,7 @@ fn splice_edge(
             .ok_or_else(|| format_error(format!("{at}.{field}"), "an object"))?;
         let map = object_mut(piece, field);
         for (name, value) in added {
-            if field == "edges" && name != edge && map.contains_key(name) {
+            if field == "edges" && map.contains_key(name) {
                 return Err(invalid(at, format!("the piece has an edge '{name}'")));
             }
             map.insert(name.clone(), value.clone());
