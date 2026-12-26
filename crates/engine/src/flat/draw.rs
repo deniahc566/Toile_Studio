@@ -714,11 +714,9 @@ impl View<'_> {
                     self.sleeve(
                         piece,
                         armhole,
-                        cuff.as_deref(),
+                        [cuff.as_deref(), ruffle.as_deref(), under.as_deref()],
                         turn,
                         puff,
-                        ruffle.as_deref(),
-                        under.as_deref(),
                     );
                 }
                 Element::Ruffle {
@@ -1275,15 +1273,14 @@ impl View<'_> {
         }
     }
 
+    /// `other`: the sleeve's cut cuff, ruffle and under piece (of a two-piece sleeve).
     fn sleeve(
         &mut self,
         key: &str,
         armhole: &[Vec<String>],
-        cuff: Option<&str>,
+        [cuff, ruffle, two_piece]: [Option<&str>; 3],
         turn: Option<f64>,
         puff: Option<f64>,
-        ruffle: Option<&str>,
-        two_piece: Option<&str>,
     ) {
         let Some(chain) = armhole.iter().find_map(|chain| {
             chain
