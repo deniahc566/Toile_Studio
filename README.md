@@ -1051,6 +1051,16 @@ The A-line skirt takes **box pleats** from the Details list: 2 a quarter, presse
 
 Numbers and pictures: the Result in `.scratch/toile-v2/issues/24-pressed-pleats.md`.
 
+## Turned edges and lapels (v2, ticket 25)
+
+- **Turned hem.** The T-shirt, shirt and dress take **Short, turned hem** for the sleeve, and the A-line skirt takes **Turned hem** (not with side slits or inseam pockets). The height is the option (sleeve 2 to 4 cm, skirt 3 to 7 cm). The piece is cut longer, a fold line at 180° turns the end up on the outside, and it lies on the garment, showing the wrong side of the cloth. The layers are held by soft contacts (at full stiffness a turned sleeve could stay caught under the arm).
+- **Camp collar.** The shirt takes it at the neck. The front opening ends at the break point, about level with the bust; above it each front rolls open along a fold line (the lapel). The collar is one flat piece sewn from the center back to where the lapel begins. It is held round the neck and laid on the garment as the other collars are (ticket 21); its ring covers 65 % of the neckline (`"worn": {"open": 0.35}`). The lapel is not held: it is cloth of the front, folded as any fold line. There is no separate facing piece: the lapel shows the other face of the front, which on a plain fabric looks as the right side in the 3D view.
+- **Fold angle of a seam.** In Advanced, a selected seam between two pieces has a **Fold angle** (0 to 180°) and a side, inside or outside: a facing turned in along a neckline. One undo step, saved on the seam (file version 26), kept when the design is drafted again. The solver makes a crease across the seam from the same records as a fold line, and from 172° on the seam alone says which piece lies inside, wherever the two are placed.
+- **Flats and tech pack** draw the finished length with the turned band, and the collar with its lapels.
+- **Tests:** engine (`seam.rs`, `design/tests.rs`), sim (`tests/turned.rs`, `tests/pockets.rs`), app (`seams.test.ts`), browser (`browser-test-turned.mjs`).
+
+Numbers, pictures and what is not met: the Result in `.scratch/toile-v2/issues/25-turned-edges-and-lapels.md`.
+
 ## Export glTF (ticket 20)
 
 ```
