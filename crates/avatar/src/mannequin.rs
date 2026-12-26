@@ -145,7 +145,7 @@ const FEMALE: Base = Base {
     torso: FEMALE_TORSO,
     row_weights: FEMALE_ROW_WEIGHTS,
     shoulder: SHOULDER,
-    neck: [0.06035, 0.05197],
+    neck: [0.06082, 0.05237],
     trapezius: [0.045, 0.050],
     arm: [0.04741, 0.036],
     forearm: [0.038, 0.026],
@@ -193,7 +193,7 @@ const MALE: Base = Base {
     torso: MALE_TORSO,
     row_weights: MALE_ROW_WEIGHTS,
     shoulder: DVec3::new(0.2225, 1.405, -0.012),
-    neck: [0.06212, 0.05385],
+    neck: [0.06266, 0.05432],
     trapezius: [0.048, 0.052],
     arm: [0.05415, 0.041],
     forearm: [0.043, 0.030],
@@ -906,9 +906,10 @@ impl Shape {
         let b = self.base_point(q);
         let mut d = self.torso(b);
         d = smooth_min(d, self.neck_and_head(b), 0.04);
-        d = smooth_min(d, self.shoulder(b), 0.052) * self.lipschitz;
+        d = smooth_min(d, self.shoulder(b), 0.05) * self.lipschitz;
         // The folds of the armpit: the chest and the back run out onto the arm, so that the
         // shoulder is one with the trunk and not a ball beside it.
+        
         d = smooth_min(d, self.folds(b), 0.03);
         d = smooth_min(d, self.arm(q), 0.035);
         d = smooth_min(d, self.legs(b) * self.lipschitz, self.leg_blend());
@@ -921,7 +922,7 @@ impl Shape {
         let b = self.base_point(q);
         let mut d = self.torso(b);
         d = smooth_min(d, self.neck_and_head(b), 0.04);
-        d = smooth_min(d, self.shoulder(b), 0.052) * self.lipschitz;
+        d = smooth_min(d, self.shoulder(b), 0.05) * self.lipschitz;
         d = smooth_min(d, self.legs(b) * self.lipschitz, self.leg_blend());
         d.max(-p.y)
     }
@@ -989,18 +990,15 @@ impl Shape {
         let slope = round_cone(
             p,
             DVec3::new(0.05, 1.455, -0.02),
-            self.shoulder_base + DVec3::new(-0.016, 0.0328, 0.0),
+            self.shoulder_base + DVec3::new(-0.01, 0.015, 0.0),
             self.base.trapezius[0],
-            self.base.trapezius[1] * 0.78,
+            self.base.trapezius[1],
         );
-        let deltoid = round_cone(
-            p,
-            self.shoulder_base + DVec3::new(-0.012, -0.002, 0.0),
-            self.shoulder_base + arm_direction() * 0.10,
-            0.046,
-            0.024,
+        let deltoid = ellipsoid(
+            p - (self.shoulder_base + DVec3::new(0.008, -0.01, 0.0)),
+            DVec3::new(0.055, 0.065, 0.058),
         );
-        smooth_min(slope, deltoid, 0.022)
+        smooth_min(slope, deltoid, 0.03)
     }
 
     fn folds(&self, p: DVec3) -> f64 {
