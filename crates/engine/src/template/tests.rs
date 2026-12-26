@@ -1595,3 +1595,18 @@ fn bounds_width(piece: &DraftedPiece) -> f64 {
     let xs = piece.points.iter().map(|(_, p)| p.x);
     xs.clone().fold(f64::MIN, f64::max) - xs.fold(f64::MAX, f64::min)
 }
+
+/// v2 ticket 25: the share of the neckline that a worn piece leaves open is checked, as its slope.
+#[test]
+fn a_worn_piece_takes_no_share_over_the_whole_neckline() {
+    let worn = |open: Value| {
+        let mut value = small(json!([]));
+        value["pieces"][0]["worn"] = json!({ "slope": 165, "open": open, "source": "assumed" });
+        value
+    };
+    assert!(load(worn(json!(0.35))).is_ok());
+    for wrong in [json!(1.5), json!(-0.1), json!("0.3")] {
+        let e = load_error(worn(wrong));
+        assert_eq!(e.at, "pieces.square.worn.open");
+    }
+}

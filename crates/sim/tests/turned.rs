@@ -13,7 +13,7 @@ use toile_sim::fold::{self, Folds};
 use toile_sim::sew::seam_gaps;
 use toile_sim::{
     Body, ClothPiece, ClothSetup, CollarLeaf, CpuSolver, Fabric, SimParams, add_piece_folds,
-    cloth_seams, gpu::RestWatch, lay, soften_turned, unpin_sewn,
+    cloth_seams, gpu::RestWatch, lay, unpin_sewn,
 };
 
 fn design(template: &str, size: &str, details: &[(&str, &str)]) -> Engine {
@@ -50,6 +50,39 @@ fn design(template: &str, size: &str, details: &[(&str, &str)]) -> Engine {
     engine
 }
 
+/// The strengths of the layer contacts of the design's folded pieces, soft ones and hard ones.
+fn contacts(engine: &Engine) -> (usize, usize) {
+    let avatar = Avatar::new(engine.mannequin());
+    let mut folds = Folds::default();
+    for (index, (id, input)) in mesh_inputs(engine).into_iter().enumerate() {
+        let mesh = mesh(&input).unwrap();
+        if let Some(mut cloth) = ClothPiece::placed_in(engine, id, &mesh, 1, &avatar) {
+            add_piece_folds(
+                engine.piece(id).unwrap(),
+                &avatar,
+                index,
+                &mut cloth,
+                &mut folds,
+            );
+        }
+    }
+    let soft = |c: &&(usize, toile_sim::fold::LayerContact)| c.1.strength < 0.5;
+    let soft = folds.contacts.iter().filter(soft).count();
+    (soft, folds.contacts.len() - soft)
+}
+
+/// The softness is on the turned fold itself: a copy of a piece keeps it, and another fold of the same kind has none.
+#[test]
+fn the_layers_of_a_turned_hem_are_held_softly_and_no_others() {
+    let engine = design("t-shirt", "M", &[("armhole", "sleeve-turned")]);
+    let (soft, hard) = contacts(&engine);
+    assert!(soft > 0 && hard == 0, "{soft} soft, {hard} hard");
+    // The lapels of a camp shirt roll at the neck: they are no turned hem.
+    let engine = design("shirt", "M", &[("neckline", "collar-camp")]);
+    let (soft, hard) = contacts(&engine);
+    assert!(soft == 0 && hard > 0, "{soft} soft, {hard} hard");
+}
+
 /// The cloth of the design at rest, as `crates/web/src/simulation.rs` builds it.
 fn drape(engine: &Engine, name: &str) -> (CpuSolver, Option<usize>) {
     let avatar = Avatar::new(engine.mannequin());
@@ -80,7 +113,6 @@ fn drape(engine: &Engine, name: &str) -> (CpuSolver, Option<usize>) {
             );
         }
     }
-    soften_turned(&mut folds, |index| engine.turns_back(pieces[index].piece));
     lay(engine, &mut pieces, &seams, &mut folds);
     let setup = ClothSetup::folded(&pieces, &seams, &folds)
         .with_held(|piece| engine.worn(piece).is_some())

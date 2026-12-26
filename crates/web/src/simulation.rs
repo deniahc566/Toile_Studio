@@ -61,7 +61,7 @@ use toile_sim::gpu::{ClothPipelines, GpuCloth, Motion, RestWatch, vec3_positions
 use toile_sim::{
     Body, Carried, ClothPiece, ClothSetup, ClothState, CpuSolver, Fabric, Moved, SimParams,
     add_piece_folds, carry_state, cloth_seams, fold::Folds, opens_seams, sew::seam_gaps,
-    soften_turned, unpin_sewn,
+    unpin_sewn,
 };
 use wasm_bindgen::prelude::*;
 
@@ -246,7 +246,6 @@ fn add_folds(core: &toile_engine::Engine, avatar: &Avatar, pieces: &mut [ClothPi
             add_piece_folds(piece, avatar, index, cloth, &mut folds);
         }
     }
-    soften_turned(&mut folds, |index| core.turns_back(pieces[index].piece));
     folds
 }
 
@@ -656,6 +655,8 @@ fn same_seams_redrafted(old: &[SewnSeam], new: &[SewnSeam]) -> bool {
                 && a.b.piece == b.b.piece
                 && a.a.mirrored == b.a.mirrored
                 && a.b.mirrored == b.b.mirrored
+                // Another fold starts from the placement: a drape cannot turn a facing inside.
+                && a.fold == b.fold
         })
 }
 
@@ -1615,6 +1616,10 @@ mod tests {
             &[seam(5, span(1, 11, 12), span(3, 13, 14))]
         ));
         assert!(!same_seams_redrafted(&old, &[remade[0], remade[0]]));
+        // Another fold angle.
+        let mut turned = remade[0];
+        turned.fold = -180.0;
+        assert!(!same_seams_redrafted(&old, &[turned]));
     }
 
     #[test]

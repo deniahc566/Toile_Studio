@@ -29,9 +29,9 @@ const HEM_STITCH_IN: f64 = 0.3;
 const WAVE: (f64, f64) = (3.2, 0.45);
 /// How far the two sides of a slit stand apart at the bottom, cm.
 const SLIT_GAP: f64 = 1.5;
-/// The angle of a sleeve from the vertical that a flat draws, degrees.
 /// How much wider than the sleeve its turned hem is drawn, each side, cm.
 const TURN_WIDER: f64 = 0.35;
+/// The angle of a sleeve from the vertical that a flat draws, degrees.
 const SLEEVE_ANGLES: (f64, f64) = (22.0, 62.0);
 
 /// One path of a flat: `d` as SVG writes it (`M`, `L`, `C`, `Z`, absolute, cm).

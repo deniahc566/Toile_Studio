@@ -355,6 +355,8 @@ pub struct MarkDef {
     /// The fold angle of the line, degrees (v2 ticket 25, `"fold"`: a turned hem, a roll line);
     /// 0 without one.
     pub fold: f64,
+    /// The fold turns a part of the piece back onto it (`"turned"`, a turned hem).
+    pub turned: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -1178,7 +1180,15 @@ impl Builder<'_> {
                     .filter(|s| (0.0..=180.0).contains(s))
                     .ok_or_else(|| format_error(format!("{at}.slope"), "degrees from 0 to 180"))?;
                 self.source(worn.optional("source"), &format!("{at}.source"))?;
-                worn.no_other(&["slope", "open", "source"])?;
+                if let Some(open) = worn.optional("open") {
+                    open.as_f64()
+                        .filter(|s| (0.0..0.9).contains(s))
+                        .ok_or_else(|| {
+                            format_error(format!("{at}.open"), "a share from 0 to 0.9")
+                        })?;
+                }
+                worn.optional_bool("lies")?;
+                worn.no_other(&["slope", "open", "lies", "source"])?;
             }
             let mesh_edge = match fields.optional("meshEdge") {
                 None => None,
@@ -1439,7 +1449,7 @@ impl Builder<'_> {
                 if through.len() < 2 {
                     return Err(format_error(format!("{at}.through"), "two points or more"));
                 }
-                fields.no_other(&["on", "through", "name", "fold"])?;
+                fields.no_other(&["on", "through", "name", "fold", "turned"])?;
                 MarkLine::Through(through)
             } else {
                 let name = fields.string("edge")?;
@@ -1479,6 +1489,7 @@ impl Builder<'_> {
                 line,
                 name,
                 fold,
+                turned: fields.optional_bool("turned")?.unwrap_or(false),
             });
         }
         Ok(out)

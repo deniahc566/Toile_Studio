@@ -1128,6 +1128,8 @@ impl Project {
             || s.b.mirrored != t.b.mirrored
             || s.b.piece != t.b.piece
             || s.reversed != t.reversed
+            // Two seams folded to other angles stay two (v2 ticket 25).
+            || s.fold != t.fold
         {
             return None;
         }
@@ -1171,7 +1173,7 @@ impl Project {
                 b,
                 reversed: s.reversed,
                 ease,
-                fold: 0.0,
+                fold: s.fold,
             },
         })
     }

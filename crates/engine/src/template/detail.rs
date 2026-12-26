@@ -486,18 +486,6 @@ impl Detail {
         keys
     }
 
-    /// True if the detail draws a fold line with an angle inside the piece `key` (v2 ticket 25:
-    /// a turned hem, a lapel's roll line).
-    pub(crate) fn turns(&self, key: &str) -> bool {
-        // A lapel rolls at the neckline: it is no turned hem.
-        if self.attach == "neckline" {
-            return false;
-        }
-        self.list("marks").iter().any(|mark| {
-            mark.get("on").and_then(Value::as_str) == Some(key) && mark.get("fold").is_some()
-        })
-    }
-
     /// The "worn" object of the cut piece `key` if it is worn round the neck (v2 ticket 21,
     /// [`crate::Engine::worn`]), in any variant of the detail.
     pub(crate) fn worn(&self, key: &str) -> Option<&Value> {

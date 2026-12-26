@@ -64,7 +64,7 @@ pub use lie::lay;
 pub use params::{
     Marks, REST_MAX_SPEED, REST_RMS_SPEED, REST_TIME, STILL_REACH, STILL_TIME, SimParams, is_calm,
 };
-pub use piece_folds::{add_piece_folds, soften_turned};
+pub use piece_folds::add_piece_folds;
 pub use remesh::{Carried, ClothState, Moved, carry_state, opens_seams};
 pub use setup::{
     BEND_RATIO, ClothPiece, ClothSetup, Contact, CreaseNormals, Hinge, KIND_HINGE, KIND_SPRING,

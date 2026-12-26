@@ -35,7 +35,7 @@
     {"a": "sleeveRight.underarmBack", "b": {"edge": "sleeveRight.underarmFront", "reverse": true}}
   ],
   "marks": [
-    {"on": "sleeveLeft", "through": ["Wl", "Wr"], "fold": 180},
-    {"on": "sleeveRight", "through": ["Wl", "Wr"], "fold": 180}
+    {"on": "sleeveLeft", "through": ["Wl", "Wr"], "fold": 180, "turned": true},
+    {"on": "sleeveRight", "through": ["Wl", "Wr"], "fold": 180, "turned": true}
   ]
 }
