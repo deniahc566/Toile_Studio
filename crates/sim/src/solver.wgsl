@@ -233,7 +233,7 @@ const TAU: f32 = 6.283185307179586;
 // Written by the CPU when the pointer moves (gpu.rs `set_drag`).
 @group(0) @binding(16) var<uniform> drag: Drag;
 // The broad phase's data that does not change (collide.rs `Collision::words`): per slot 4 words
-// (its pattern position; its piece, layer, pin and patch; its piece's mean edge), per slot its NEAR_SEAMS seams (3 words
+// (where it lies in the pattern, a turned part mirrored over its fold; its piece, layer, pin and patch; its piece's mean edge), per slot its NEAR_SEAMS seams (3 words
 // each: the seam, the rest distance to it, the position along it), per triangle its flags, per
 // patch 6 words (its slots, triangles and region), the patches' slots, their triangles, the links
 // of the patches and the patches' regions. The parts start at `params.seams_at` and after.
@@ -1656,7 +1656,7 @@ fn nearest_on_triangle(x: vec3<f32>, a: vec3<f32>, b: vec3<f32>, c: vec3<f32>) -
 // collide.rs `RestPoint`: a point of the cloth in its rest shape.
 struct RestPoint {
     piece: u32,
-    // mm.
+    // Where it lies in the pattern, mm (a turned part mirrored over its fold).
     pattern: vec2<f32>,
     corners: vec3<u32>,
     weights: vec3<f32>,

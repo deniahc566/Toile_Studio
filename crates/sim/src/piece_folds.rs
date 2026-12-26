@@ -135,13 +135,14 @@ pub fn add_piece_folds(
     } else {
         0.0
     };
-    for &(a, along) in &turned {
-        let side = |p: DVec2| along.perp_dot(p - a);
-        for (v, &p) in points.iter().enumerate() {
-            if side(p) * side(stays) < 0.0 {
-                let to = 2.0 * (a + along * along.dot(p - a)) - p;
-                folds.lies.push((index, v as u32, to.as_vec2().to_array()));
-            }
+    // Once per vertex: the two halves of a line cut on the fold are one line.
+    for (v, &p) in points.iter().enumerate() {
+        let beyond = turned
+            .iter()
+            .find(|&&(a, along)| along.perp_dot(p - a) * along.perp_dot(stays - a) < 0.0);
+        if let Some(&(a, along)) = beyond {
+            let to = 2.0 * (a + along * along.dot(p - a)) - p;
+            folds.lies.push((index, v as u32, to.as_vec2().to_array()));
         }
     }
     let folded = |gap| fold::folded_shape(&points, &mesh.triangles, &chords, stays, gap, reach);
@@ -184,7 +185,7 @@ pub fn add_piece_folds(
             let under = contact.triangle.iter().map(|&v| side(v)).sum::<f64>() / 3.0;
             side(contact.vertex) * under < 0.0
         });
-        if across && !folds.firm {
+        if across {
             contact.strength *= crate::lie::STIFFNESS;
         }
         folds.contacts.push((index, contact));
@@ -209,25 +210,20 @@ fn bridge(positions: &[Point], index: usize, turned: &[(DVec2, DVec2)], folds: &
         let (p, q) = (positions[u as usize], positions[v as usize]);
         u != v && (p.x - q.x).hypot(p.y - q.y) <= SHORT
     };
-    let on_turned = |c: &&Crease| {
-        turned.iter().any(|&(a, along)| {
-            c.line.iter().all(|&v| {
-                let p = positions[v as usize];
-                along.perp_dot(DVec2::new(p.x, p.y) - a).abs() <= NEAR
-            })
+    let on = |c: &Crease, (a, along): (DVec2, DVec2)| {
+        c.line.iter().all(|&v| {
+            let p = positions[v as usize];
+            along.perp_dot(DVec2::new(p.x, p.y) - a).abs() <= NEAR
         })
     };
-    let lines: Vec<&Crease> = folds
-        .creases
-        .iter()
-        .filter(|c| c.piece == index)
-        .filter(on_turned)
-        .collect();
+    let lines: Vec<&Crease> = folds.creases.iter().filter(|c| c.piece == index).collect();
     let ends = |c: &Crease| [c.line.first().copied(), c.line.last().copied()];
     let mut bridges = Vec::new();
     for (i, one) in lines.iter().enumerate() {
         for other in &lines[i + 1..] {
-            if one.angle != other.angle {
+            // Halves of the same turned line only.
+            let same = turned.iter().any(|&t| on(one, t) && on(other, t));
+            if !same || one.angle != other.angle {
                 continue;
             }
             for u in ends(one).into_iter().flatten() {
@@ -242,7 +238,7 @@ fn bridge(positions: &[Point], index: usize, turned: &[(DVec2, DVec2)], folds: &
             }
         }
     }
-    folds.creases.extend(bridges);
+    folds.bridges.extend(bridges);
 }
 
 /// The ends of a path that is one straight line.

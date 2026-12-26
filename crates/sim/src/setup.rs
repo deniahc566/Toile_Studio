@@ -494,7 +494,8 @@ impl ClothSetup {
             bases.push(Some(base));
             let creases: Vec<_> = folds.creases.iter().filter(|c| c.piece == index).collect();
             let mut creased = HashMap::new();
-            for crease in &creases {
+            let bridges = folds.bridges.iter().filter(|c| c.piece == index);
+            for crease in creases.iter().copied().chain(bridges) {
                 for edge in crease.line.windows(2) {
                     let key = (edge[0].min(edge[1]), edge[0].max(edge[1]));
                     creased.insert(key, (crease.angle, crease.strength));

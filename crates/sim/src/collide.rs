@@ -145,7 +145,7 @@ pub const CORNER_BITS: u32 = 3;
 /// GPU it is one `u32` buffer ([`Collision::words`]).
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Collision {
-    /// Per slot: its pattern position (mm, f32 bits); its piece (bits 0–11), layer (12–15),
+    /// Per slot: where it lies ([`ClothSetup::lies`], mm, f32 bits); its piece (bits 0–11), layer (12–15),
     /// whether it is pinned (16) and its patch (17–31); its piece's mean edge (m, f32 bits: the
     /// mean length of its triangles' edges in the pattern).
     pub slots: Vec<[u32; 4]>,
@@ -411,10 +411,13 @@ fn near_seams(setup: &ClothSetup, piece_of: &[u32]) -> Vec<[[u32; 3]; NEAR_SEAMS
             sides[piece_of[s as usize] as usize].push(side);
         }
     }
-    let at = |s: u32| setup.lies[s as usize].map(f64::from);
+    // The sides where they are in the pattern, the slot where it lies: what a turned part lies
+    // on and the turned part find the same place of a seam. (The part of a side that runs on
+    // past the turn, moved with it, would give that place a second position along the seam.)
+    let at = |s: u32| setup.pattern[s as usize].map(f64::from);
     (0..setup.vertex_count())
         .map(|slot| {
-            let p = at(slot as u32);
+            let p = setup.lies[slot].map(f64::from);
             // The nearest point of each seam (both sides of a seam can be on one piece): its
             // distance (mm), the seam, its position along the seam (m).
             let mut found: Vec<(f64, u32, f64)> = Vec::new();
@@ -1188,6 +1191,7 @@ pub fn nearest_on_triangle(x: Vec3, a: Vec3, b: Vec3, c: Vec3) -> (u32, f32, f32
 #[derive(Debug, Clone, Copy)]
 struct RestPoint {
     piece: u32,
+    /// Where it lies ([`ClothSetup::lies`]), mm.
     pattern: [f32; 2],
     corners: [u32; 3],
     weights: [f32; 3],
