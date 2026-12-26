@@ -258,14 +258,7 @@ fn rests(
         lowest * 1e3,
     );
     assert!(rest.is_some(), "{label}: not at rest");
-    // A knit cut narrower than the body pulls on its seams: their springs give a little more
-    // (v2 ticket 37).
-    let closed = if label.starts_with("leggings") {
-        2e-3
-    } else {
-        1e-3
-    };
-    assert!(gap < closed, "{label}: a seam is {gap} m open");
+    assert!(gap < 1e-3, "{label}: a seam is {gap} m open");
     assert!(nearest > 0.0, "{label}: a vertex is inside the body");
     // Nor does the body come through the middle of a triangle of a tight knit (v2 ticket 37):
     // a chord over the calf is nearer to the body than its corners.

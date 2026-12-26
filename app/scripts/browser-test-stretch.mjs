@@ -1,11 +1,12 @@
 // Browser checks of v2 ticket 37 (stretch garments), run by browser-test.mjs with its helpers: the
 // leggings card makes the design; the cloth sews on the avatar and comes to rest with every seam
-// closed (under 2 mm) and no vertex inside the body; the GPU against the CPU reference (the knit's
+// closed (under 1 mm) and no vertex inside the body; the GPU against the CPU reference (the knit's
 // stretch limit and the waist's elastic are in it); the fit map; the three final pictures on the
 // mannequin.
 import assert from 'node:assert/strict';
 import { readFile, writeFile } from 'node:fs/promises';
 import { unzip } from './browser-test-mockup.mjs';
+import { openFile } from './browser-test-window.mjs';
 
 const CANVAS_3D = '.view[data-view="3d"] canvas';
 const LAPTOP = { width: 1366, height: 1024 };
@@ -39,7 +40,7 @@ export async function stretchChecks(h) {
     const rest = await page.evaluate(() => window.__toileSimulation.seams());
     const against = await page.evaluate(() => window.__toileSimulation.contact());
     console.log(`      at rest: seam gap max ${(rest.maxGap * 1000).toFixed(2)} mm, nearest to the body ${(against.body * 1000).toFixed(2)} mm`);
-    assert.ok(rest.maxGap < 2e-3, `a seam is ${rest.maxGap} m open`);
+    assert.ok(rest.maxGap < 1e-3, `a seam is ${rest.maxGap} m open`);
     assert.ok(against.body > 0, `a vertex is ${-against.body} m inside the body`);
     await shot(page, 'leggings-studio');
     await axe(page, 'the leggings in the design editor');
@@ -77,14 +78,17 @@ export async function stretchChecks(h) {
     await page.getByRole('button', { name: 'File' }).click();
     await page.getByRole('menuitem', { name: 'New from template' }).click();
     await page.getByRole('menuitem', { name: 'Leggings' }).click();
+    // A dark blue cloth shows the shape in the pictures: the project's file with that color.
+    await page.getByRole('button', { name: 'File' }).click();
+    const [saved] = await Promise.all([page.waitForEvent('download', { timeout: 60_000 }), page.getByRole('menuitem', { name: 'Export project', exact: true }).click()]);
+    const project = JSON.parse(await readFile(await saved.path(), 'utf8'));
+    assert.equal(project.project.fabrics.length, 1);
+    project.project.fabrics[0].color = '#33486b';
+    await openFile(page, { name: 'leggings.toile', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(project)) });
     await page.evaluate(() => (location.hash = '#/design'));
-    // A dark blue cloth shows the shape in the pictures.
-    await page.getByRole('toolbar', { name: 'Library' }).getByRole('radio', { name: 'Fabrics' }).click();
-    const code = page.locator('.library .panel').getByLabel('Color code');
-    await code.fill('#33486b');
-    await code.press('Enter');
-    await page.getByRole('button', { name: 'Close the library' }).click();
     await openLeggings(page);
+    await openLeggings(page);
+    await waitForState(page, 'rest', 900_000);
     await page.getByRole('button', { name: 'Fit map', exact: true }).click();
     await page.locator(CANVAS_3D).focus();
     await page.keyboard.press('1');

@@ -26,10 +26,10 @@ import { brotliCompressSync, constants, gzipSync } from 'node:zlib';
  * (v2 ticket 36: 3 197 106 bytes; their shader stages, presets and texts); then for the box pleats
  * of v2 ticket 24 (about 27 000: the folded start, the columns of the mesh and the drawn layers in
  * the engine's .wasm, their flats, their texts and the shade along a pressed fold; 3 223 658 bytes together); then for stretch knits, elastic and the
- * leggings (v2 ticket 37: NNN bytes; the engine, the template, its flat and the texts).
+ * leggings (v2 ticket 37: 3 239 551 bytes; the engine, the template, its flat and the texts).
  * About 15 000 bytes are left for small changes.
  */
-const LIMIT = 3_254_000;
+const LIMIT = 3_255_000;
 
 const dist = fileURLToPath(new URL('../dist/', import.meta.url));
 const worker = readFileSync(`${dist}sw.js`, 'utf8');

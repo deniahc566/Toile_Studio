@@ -1432,8 +1432,10 @@ Final pictures also turn a cut edge as thick as the fabric (`hem.rs`), and a qui
 ## Stretch knits, elastic and leggings (v2, ticket 37)
 
 - **Stretch limit** (the Fabric panel, 5 to 300 %): past it a knit gets stiffer, so that it holds the body. The cotton–spandex jersey has 50 %, the new "Swim knit (nylon–elastane)" preset 60 %. The values are assumed: no published curve was read. A fabric without a limit drapes as before.
-- **Elastic** (select an edge or an inner line): a length of 60 to 100 % of the line, one undo step. It is in every size, in the PDF (a dashed line and its cut length), in the DXF (a note) and in the tech pack.
-- **Leggings** template: waist to ankle in a stretch knit, an elastic waist, four pieces, sizes S to XL and your measurements. "Negative ease" (0 to 20 %, default 10) makes them narrower than the body. The fit map shows where they are tight. Toile has no knee or ankle measurement: these widths are shares of the thigh.
+- **Elastic** (select an edge or an inner line): a length of 60 to 100 % of the line, one undo step. It is in every size, in the PDF (a dashed line and its cut length) and in the DXF (a note). A template's elastic is also in the tech pack. An elastic that you set by hand detaches a template design, and a detached design has no tech pack.
+- **Leggings** template: waist to ankle in a stretch knit, an elastic waist, four pieces, sizes S to XL and your measurements. "Negative ease" (0 to 20 %, default 10) makes them narrower than the body. From the hip to the ankle each girth is 8 to 13 % under the mannequin's. Toile has no knee, calf or ankle measurement: these widths follow the mannequin's legs, as a function of the thigh. The mannequin's mid thigh is only about 62 % of its thigh measurement, much less than on most people, so check the thigh of a pattern before you sew it.
+- The fit map judges a knit by the share of its stretch limit (see Fit map).
+- Seams of a knit with a stretch limit are 10 times stiffer: with the jersey they close to under 1 mm.
 - Pictures of a garment in a stretch knit do not use the finer cloth: it does not come to rest and bunches.
 - Briefs, a bra and a swimsuit are not made.
 
