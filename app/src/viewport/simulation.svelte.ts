@@ -75,6 +75,16 @@ export interface SimulationHost {
   readonly pending?: boolean;
 }
 
+/** The designs of the project, for a garment that is worn over another one (v2 ticket 34). */
+export interface OutfitHost {
+  /** The design on screen. */
+  shown(): { id: number; name: string } | null;
+  name(design: number): string;
+  show(design: number): void;
+  /** A number that each change of the project by a command changes. */
+  revision(): number;
+}
+
 /** Turns meshing on while the simulation needs meshes (MeshStore). */
 export interface MeshNeed {
   setNeeded(needed: boolean): void;
@@ -165,6 +175,13 @@ export class Simulation {
   errorKey: MessageKey | null = $state(null);
   /** Without WebGPU (ticket 41): the CPU solver's time for one frame of this cloth, ms, once measured; else null. */
   cpuFrameMs: number | null = $state(null);
+  /** The name of the inner garment that drapes first, while it does (v2 ticket 34). */
+  under: string | null = $state(null);
+  /** The name of the inner garment whose drape cannot be used: the outer one waits. */
+  underFailed: string | null = $state(null);
+  /** The inner garment that was draped last, and the project's revision then. */
+  #tried: { inner: number; revision: number } | null = null;
+  #outfit: OutfitHost | null;
 
   /** Why the cloth cannot be simulated, for the user in the language in use, or null. */
   get error(): string | null {
@@ -194,7 +211,8 @@ export class Simulation {
   /** The fastest vertex in the motion readings since the last build, m/s (the test hook). */
   #fastest = 0;
 
-  constructor(host: SimulationHost, engine: () => Engine | null, meshes: MeshNeed) {
+  constructor(host: SimulationHost, engine: () => Engine | null, meshes: MeshNeed, outfit: OutfitHost | null = null) {
+    this.#outfit = outfit;
     this.#host = host;
     this.#engine = engine;
     this.#meshes = meshes;
@@ -210,6 +228,8 @@ export class Simulation {
 
   /** The status bar text: "Preparing the avatar" while the first Simulate waits for the collision field. */
   get label(): string {
+    if (this.under !== null) return t('cloth.under', { name: this.under });
+    if (this.underFailed !== null) return t('cloth.underFailed', { name: this.underFailed });
     return t(this.state === 'waiting' && this.#host.pending ? preparingLabel : simulationLabels[this.state]);
   }
 
@@ -280,6 +300,11 @@ export class Simulation {
     const engine = this.#engine();
     if (!canvas || !engine) return;
     const sync = canvas.clothSync(engine);
+    if (sync === 'under') {
+      this.#waitUnder(engine);
+      return;
+    }
+    this.underFailed = null;
     if (sync === 'switch') {
       this.#switch(canvas, engine);
       return;
@@ -351,9 +376,78 @@ export class Simulation {
     // cloth goes on, and the state that came back is dropped at its next step).
     const sync = canvas.clothSync(engine);
     if (sync === 'remesh' || sync === 'refabric' || sync === 'rebuild') this.#build(canvas, engine, true);
+    // The garment underneath changed: it drapes again first.
+    else if (sync === 'under') this.sync();
     // Else the next animation frame steps it again (without WebGPU no frame of the worker is on
     // its way to wake the loop: the read held the cloth).
     else this.#host.requestFrame();
+  }
+
+  /** The outer garment of an outfit waits for the drape of the inner one (v2 ticket 34). */
+  #waitUnder(engine: Engine) {
+    // Paused stays paused: Simulate starts the inner garment.
+    if (this.under !== null || this.state === 'paused' || !this.#outfit) return;
+    this.state = 'waiting';
+    const inner = engine.outfitWaits?.();
+    if (inner === undefined) return;
+    // Just draped, and still of no use: once is enough, until the project changes.
+    if (this.#tried?.inner === inner && this.#tried.revision === this.#outfit.revision()) {
+      this.underFailed = this.#outfit.name(inner);
+      return;
+    }
+    void this.#drapeUnder(this.#outfit, inner);
+  }
+
+  /**
+   * Shows the inner garment until its cloth is at rest (or cannot be simulated), keeps its drape
+   * and comes back. Any act of the person ends it where it is: a change, another design, Pause,
+   * a touch or a key on a view or in a field.
+   */
+  async #drapeUnder(outfit: OutfitHost, inner: number) {
+    const outer = outfit.shown();
+    if (!outer) return;
+    this.under = outfit.name(inner);
+    this.underFailed = null;
+    let touched = false;
+    const act = (event: Event) => {
+      if (event.target instanceof Element && event.target.closest('.view, input, textarea')) touched = true;
+    };
+    window.addEventListener('pointerdown', act, true);
+    window.addEventListener('keydown', act, true);
+    try {
+      // After the sync that found it.
+      await Promise.resolve();
+      outfit.show(inner);
+      const revision = outfit.revision();
+      const left = () => touched || this.state === 'paused' || outfit.shown()?.id !== inner || outfit.revision() !== revision;
+      while (!left()) {
+        const canvas = this.#current();
+        const engine = this.#engine();
+        const failed = this.errorKey !== null;
+        if (!failed) {
+          if (this.state === 'off') this.play();
+          if (this.state !== 'rest' || !canvas || !engine || canvas.clothSync(engine) !== 'current') {
+            await new Promise((resolve) => setTimeout(resolve, 100));
+            continue;
+          }
+          await this.keepShown();
+          if (left()) return;
+        }
+        // Still "under" while the outer design comes back, so that it starts nothing new.
+        outfit.show(outer.id);
+        this.#tried = { inner, revision: outfit.revision() };
+        this.under = null;
+        // The inner garment's error is not the outer one's.
+        this.errorKey = null;
+        if (this.state === 'off') this.play();
+        else this.sync();
+        return;
+      }
+    } finally {
+      this.under = null;
+      window.removeEventListener('pointerdown', act, true);
+      window.removeEventListener('keydown', act, true);
+    }
   }
 
   /** Pauses while the page is hidden. Returns a function that stops listening. */

@@ -86,7 +86,14 @@ export interface MockupHost {
   engine(): Engine | null;
   /** The canvas has the pixels of the project's images (prints, logos). */
   imagesReady(): boolean;
-  simulation: { readonly state: SimulationState; readonly errorKey: MessageKey | null; play(): void };
+  simulation: {
+    readonly state: SimulationState;
+    readonly errorKey: MessageKey | null;
+    /** The inner garment of an outfit that drapes first, or cannot (v2 ticket 34). */
+    readonly under?: string | null;
+    readonly underFailed?: string | null;
+    play(): void;
+  };
 }
 
 /** An export that cannot go on, with the text for the user. */
@@ -177,8 +184,11 @@ export async function waitForRest(host: MockupHost, signal: AbortSignal, every =
     const engine = host.engine();
     const { simulation } = host;
     if (simulation.errorKey) throw new MockupError(simulation.errorKey);
+    if (simulation.underFailed) throw new MockupError('mockup.underFailed');
     if (simulation.state === 'off' || simulation.state === 'paused') simulation.play();
-    const rest = simulation.state === 'rest' && canvas.hasCloth && !!engine && canvas.clothSync(engine) === 'current' && host.imagesReady();
+    const rest = simulation.state === 'rest' && canvas.hasCloth && !!engine && canvas.clothSync(engine) === 'current' && host.imagesReady()
+      // Not the inner garment of an outfit alone (v2 ticket 34).
+      && !simulation.under && engine.outfitWaits?.() === undefined;
     still = rest ? still + 1 : 0;
     await pause(every, signal);
   }

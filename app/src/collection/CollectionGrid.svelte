@@ -15,12 +15,15 @@ shows it in the editor. This code loads when the user asks for it (Studio.svelte
   import GarmentPicture from '../home/GarmentPicture.svelte';
   import { errorText, t } from '../i18n/i18n.svelte.js';
   import { MockupError, paint } from '../mockup/render.js';
+  import OutfitBar from './OutfitBar.svelte';
   import { drapeDesigns, drapedDesigns, drapeFramings, drapePicture, keepShownDrape, settledDesigns } from './drapes.js';
   import { collectionHost, type CollectionApp } from './host.js';
 
   interface Props extends CollectionApp {
     /** The designs, in order. */
     designs: readonly DesignSnapshot[];
+    /** The designs worn together, from inside to outside (v2 ticket 34). */
+    outfit: readonly number[];
     /** Show a design in the editor. */
     onchoose: (design: number) => void;
     onclose: () => void;
@@ -29,7 +32,7 @@ shows it in the editor. This code loads when the user asks for it (Studio.svelte
     /** The line sheet drapes and draws: the grid waits. */
     paused?: boolean;
   }
-  let { engine, viewport, simulation, canSimulate, designs, onchoose, onclose, onlinesheet, paused = false }: Props = $props();
+  let { engine, viewport, simulation, canSimulate, designs, outfit, onchoose, onclose, onlinesheet, paused = false }: Props = $props();
   const uid = $props.id();
 
   /** The side of a picture, px. */
@@ -152,6 +155,9 @@ shows it in the editor. This code loads when the user asks for it (Studio.svelte
     <Button variant="ghost" icon={X} onclick={onclose}>{t('collection.close')}</Button>
   </header>
   {#if failure}<p class="failure" role="alert">{failure}</p>{/if}
+  {#if designs.length > 1}
+    <OutfitBar {designs} {outfit} onchange={(worn) => engine.dispatch({ type: 'setOutfit', designs: worn })} onshow={choose} />
+  {/if}
   <ul class="cards">
     {#each designs as design (design.id)}
       {@const picture = pictures.get(design.id)}
@@ -167,7 +173,9 @@ shows it in the editor. This code loads when the user asks for it (Studio.svelte
             {/if}
           </span>
           <span class="name">{design.name}</span>
-          <span class="detail">{colorway?.name ?? ''}</span>
+          <span class="detail">
+            {[colorway?.name, outfit[0] === design.id ? t('outfit.isInner') : outfit[1] === design.id ? t('outfit.isOuter') : null].filter(Boolean).join(' · ')}
+          </span>
         </button>
       </li>
     {/each}

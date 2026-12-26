@@ -98,6 +98,9 @@ pub struct ViewportCanvas {
     pub(crate) fit_source: Option<FitSource>,
     /// What the trims of the view were made from (v2 ticket 17, `trims.rs`).
     pub(crate) trim_key: Option<crate::trims::TrimKey>,
+    /// How the garment under the cloth is drawn in the pictures (v2 ticket 34, `outfit.rs`):
+    /// found at the framing of a picture, until the pictures end.
+    pub(crate) under_covered: Option<toile_sim::under::Covered>,
     /// The avatar that the canvas shows (ticket 44, `avatar.rs`): its shape (picking, the cloth's
     /// test hooks) and its arrangement points (the placed pieces, the markers, the cloth). The
     /// default mannequin until `setAvatar` gives another.
@@ -140,6 +143,7 @@ impl ViewportCanvas {
             sim: Simulation::default(),
             fit_source: None,
             trim_key: None,
+            under_covered: None,
             avatar: toile_avatar::Avatar::sample().clone(),
             person: None,
             studio: Default::default(),

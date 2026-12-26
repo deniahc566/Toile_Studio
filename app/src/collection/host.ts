@@ -27,6 +27,7 @@ export function collectionHost(app: () => CollectionApp): CollectionHost {
       return app().simulation;
     },
     designs,
+    outfit: () => app().engine.snapshot?.project?.outfit ?? [],
     drapes: () => app().canSimulate && (app().engine.snapshot?.project?.pieces.some((piece) => piece.placement !== null) ?? false),
     show: (design) => {
       if (designs().some((d) => d.id === design && !d.shown)) app().engine.dispatch({ type: 'showDesign', design });

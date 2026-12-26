@@ -314,7 +314,7 @@ editor shows the same project.
       </div>
       {#if collection && Collection}
         <div class="collection">
-          <Collection {engine} viewport={viewportView} {simulation} canSimulate={gpu.canSimulate} {designs} onchoose={chooseDesign} onclose={closeCollection} onlinesheet={openLineSheet} paused={lineSheetOpen} />
+          <Collection {engine} viewport={viewportView} {simulation} canSimulate={gpu.canSimulate} {designs} outfit={project?.outfit ?? []} onchoose={chooseDesign} onclose={closeCollection} onlinesheet={openLineSheet} paused={lineSheetOpen} />
         </div>
       {/if}
       {#if project}

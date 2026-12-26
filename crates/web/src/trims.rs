@@ -294,6 +294,25 @@ impl ViewportCanvas {
                 },
             );
         }
+        // Those of the garment under the cloth (v2 ticket 34).
+        let placed = self.placed.pieces().count();
+        for (index, piece) in self.placed.under().enumerate() {
+            if on_trim(piece.piece) {
+                geometry.insert(
+                    piece.piece,
+                    PieceGeometry {
+                        source: TrimSource::Piece(placed + index),
+                        pattern: piece.pattern.clone(),
+                        triangles: piece
+                            .indices
+                            .chunks_exact(3)
+                            .map(|t| [t[0], t[1], t[2]])
+                            .collect(),
+                        flip: flip(piece.piece),
+                    },
+                );
+            }
+        }
         let batches = batches(engine, &geometry);
         drop((engine, meshes));
         self.renderer.set_trims(&self.gpu.device, &batches);

@@ -23,7 +23,7 @@ const isSkin = ([r, , b]) => r - b > 35;
 const isGray = ([r, g, b]) => Math.max(r, g, b) - Math.min(r, g, b) < 30;
 
 export async function personChecks(h) {
-  const { check, openApp, openPlain, waitForStatus, waitForCanvasData, shot, axe } = h;
+  const { browser, check, openApp, openPlain, waitForStatus, waitForCanvasData, shot, axe } = h;
   const validator = require('gltf-validator');
 
   /** The canvas as it is drawn now (a data URL): a key redraws the view, and the frame is read at once. */
@@ -110,13 +110,18 @@ export async function personChecks(h) {
   }
 
   await check('The person (v2 ticket 22), WebGPU: the mannequin until its files are there, then the person in her base layer; a man; offline once loaded', async () => {
-    const { context, page, problems } = await openApp(OPTIONS);
-    // Hold the person's files: the first picture does not wait for them.
+    // Hold the person's files from the first load on (the app keeps what it has loaded, and would
+    // show the person at once): the first picture does not wait for them.
     const held = [];
     let hold = true;
-    await context.route(FILES, (route) => (hold ? held.push(route) : route.continue()));
-    await page.reload();
-    await waitForStatus(page, 'No project');
+    const target = {
+      newContext: async (options) => {
+        const context = await browser.newContext(options);
+        await context.route(FILES, (route) => (hold ? held.push(route) : route.continue()));
+        return context;
+      },
+    };
+    const { context, page, problems } = await openApp(OPTIONS, undefined, undefined, { target });
     await newProject(page);
     await waitForPerson(page, 'loading');
     await assertMannequin(page, 'before the files');

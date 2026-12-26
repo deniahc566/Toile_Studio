@@ -10,6 +10,7 @@
 use std::rc::Rc;
 
 use glam::DVec3;
+use glam::Vec3;
 use toile_engine::{FabricId, PieceId, PrintId};
 use toile_render::camera::OrbitCamera;
 use toile_render::{Still, framing, still_pixels};
@@ -83,7 +84,7 @@ impl ViewportCanvas {
     /// camera is level, looks at (x, y, z) and is `distance` metres away.
     #[wasm_bindgen(js_name = mockupFraming)]
     pub fn mockup_framing(
-        &self,
+        &mut self,
         positions: &[f32],
         avatar: bool,
         yaws: &[f64],
@@ -93,6 +94,20 @@ impl ViewportCanvas {
             .map(|p| DVec3::new(p[0].into(), p[1].into(), p[2].into()))
             .filter(|p| p.is_finite())
             .collect();
+        // The garment under the cloth (v2 ticket 34): what is seen of it under this drape.
+        if let (Some(under), Some(cloth)) = (&self.sim.under, &self.sim.cloth) {
+            let outer: Vec<Vec3> = positions
+                .chunks_exact(4)
+                .map(|p| Vec3::new(p[0], p[1], p[2]))
+                .collect();
+            if outer.len() == cloth.setup().vertex_count() {
+                let covered = under.covered(cloth.setup(), &outer);
+                points.extend(covered.positions.iter().map(|p| p.as_dvec3()));
+                self.under_covered = Some(covered);
+                self.placed.invalidate();
+                self.trim_key = None;
+            }
+        }
         if avatar {
             let home = self.camera.home();
             points.extend((0..8).map(|i| {
@@ -150,6 +165,9 @@ impl ViewportCanvas {
     pub fn end_mockups(&mut self) {
         self.renderer.end_stills();
         self.studio.borrow_mut().take();
+        if self.under_covered.take().is_some() {
+            self.placed.invalidate();
+        }
         // A final picture that was stopped left its drape in the view's place.
         self.drop_drape();
     }

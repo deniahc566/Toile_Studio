@@ -58,6 +58,7 @@ Industry terms are technical nouns in STE. Use these spellings and meanings only
 | design | One garment in a project |
 | collection | The designs of one project |
 | line sheet | A page for buyers with each design and its colorways |
+| outfit | Two designs worn together: one underneath, one on top ("bộ đồ", "mặc trong", "mặc ngoài") |
 | grading | Making the pattern in other sizes |
 | POM | Point of measure |
 | mesh edge length | The target length of the mesh edges on a piece, in mm |

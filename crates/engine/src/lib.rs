@@ -47,6 +47,7 @@ pub mod measure;
 mod mesh_edge;
 pub mod message;
 mod offset;
+mod outfit;
 mod pattern;
 mod piece;
 mod placement;
@@ -310,6 +311,11 @@ impl Engine {
         self.generation
     }
 
+    /// The designs worn together, from inside to outside (v2 ticket 34, `outfit.rs`).
+    pub fn outfit(&self) -> &[DesignId] {
+        self.project.as_ref().map_or(&[], |p| &p.outfit)
+    }
+
     /// The design on screen, if the project has designs.
     pub fn shown_design(&self) -> Option<DesignId> {
         self.project.as_ref()?.shown_id()
@@ -384,6 +390,13 @@ impl Engine {
         self.project
             .as_ref()
             .map_or(Measurements::DEFAULT, Project::body)
+    }
+
+    /// The mannequin's measurements of a design: in an outfit, the outer one's.
+    pub fn mannequin_of_design(&self, design: DesignId) -> Measurements {
+        self.project.as_ref().map_or(Measurements::DEFAULT, |p| {
+            p.body_at(p.design_index(design).ok())
+        })
     }
 
     /// What the design on screen is made of, if it has a recipe: the template and the details,
@@ -1263,7 +1276,7 @@ mod tests {
             .unwrap();
         assert_eq!(
             serde_json::to_value(engine.snapshot()).unwrap(),
-            json!({ "revision": 1, "project": { "name": "Untitled", "pieceCount": 0, "pieces": [], "seams": [], "fabrics": [], "mannequin": { "kind": "female", "height": 175.0, "bust": 88.0, "waist": 70.0, "hip": 96.0, "neck": 39.4, "shoulder": 35.6, "backLength": 44.5, "armLength": 59.1, "underBust": 75.9, "upperArm": 26.1, "thigh": 50.8, "crotchHeight": 70.6 }, "clothCollision": false, "designs": [], "bodies": [], "images": [], "imageBytes": 0, "prints": [], "logos": [], "colorways": [], "trims": [] }, "undo": null, "redo": null })
+            json!({ "revision": 1, "project": { "name": "Untitled", "pieceCount": 0, "pieces": [], "seams": [], "fabrics": [], "mannequin": { "kind": "female", "height": 175.0, "bust": 88.0, "waist": 70.0, "hip": 96.0, "neck": 39.4, "shoulder": 35.6, "backLength": 44.5, "armLength": 59.1, "underBust": 75.9, "upperArm": 26.1, "thigh": 50.8, "crotchHeight": 70.6 }, "clothCollision": false, "designs": [], "outfit": [], "bodies": [], "images": [], "imageBytes": 0, "prints": [], "logos": [], "colorways": [], "trims": [] }, "undo": null, "redo": null })
         );
         engine
             .apply(add(vec![p(0.0, 0.0), p(30.0, 0.0), p(0.0, 40.0)]))
@@ -1307,6 +1320,7 @@ mod tests {
                     "mannequin": { "kind": "female", "height": 175.0, "bust": 88.0, "waist": 70.0, "hip": 96.0, "neck": 39.4, "shoulder": 35.6, "backLength": 44.5, "armLength": 59.1, "underBust": 75.9, "upperArm": 26.1, "thigh": 50.8, "crotchHeight": 70.6 },
                     "clothCollision": false,
                     "designs": [],
+                    "outfit": [],
                     "bodies": [],
                     "images": [],
                     "imageBytes": 0,
@@ -1464,6 +1478,7 @@ mod tests {
             CommandError::LiningNotOffered,
             CommandError::LiningNotValid,
             CommandError::DesignNotFound(DesignId(1)),
+            CommandError::Outfit,
             CommandError::BodyNotFound("Lan".into()),
             CommandError::TemplateNotFound("coat".into()),
             CommandError::SizeNotFound("vn-women XXL".into()),
