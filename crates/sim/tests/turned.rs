@@ -180,3 +180,12 @@ fn a_turned_hem_lies_on_the_skirt_at_xl() {
     let engine = design("a-line-skirt", "XL", &[("hem", "hem-turned-skirt")]);
     check(&engine, "skirt-hem-xl", 0);
 }
+
+/// The camp collar: both lapels lie open on the fronts and the flat collar is sewn round the back.
+#[test]
+fn a_camp_collar_and_its_lapels_lie_on_the_shirt() {
+    for size in ["S", "M", "XL"] {
+        let details = [("neckline", "collar-camp"), ("armhole", "sleeve-short")];
+        check(&design("shirt", size, &details), &format!("camp-{size}"), 0);
+    }
+}

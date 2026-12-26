@@ -604,7 +604,7 @@ fn every_built_in_detail_fits_the_t_shirt_and_only_where_it_attaches() {
     };
     for d in details()
         .iter()
-        .filter(|d| d.id != "collar-shirt" && !elsewhere(&d.id))
+        .filter(|d| !["collar-shirt", "collar-camp"].contains(&d.id.as_str()) && !elsewhere(&d.id))
     {
         assert!(t.offers(d), "{}", d.id);
         // Starts and defaults of every option are in their ranges (they draft).

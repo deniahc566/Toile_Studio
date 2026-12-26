@@ -1178,7 +1178,7 @@ impl Builder<'_> {
                     .filter(|s| (0.0..=180.0).contains(s))
                     .ok_or_else(|| format_error(format!("{at}.slope"), "degrees from 0 to 180"))?;
                 self.source(worn.optional("source"), &format!("{at}.source"))?;
-                worn.no_other(&["slope", "source"])?;
+                worn.no_other(&["slope", "open", "source"])?;
             }
             let mesh_edge = match fields.optional("meshEdge") {
                 None => None,

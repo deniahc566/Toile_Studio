@@ -1383,7 +1383,7 @@ mod tests {
             file,
             json!({
                 "format": "toile",
-                "version": 25,
+                "version": FILE_VERSION,
                 "nextId": 5,
                 "project": {
                     "name": "Untitled",
@@ -1415,7 +1415,9 @@ mod tests {
         );
         let text = String::from_utf8(engine.save().unwrap()).unwrap();
         assert!(
-            text.starts_with("{\n  \"format\": \"toile\",\n  \"version\": 25,"),
+            text.starts_with(&format!(
+                "{{\n  \"format\": \"toile\",\n  \"version\": {FILE_VERSION},"
+            )),
             "readable: {text}"
         );
     }

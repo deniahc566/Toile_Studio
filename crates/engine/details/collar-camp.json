@@ -1,0 +1,271 @@
+{
+ "format": "toile-detail",
+ "formatVersion": 1,
+ "id": "collar-camp",
+ "version": 1,
+ "attach": "neckline",
+ "splice": [
+  {
+   "piece": "front",
+   "edge": "neckline",
+   "curve": null,
+   "through": [
+    {
+     "point": "Rl",
+     "curve": {
+      "start": -40,
+      "end": "shoulderAngle - 90",
+      "source": {
+       "ref": "assumed",
+       "note": "the neckline from the roll line to the neck point"
+      }
+     }
+    }
+   ],
+   "edges": {
+    "lapelTop": [
+     "Cf",
+     "Rl"
+    ],
+    "neckline": [
+     "Rl",
+     "N"
+    ]
+   }
+  },
+  {
+   "piece": "front",
+   "edge": "opening",
+   "through": [
+    "Bk"
+   ],
+   "edges": {
+    "opening": [
+     "He",
+     "Bk"
+    ],
+    "lapelEdge": [
+     "Bk",
+     "Eo"
+    ]
+   },
+   "edgeAllowances": {
+    "lapelEdge": "placketWidth + 1"
+   }
+  }
+ ],
+ "options": [
+  {
+   "name": "collarWidth",
+   "min": 4,
+   "max": 8,
+   "default": 6.5,
+   "step": 0.5,
+   "handle": {
+    "edge": "campCollar.outer",
+    "at": 0.35
+   }
+  }
+ ],
+ "open": {
+  "values": [
+   {
+    "name": "breakDepth",
+    "value": "armholeDepth",
+    "source": {
+     "ref": "assumed",
+     "note": "the lapel begins to roll about level with the bust"
+    }
+   },
+   {
+    "name": "collarNeck",
+    "value": "back.neckline + front.neckline",
+    "source": {
+     "ref": "assumed",
+     "note": "the collar is sewn from the center back to where the lapel begins"
+    }
+   }
+  ],
+  "points": [
+   {
+    "name": "Rl",
+    "x": "0.75 * neckWidth",
+    "y": "0.5 * frontNeckDepth",
+    "source": {
+     "ref": "assumed",
+     "note": "the top of the roll line, on the neckline"
+    }
+   },
+   {
+    "name": "Bk",
+    "x": "-overlap",
+    "y": "breakDepth",
+    "source": {
+     "ref": "assumed",
+     "note": "the break point, where the lapel begins to roll"
+    }
+   },
+   {
+    "name": "La",
+    "x": 0,
+    "y": 0,
+    "source": {
+     "ref": "assumed",
+     "note": "the collar's neck edge at the center back"
+    }
+   },
+   {
+    "name": "Cn",
+    "x": "back.neckline",
+    "y": 0,
+    "source": {
+     "ref": "assumed",
+     "note": "the neck point"
+    }
+   },
+   {
+    "name": "Lf",
+    "x": "collarNeck",
+    "y": 0,
+    "source": {
+     "ref": "assumed",
+     "note": "the front end of the neck edge"
+    }
+   },
+   {
+    "name": "Lp",
+    "x": "collarNeck + 3.5",
+    "y": "collarWidth",
+    "source": {
+     "ref": "assumed",
+     "note": "the point of the collar"
+    }
+   },
+   {
+    "name": "Lb",
+    "x": 0,
+    "y": "collarWidth",
+    "source": {
+     "ref": "assumed",
+     "note": "the width at the center back"
+    }
+   }
+  ],
+  "pieces": [
+   {
+    "key": "campCollar",
+    "cut": 2,
+    "layer": 2,
+    "worn": {
+     "slope": 165,
+     "open": 0.35,
+     "source": {
+      "ref": "assumed",
+      "note": "a camp collar lies flat from the neckline; it is interfaced, so the drape does not fold it"
+     }
+    },
+    "source": {
+     "ref": "assumed",
+     "note": "a one-piece flat collar, cut two on the fold at the center back"
+    },
+    "outline": [
+     "La",
+     "Cn",
+     "Lf",
+     "Lp",
+     "Lb"
+    ],
+    "edges": {
+     "backNeck": [
+      "La",
+      "Cn"
+     ],
+     "frontNeck": [
+      "Cn",
+      "Lf"
+     ],
+     "front": [
+      "Lf",
+      "Lp"
+     ],
+     "outer": [
+      "Lp",
+      "Lb"
+     ]
+    },
+    "fold": [
+     "Lb",
+     "La"
+    ],
+    "allowance": 1,
+    "placement": {
+     "point": "torso-back",
+     "offset": 0.5,
+     "shift": [
+      0,
+      0
+     ]
+    }
+   }
+  ],
+  "seams": [
+   {
+    "a": "campCollar.backNeck",
+    "b": "back.neckline"
+   },
+   {
+    "a": {
+     "edge": "campCollar.frontNeck",
+     "reverse": true
+    },
+    "b": {
+     "edge": "front.neckline",
+     "mirrored": true
+    }
+   },
+   {
+    "a": {
+     "edge": "campCollar.frontNeck",
+     "reverse": true,
+     "mirrored": true
+    },
+    "b": "front.neckline"
+   }
+  ],
+  "trims": [
+   {
+    "key": "collarStitch",
+    "kind": "topstitch",
+    "on": [
+     "campCollar.front",
+     "campCollar.outer"
+    ],
+    "start": true,
+    "offset": 0.6,
+    "rows": 1,
+    "source": {
+     "ref": "assumed",
+     "note": "the edge of the collar, stitched 6 mm in"
+    }
+   }
+  ]
+ },
+ "marks": [
+  {
+   "on": "frontLeft",
+   "through": [
+    "Bk",
+    "Rl"
+   ],
+   "fold": 180
+  },
+  {
+   "on": "frontRight",
+   "through": [
+    "Bk",
+    "Rl"
+   ],
+   "fold": 180
+  }
+ ]
+}

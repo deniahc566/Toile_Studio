@@ -80,6 +80,9 @@ pub struct Worn {
     pub hangs: bool,
     /// The collar it is part of.
     pub collar: CollarKind,
+    /// The share of the neckline that the collar does not go round (v2 ticket 25): a camp collar
+    /// ends where the lapels begin. 0 for a collar that closes at the front.
+    pub open: f64,
 }
 
 /// The kind of a collar of worn pieces.
@@ -268,19 +271,26 @@ impl Engine {
             .iter()
             .find(|d| d.pieces.iter().any(|p| p.piece == piece))?;
         let recipe = design.recipe.as_ref()?;
-        let slope = |key: &str| {
-            let worn = recipe
+        let found_worn = |key: &str| {
+            recipe
                 .details
                 .iter()
-                .find_map(|applied| detail(&applied.id)?.worn(key))?;
-            worn.get("slope")?.as_f64()
+                .find_map(|applied| detail(&applied.id)?.worn(key))
         };
+        let slope = |key: &str| found_worn(key)?.get("slope")?.as_f64();
         let pieces: Vec<(&Piece, f64)> = design
             .pieces
             .iter()
             .filter_map(|p| Some((self.piece(p.piece)?, slope(p.key.as_deref()?)?)))
             .collect();
         let &(found, of_piece) = pieces.iter().find(|(p, _)| p.id() == piece)?;
+        let open = design
+            .pieces
+            .iter()
+            .find(|p| p.piece == piece)
+            .and_then(|p| found_worn(p.key.as_deref()?)?.get("open")?.as_f64())
+            .filter(|open| (0.0..0.9).contains(open))
+            .unwrap_or(0.0);
         let lowest = pieces.iter().map(|(p, _)| p.layer()).min()?;
         let hangs = |slope: f64| slope > 90.0;
         let (lowest, slopes): (Vec<&Piece>, Vec<f64>) = pieces
@@ -292,6 +302,7 @@ impl Engine {
                 slope: of_piece,
                 layer: found.layer(),
                 hangs: hangs(of_piece),
+                open,
                 collar: if slopes.into_iter().all(hangs) {
                     CollarKind::Flat
                 } else {
@@ -357,6 +368,7 @@ impl Engine {
             .filter_map(|p| Some(length(&self.neck_edge(p)?)))
             .sum::<f64>()
             / 1000.0;
+        let around = around / (1.0 - collar.worn.open);
         let radius = around / std::f64::consts::TAU;
         let shape = avatar.shape();
         let y = shape.line_y(Measurement::Neck);

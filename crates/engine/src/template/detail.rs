@@ -173,6 +173,10 @@ const BUILT_IN: &[(&str, &str)] = &[
         include_str!("../../details/pocket-patch-dress.json"),
     ),
     (
+        "collar-camp",
+        include_str!("../../details/collar-camp.json"),
+    ),
+    (
         "collar-shirt",
         include_str!("../../details/collar-shirt.json"),
     ),
@@ -485,6 +489,10 @@ impl Detail {
     /// True if the detail draws a fold line with an angle inside the piece `key` (v2 ticket 25:
     /// a turned hem, a lapel's roll line).
     pub(crate) fn turns(&self, key: &str) -> bool {
+        // A lapel rolls at the neckline: it is no turned hem.
+        if self.attach == "neckline" {
+            return false;
+        }
         self.list("marks").iter().any(|mark| {
             mark.get("on").and_then(Value::as_str) == Some(key) && mark.get("fold").is_some()
         })
@@ -825,7 +833,7 @@ fn splice_edge(
             .ok_or_else(|| format_error(format!("{at}.{field}"), "an object"))?;
         let map = object_mut(piece, field);
         for (name, value) in added {
-            if field == "edges" && map.contains_key(name) {
+            if field == "edges" && name != edge && map.contains_key(name) {
                 return Err(invalid(at, format!("the piece has an edge '{name}'")));
             }
             map.insert(name.clone(), value.clone());

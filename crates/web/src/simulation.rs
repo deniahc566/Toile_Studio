@@ -1600,6 +1600,7 @@ mod tests {
             b,
             reversed: true,
             origin: SeamOrigin::Project(SeamId(id)),
+            fold: 0.0,
         };
         let old = [seam(5, span(1, 1, 2), span(2, 3, 4))];
         let remade = [seam(5, span(1, 11, 12), span(2, 13, 14))];

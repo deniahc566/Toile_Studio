@@ -4,8 +4,8 @@
   "id": "shirt",
   "front": [
     {"type": "inside", "from": ["back.neckline", "backYoke.neckline"], "to": "front.neckline"},
-    {"type": "piece", "piece": "frontRight"},
-    {"type": "piece", "piece": "frontLeft"}
+    {"type": "piece", "piece": "frontRight", "turned": {"Eo": ["-overlap", "breakDepth"], "Cf": ["-overlap", "breakDepth"]}},
+    {"type": "piece", "piece": "frontLeft", "turned": {"Eo": ["-overlap", "breakDepth"], "Cf": ["-overlap", "breakDepth"]}}
   ],
   "back": [
     {"type": "piece", "piece": ["back", "backLower"]},

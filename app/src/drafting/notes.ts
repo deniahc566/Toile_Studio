@@ -85,6 +85,16 @@ export const NOTES_EN: Readonly<Record<string, string>> = {
 };
 
 export const NOTES_VI: Readonly<Record<string, string>> = {
+  'the neckline from the roll line to the neck point': 'đường cổ từ đường bẻ ve đến điểm cổ vai',
+  'the lapel begins to roll about level with the bust': 've bắt đầu bẻ ở khoảng ngang ngực',
+  'the collar is sewn from the center back to where the lapel begins': 'cổ được may từ giữa sau đến chỗ ve bắt đầu',
+  'the top of the roll line, on the neckline': 'đầu trên của đường bẻ ve, trên đường cổ',
+  'the break point, where the lapel begins to roll': 'điểm bẻ ve, chỗ ve bắt đầu lật',
+  'the neck point': 'điểm cổ vai',
+  'the front end of the neck edge': 'đầu trước của chân cổ',
+  'the point of the collar': 'đầu nhọn lá cổ',
+  'a camp collar lies flat from the neckline; it is interfaced, so the drape does not fold it': 'cổ Cuba nằm phẳng từ đường cổ; cổ có dựng nên mô phỏng không gấp',
+  'a one-piece flat collar, cut two on the fold at the center back': 'cổ nằm một mảnh, cắt hai lớp trên vải gập đôi ở giữa sau',
   'how much narrower the cut edge of a turned hem is than the finished hem': 'mép cắt của gấu lật hẹp hơn gấu thành phẩm bao nhiêu',
   'the cloth under the finished hem that a turned hem folds up': 'phần vải dưới gấu thành phẩm để gấu lật gấp lên',
   'the turned-up part is the mirror image of the sleeve above the fold, so that it lies on it': 'phần lật lên là ảnh đối xứng của tay áo phía trên đường gấp, để nằm áp lên tay áo',

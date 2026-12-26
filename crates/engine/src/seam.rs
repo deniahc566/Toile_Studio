@@ -1763,7 +1763,7 @@ mod tests {
                 "a": { "piece": 1, "from": 3, "to": 4, "mirrored": false, "segments": [3], "length": 50.0 },
                 "b": { "piece": 6, "from": 10, "to": 7, "mirrored": false, "segments": [10], "length": 50.0 },
                 "reversed": false, "difference": 0.0, "signedDifference": 0.0, "ease": null,
-                "unequal": false, "mirrorSewn": false
+                "unequal": false, "mirrorSewn": false, "fold": 0.0
             }])
         );
     }
