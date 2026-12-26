@@ -92,7 +92,10 @@ The mid thigh went from 62 % to about 84 % of the thigh measurement (the chart's
 
 These checks move with sub-millimetre changes of the body: each variant of the hip that was tried failed a different set of 3 to 10 cases.
 
+**Pictures** (`.scratch/toile-v2/pictures/38/`, WebGL2): `mannequin-before-after.jpg` (3D view), `leggings-mannequin.jpg`, `person-tshirt-before-after.jpg`, `person-skirt-before-after.jpg` (mockup images, Final).
+
 **Not met**
 - The four collar cases above. The women's L shirt collar is the one a person could see (its two sides differ by 11 mm).
 - The person's calf is slimmer than the mannequin's (about 31 cm against 37 cm on the default woman).
+- From the front, the outside of the hip and upper thigh has two bulges with a shallow dip of about 1 cm between them (seen on the leggings); a leg has one smooth line there.
 - The mannequin's crotch shows a slight ripple close up (the gap is near the mesh cell).
