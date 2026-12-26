@@ -478,7 +478,7 @@ export const NOTES_VI: Readonly<Record<string, string>> = {
   'room for a shirt under it': 'chừa chỗ cho áo sơ mi mặc trong',
   'more across the back than the front, for the arms': 'lưng rộng ngang hơn thân trước, để tay cử động',
   'the back is this much wider than the front down its side seam': 'thân sau rộng hơn thân trước chừng này dọc đường sườn',
-  'the center back seam flares below the waist, over the seat': 'đường sống lưng xòe dưới eo, qua phần mông',
+  'the center back seam flares below the waist, over the seat': 'đường sống lưng xoè dưới eo, qua phần mông',
   'the back is wider across, for the arms': 'lưng rộng ngang hơn, để tay cử động',
   'the back under the arm': 'thân sau dưới nách',
   'a jacket\'s armhole is a little deeper than the block\'s': 'vòng nách áo khoác sâu hơn rập cơ bản một chút',

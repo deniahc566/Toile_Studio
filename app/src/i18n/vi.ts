@@ -1513,7 +1513,7 @@ export const vi: Record<MessageKey, string> = {
   'designValue.sideBackLength': 'Dài sườn thân sau',
   'designValue.backAcross': 'Thêm rộng ngang lưng',
   'designValue.backSide': 'Thêm rộng thân sau ở sườn',
-  'designValue.backFlare': 'Độ xòe giữa lưng ở gấu',
+  'designValue.backFlare': 'Độ xoè giữa lưng ở gấu',
   'designValue.sideDrop': 'Nách thấp hơn đỉnh ngực',
   'designValue.frontSideDown': 'Dài sườn thân trước',
   'designValue.frontHemLevel': 'Hạ gấu thân trước',
