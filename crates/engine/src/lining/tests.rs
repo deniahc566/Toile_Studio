@@ -231,3 +231,42 @@ fn the_tech_pack_has_the_allowances_of_a_lining_piece() {
     assert!(!of("skirtFront").is_empty());
     assert_eq!(of("skirtFrontLining"), of("skirtFront"));
 }
+
+#[test]
+fn a_pleated_skirt_takes_no_lining_and_a_lined_one_no_pleats() {
+    for pleats in ["pleats-box-skirt", "pleats-knife-skirt"] {
+        let add = |design| Command::SetDesignDetail {
+            design,
+            attach: "waist".into(),
+            detail: Some(pleats.into()),
+            names: Default::default(),
+        };
+        let waist = |engine: &Engine| {
+            let project = engine.snapshot().project.unwrap();
+            let point = project.designs[0].attach.iter().find(|a| a.kind == "waist");
+            point.unwrap().offered.clone()
+        };
+
+        let (mut engine, design) = dress("a-line-skirt", "M");
+        line(&mut engine, design, Some(30.0));
+        assert!(!waist(&engine).contains(&pleats.to_owned()), "{pleats}");
+        assert!(engine.apply(add(design)).is_err(), "{pleats}");
+
+        let (mut engine, design) = dress("a-line-skirt", "M");
+        engine.apply(add(design)).unwrap();
+        let project = engine.snapshot().project.unwrap();
+        assert!(project.designs[0].lining.is_none(), "{pleats}");
+        let refused = engine.apply(Command::SetDesignLining {
+            design,
+            shorter: Some(30.0),
+            names: BTreeMap::new(),
+            fabric_name: "Lining".into(),
+        });
+        assert!(refused.is_err(), "{pleats}");
+        // Knife pleats are in no list any more; a design that has them keeps them.
+        assert_eq!(
+            waist(&engine).contains(&pleats.to_owned()),
+            pleats == "pleats-box-skirt"
+        );
+    }
+}

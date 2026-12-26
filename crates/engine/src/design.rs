@@ -454,7 +454,8 @@ impl Project {
                     let merged = merged_template(base, &recipe)?;
                     let (drafted, _) =
                         draft(&merged, &measurements, combined_options(&recipe), None)?;
-                    if drafted.pieces.iter().all(|p| p.lining.is_none()) {
+                    if refuses_lining(&recipe) || drafted.pieces.iter().all(|p| p.lining.is_none())
+                    {
                         return Err(CommandError::LiningNotOffered);
                     }
                 }
@@ -1529,7 +1530,7 @@ fn resolved_options(recipe: &Recipe) -> Option<Resolved> {
             // The details on the other attach points.
             let others: Vec<String> = ids_of(recipe)
                 .into_iter()
-                .filter(|id| detail_def(id).is_some_and(|def| def.attach != point.kind))
+                .filter(|id| detail_def(id).is_none_or(|def| def.attach != point.kind))
                 .collect();
             // It goes with them both ways.
             let goes = |id: &str| {
@@ -1571,13 +1572,30 @@ fn resolved_options(recipe: &Recipe) -> Option<Resolved> {
             on: recipe.trims.get(&t.key).copied().unwrap_or(t.start),
         })
         .collect();
-    let lined = drafted.pieces.iter().any(|p| p.lining.is_some());
+    let lined = !refuses_lining(recipe) && drafted.pieces.iter().any(|p| p.lining.is_some());
     Some((own, attach, trims, lined))
 }
 
-/// The ids of a recipe's details.
+/// The name of the recipe's lining in a detail's `notWith` (v2 ticket 27).
+const LINING: &str = "lining";
+
+/// The ids of a recipe's details, and [`LINING`] if it has one: what a detail's `notWith` can
+/// name.
 fn ids_of(recipe: &Recipe) -> Vec<String> {
-    recipe.details.iter().map(|d| d.id.clone()).collect()
+    let details = recipe.details.iter().map(|d| d.id.clone());
+    details
+        .chain(recipe.lining.map(|_| LINING.to_owned()))
+        .collect()
+}
+
+/// True if a detail of the recipe does not go with a lining: the lining would be pleated too,
+/// and it comes through the pleats.
+fn refuses_lining(recipe: &Recipe) -> bool {
+    recipe
+        .details
+        .iter()
+        .filter_map(|d| detail_def(&d.id))
+        .any(|def| def.not_with.iter().any(|id| id == LINING))
 }
 
 /// v2 ticket 24: true if a detail goes with the choices of a design (`onlyWith`) and it names
