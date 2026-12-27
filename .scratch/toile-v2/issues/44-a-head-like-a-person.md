@@ -2,19 +2,64 @@
 
 **Why:** The person still looks ugly beside a professional garment tool's (2026-12-27). After ticket 42 both sexes read as mannequins with one face; the woman's jaw is wide over a narrow V chin and her eyes small; triangles show in the outline of jaw, ears, hair and hands; the hairline is drawn on; the hair is a helmet with a hard edge; pale slivers show at the hairline and beside the bun.
 
-**What:** Step 1 only: find what limits the look, find where a better head could come from, and try one prototype. No shipped change in this step.
+**What:** Step 1: find what limits the look and where a better head could come from, and try one prototype. Step 2: the real build of the face (the hair is ticket 45).
 
 **Done when**
 
-- [x] The limits are ranked, with numbers and pictures.
-- [x] Head sources and their licenses are known.
-- [x] The costs in bytes are known.
-- [ ] A prototype that is clearly better: **only in part** (below).
+- [x] The limits are ranked, with numbers and pictures; head sources and their licenses are known.
+- [x] The head is split finer at run time: files do not grow, no cracks at borders.
+- [x] Her front outline from ear lobe to chin is one convex curve (measured; his is not).
+- [ ] A face that is clearly better: **her face is better, not yet good** (below); his is better.
+- [ ] The live view shows the finer head: **no**, it does not fit the live triangle limit.
 - [ ] Frame time and memory on an iPad: not measured.
 
-**Status:** research done; the prototype is a patch kept outside the repository; a full build is not started.
+**Status:** face built; live budget is an open decision; hair in ticket 45.
 
-## What limits the look, ranked (as seen)
+## Result (step 2)
+
+**Built.**
+
+- `crates/avatar/src/refine.rs`: one step of Loop subdivision of the head after the fit, for pictures and glTF. Rims and the border to the body are held. The files do not grow. Skin triangles about 23 000 to 47 000.
+- `make-person.py`: new face targets; `jaw_warp` (front outline from ear lobe to chin mapped onto one convex curve, the under-chin lifted toward the back); `nose_warp` (his nose shorter and narrower); lids lower over the iris; brows with fine inner ends; lips with some depth; an even, faint shave. Person files and hair files are made again (the hair is laid on the head; `person_hair.py` is unchanged).
+
+**Outline, measured on the fitted default bodies, mm** (widths at 50 / 70 / 85 / 95 mm under the eyes):
+
+| | widths | chin under the eyes | width 8 mm above the chin |
+| --- | --- | --- | --- |
+| woman | 134 / 113 / 78 / 33 | 99 | 55 |
+| man | 128 / 114 / 91 / 71 | 104 | 68 |
+
+Her outline turns one way all along. His still turns the other way in places (up to 8 degrees, near the jaw's corner).
+
+For scale: Du et al., "Head-and-Face Anthropometric Survey of Chinese Workers", Annals of Occupational Hygiene 52(8), 2008, table 5 (5th to 95th percentile). Woman: face width 131 to 148, jaw-corner width 101 to 129, face length 102 to 120. Man: face width 139 to 157, jaw-corner width 105 to 136. Those are caliper values between landmarks; ours are outline widths from the eyes, so the comparison is rough. Her face width and jaw width are inside the range. **His face width (128) is below it**, and her chin may be a little short.
+
+**Looked at** (final pictures, 64 samples, front / three quarter / side; default, S, XL and plus; before above, after below): `pictures/44/women-face.jpg`, `women-half.jpg`, `women-sizes.jpg`, `men-face.jpg`, `men-half.jpg`. XL men are cut at the top in the close view (fixed camera height), not looked at above the brows.
+
+- **Woman: better.** No bulge and pinch at the cheek, the jaw line rises from the chin in profile, smooth ears and nose, calmer brows. **Not good:** from the front the lower face still reads as a V more than a round line; a slight corner stays at mouth height at three quarter, and a small notch where the under-chin meets the neck; the eyes still look a little fixed; the lips are still flat.
+- **Man: clearly better** (narrower jaw, shorter nose, no blotches). The jaw corners are still broad; the shave is now almost unseen.
+- **Full length: hardly any difference.**
+
+**Live view.** It keeps its 9 800 skin triangles; its vertices take the smoothed places. **The jaw, ear and nose outlines still show facets at half length.** Drawing the whole finer skin live (about 47 000) removes most of them (`pictures/44/live-now-and-full-list.jpg`, left now, right full), but the test `a_fitted_person_goes_to_bytes_and_back` holds the live list at 8 000 to 10 000, which was not changed. A head-only step does not fit that limit either (splitting only the most curved edges still needs more than 14 000).
+
+Measured on SwiftShader (no real GPU), half length, device pixel ratio 2, median ms a frame:
+
+| live list | frame |
+| --- | --- |
+| before (no finer head) | 316 |
+| now (same list, smoothed places) | 319 |
+| whole finer skin (not shipped; a later run, on a loaded machine) | 381 and 343, against 356 and 336 for "now" |
+
+So the full list costs a few percent here at most; that says little about an iPad.
+
+**Memory and time.** The fitted person grows by 883 kB (woman 1 861 092 to 2 744 196 bytes; man by 881 kB): about 12 300 vertices and 24 300 triangles more, held twice (the app's copy and the GPU buffers). The fit takes 130 to 170 ms natively with or without the split (noisy). First load 3 231 956 bytes after gzip (limit 3 309 000).
+
+**Not done.** A normal map or a depth term in the skin. The hairline and pale slivers at the hair's edge (ticket 45). The skin tests (nothing outside the field, no folded triangle) run on the fit before the split, not on the split head; the split head is above the collar.
+
+**To decide.** Raise the live limit (the test) to draw the finer skin, or keep the live view as it is.
+
+**After merging ticket 45:** run `make-person.py` again; both tickets write the person and hair files.
+
+## What limits the look, ranked (step 1, before the build)
 
 1. **Shape of the face.** It is what shows at half length and close up. The wide jaw over a V chin comes from the targets used (less cheek volume, less chin width and bones, an inverted-triangle head), plus a step at the ear lobes. Head round and oval, a shorter chin, a younger head, larger eyes and the face warp do move the outline; several cheek targets and `chin-width-incr` hardly do.
 2. **The hair's outline and hairline.** At full length the head is about 110 px of 1024: only the hair's silhouette and the face's contrast are seen there.
@@ -36,36 +81,7 @@ Arms and stance stand out more than the head at full length; that is another tic
 
 No scan of a real person and no generated likeness was used or fetched.
 
-## The prototype
+## Checks
 
-`make-person.py` only: one Catmull-Clark level on the head's quads (border midpoints kept, so no cracks), new face targets, brow lines and face widths for each sex, a little more lip color and blush for her, a lighter jaw shade for him. Same CC0 data, no new asset.
-
-Pictures, final picture at 64 samples, before above and after below: `pictures/44/women-face.jpg`, `women-half.jpg`, `women-full.jpg`, `men-face.jpg`, `men-half.jpg`.
-
-**Honest verdict.**
-
-- **Woman: better, not good.** Larger eyes, a slight smile, a shorter chin, smoother ears, nose and cheek; seen at half length too. But from the front the jaw bulges at the cheek and pinches in toward the chin: **not the round jaw line asked for**. The hairline is no better, and at the temples a flat brown zone with a hard border shows, **a little worse than before**.
-- **Man: a little better.** Stronger brows, more form in the cheeks. The jaw is still wide with an angular outline, the nose tip is bulbous in profile. Still a mannequin.
-- **Full length: hardly any difference.**
-
-**Hair: tried and dropped** (six rounds). Fine hair ribbons at the hairline looked like a shaved, blotchy scalp; loose strands like cuts; drawing the cards' back faces opaque made black blocks; a softer scalp ramp made a flat brown band. Pale slivers at the far hair edge at three quarter and side remain (thin cap cards seen past the forehead). Painting and card tweaks on the generated cap do not get there: the hair needs to be built another way.
-
-## Costs
-
-| Bytes, woman / man | before | prototype |
-| --- | --- | --- |
-| `.person` file | 562 634 / 468 440 | 928 196 / 824 636 |
-| the same, gzip -9 | 368 785 / 326 908 | 596 164 / 547 966 |
-| all files of one body (person, skin, detail, default hair, hair texture) | 1 026 759 / 984 373 | 1 392 371 / 1 338 501 |
-
-First load with the prototype's assets: 3 231 697 bytes after gzip (limit 3 309 000); the person's files are loaded only when the person is chosen. The final picture's skin goes from about 23 000 to 47 000 triangles; the live view stays at 9 800, so its frame time should not change (**assumed, not measured**). Memory and frame time on an iPad are not measured.
-
-## Recommendation for a full build
-
-1. **Subdivide the head in Rust after loading**, not in the file: the files stay as they are. The head must stay inside the existing tests (no skin outside the field, no folded triangle).
-2. **Raise the live budget** for the head only (about 13 000 to 14 000 skin triangles in all; a guess, to be measured on an iPad). Without this the live view shows none of item 1.
-3. **Shape the face by hand on the dense mesh** (a smooth warp of the jaw line from below the ear to the chin), not only by targets; the targets alone did not give a round jaw. Then the man: less jaw width, a smaller nose tip.
-4. **Hair as its own ticket**: try MakeHuman's card hairs (CC0, same license file), or new strand-card clumps with their own alpha texture. Judge the hairline first, on a bald-to-hair close-up.
-5. Later: a normal map or a simple skin depth term; darker, fuller brow cards.
-
-**Checks of the prototype.** `cargo test --release -p toile-avatar` passes with its assets (59 tests, the person's fitted bodies included). `check:size` passes. Not run: clippy, app tests, browser checks, a real GPU, sizes other than the default.
+`cargo fmt --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --release -p toile-avatar` (60 tests), `npm run build:deps`, `check`, `build`, `check:size` pass. `npm test -w @toile/app`: 644 pass, **1 fails by time-out** in both runs on the loaded machine (`Drafting.test.ts`, "every step of every template", about 5.5 s against 5 s; app sources are not changed by this ticket). That file alone with `--testTimeout=30000`: 12 of 12 pass.
+Browser checks `ONLY="v2 ticket 22"`: 6 passed, 0 failed.
