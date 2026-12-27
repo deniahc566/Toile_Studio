@@ -495,7 +495,8 @@ def short_cut(head, clip):
     hair = clip(cap(head, flow, thickness, 0.07, 31, clip, thin=thin, reach=0.995, fade=0.2), low)
     parts = [hair]
     rng = np.random.default_rng(43)
-    # Locks brushed back over the top: the grain of the cut. They begin inside the hairline.
+    # Locks brushed back over the top: the grain of the cut. They begin well inside the hairline:
+    # a lock's tip over the forehead reads as a tooth of a saw.
     made = 0
     for _ in range(4000):
         if made == 150:
@@ -504,7 +505,7 @@ def short_cut(head, clip):
         far = np.linspace(0.1, 2.9, 110)
         d = flow.direction(far, np.full_like(far, beta))
         # Where the way from the pole reaches the hairline, over the top.
-        out = np.flatnonzero((head.inside(d) < 0.02) & (far > 0.5))
+        out = np.flatnonzero((head.inside(d) < 0.2) & (far > 0.5))
         if not len(out):
             continue
         end = far[out[0]] * rng.uniform(0.6, 1.0)
@@ -512,7 +513,7 @@ def short_cut(head, clip):
         t = np.linspace(0, 1, 7)
         alpha = start + (end - start) * t
         d = flow.direction(alpha, beta + rng.uniform(-0.1, 0.1) * (t - 0.5))
-        if side_fade(d).max() > 0.2 or head.inside(d).min() < 0.008:
+        if side_fade(d).max() > 0.2 or head.inside(d).min() < 0.17:
             continue
         made += 1
         off = thickness(d, head.inside(d)) + 0.0002 + rng.uniform(0.0, 0.0011) * np.sin(np.pi * t)
