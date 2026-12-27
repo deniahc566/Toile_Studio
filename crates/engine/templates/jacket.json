@@ -1555,6 +1555,12 @@
     ]
    },
    "allowance": 1.2,
+   "notches": [
+    {
+     "edge": "lapelEdge",
+     "at": "0"
+    }
+   ],
    "edgeAllowances": {
     "hem": 4
    },
@@ -1885,6 +1891,12 @@
     ]
    },
    "allowance": 1.2,
+   "notches": [
+    {
+     "edge": "lapelEdge",
+     "at": "0"
+    }
+   ],
    "edgeAllowances": {
     "hem": 4
    },
@@ -2170,6 +2182,17 @@
     "La"
    ],
    "allowance": 1,
+   "edgeAllowances": {
+    "backNeck": 1.2,
+    "frontNeck": 1.2,
+    "gorge": 1.2
+   },
+   "notches": [
+    {
+     "edge": "frontNeck",
+     "at": "0"
+    }
+   ],
    "interfacing": "medium",
    "layer": 2,
    "worn": {
@@ -2246,6 +2269,17 @@
     ]
    },
    "allowance": 1,
+   "edgeAllowances": {
+    "backNeck": 1.2,
+    "frontNeck": 1.2,
+    "gorge": 1.2
+   },
+   "notches": [
+    {
+     "edge": "frontNeck",
+     "at": "0"
+    }
+   ],
    "interfacing": "medium",
    "grain": 45,
    "copies": [
@@ -2333,6 +2367,12 @@
     ]
    },
    "allowance": 1.2,
+   "notches": [
+    {
+     "edge": "lapelEdge",
+     "at": "0"
+    }
+   ],
    "edgeAllowances": {
     "hem": 4
    },

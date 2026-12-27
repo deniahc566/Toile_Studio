@@ -702,8 +702,8 @@
    "to": [
     "centreFront.neckline.start",
     "front.neckline.start",
-    "lapelCentreFront.neckline.start",
-    "lapelFront.neckline.start"
+    "lapelCentreFront.lapelEdge.start",
+    "lapelFront.lapelEdge.start"
    ],
    "shift": [
     "-N.x",

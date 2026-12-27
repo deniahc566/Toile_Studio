@@ -2532,9 +2532,7 @@ fn the_jacket_takes_no_lining_yet() {
 #[test]
 fn the_jacket_goes_round_the_hips() {
     let template = crate::template::template("jacket").unwrap();
-    let of = |chart: &str, size: &str| {
-        size_chart(chart).unwrap().measurements(size).unwrap()
-    };
+    let of = |chart: &str, size: &str| size_chart(chart).unwrap().measurements(size).unwrap();
     let mut bodies = Vec::new();
     for chart in ["vn-women", "vn-men"] {
         for size in ["S", "M", "L", "XL"] {
@@ -2608,7 +2606,42 @@ fn the_jacket_goes_round_the_hips() {
             }
         }
     }
-    assert!(narrow.is_empty(), "{} too narrow:\n{}", narrow.len(), narrow.join("\n"));
+    assert!(
+        narrow.is_empty(),
+        "{} too narrow:\n{}",
+        narrow.len(),
+        narrow.join("\n")
+    );
+}
+
+/// v2 ticket 35: a seam of the jacket has the same seam allowance on both sides.
+#[test]
+fn the_jackets_seams_have_one_allowance_on_both_sides() {
+    let template = crate::template::template("jacket").unwrap();
+    for (chart, shaping) in [("vn-women", "princess"), ("vn-men", "plain")] {
+        let body = size_chart(chart).unwrap().measurements("M").unwrap();
+        for neckline in ["lapel", "collarless"] {
+            let options = BTreeMap::from([
+                ("shaping".to_owned(), choice(shaping)),
+                ("neckline".to_owned(), choice(neckline)),
+            ]);
+            let drafted = draft(template, &body, options, None).unwrap().0;
+            for seam in &drafted.seams {
+                let [a, b] = [seam.a, seam.b].map(|side| {
+                    let piece = &drafted.pieces[side.piece];
+                    let own = piece
+                        .segment_allowances
+                        .iter()
+                        .find(|(s, _)| *s == side.from);
+                    (&piece.key, own.map_or(piece.allowance, |(_, a)| *a))
+                });
+                // A pocket welt is sewn onto the front, not into a seam of it.
+                if !a.0.starts_with("welt") && !b.0.starts_with("welt") {
+                    assert_eq!(a.1, b.1, "{chart} {neckline}: {} and {}", a.0, b.0);
+                }
+            }
+        }
+    }
 }
 
 /// Drafts `template` in `size` with every choice and, together, every number at each of its ends
