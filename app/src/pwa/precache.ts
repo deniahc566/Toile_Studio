@@ -12,11 +12,18 @@ export const PERSON_DIR = 'assets/person/';
  * The app shell from the files of dist/ (paths with "/"): everything except the service worker,
  * source maps, hidden files, the host's configuration files (`_headers`, `_redirects`: Cloudflare
  * Pages and Netlify read them and do not serve them), the .woff fonts (each has a .woff2 twin,
- * which every browser that runs Toile uses) and the person's files (PERSON_DIR). Sorted, so the
- * same build gives the same list.
+ * which every browser that runs Toile uses), the Cyrillic fonts (CYRILLIC) and the person's files
+ * (PERSON_DIR). Sorted, so the same build gives the same list.
  */
 /** Files at the top of dist/ that the host reads as its configuration and does not serve. */
 const HOST_FILES = new Set(['_headers', '_redirects']);
+
+/**
+ * IBM Plex for Cyrillic letters. No text of Toile has them (it is in English and Vietnamese): a
+ * browser loads such a font only when a name that the user typed needs it, and offline shows that
+ * name in a font of the system. The Greek fonts stay: the seam texts have a "Δ".
+ */
+const CYRILLIC = /-cyrillic(-ext)?-\d[^/]*\.woff2?$/;
 
 export function precacheList(files: readonly string[]): string[] {
   const woff2 = new Set(files.filter((file) => file.endsWith('.woff2')).map(fontStem));
@@ -24,7 +31,7 @@ export function precacheList(files: readonly string[]): string[] {
     .filter((file) => {
       const name = file.split('/').at(-1) ?? file;
       if (file === SW_FILE || name.startsWith('.') || name.endsWith('.map')) return false;
-      if (HOST_FILES.has(file) || file.startsWith(PERSON_DIR)) return false;
+      if (HOST_FILES.has(file) || file.startsWith(PERSON_DIR) || CYRILLIC.test(file)) return false;
       if (name.endsWith('.woff') && woff2.has(fontStem(file))) return false;
       return true;
     })

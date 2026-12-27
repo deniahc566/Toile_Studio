@@ -21,6 +21,12 @@ export async function settleFine(canvas: StillCanvas, engine: Engine, signal: Ab
     let stop = false;
     for (;;) {
       const [frames, done] = canvas.stepFine(stop);
+      // The cloth started again (it blew up, fine.rs): its frames count from 0.
+      if (frames < last) {
+        last = 0;
+        stop = false;
+        moved = performance.now();
+      }
       if (frames > last) {
         last = frames;
         moved = performance.now();

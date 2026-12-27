@@ -616,3 +616,16 @@ No Vietnamese source was checked: the user should review these words.
 | plain front; side front; center front | thân trước trơn; thân trước sườn; thân trước giữa | plain words |
 | front point (of the waistcoat) | vạt nhọn | plain words |
 | lining fabric | vải lót | as in ticket 27 |
+
+## Collarless jacket (v2 ticket 35)
+
+No Vietnamese source was checked: the user should review these words.
+
+| English | Vietnamese | Note |
+| --- | --- | --- |
+| collarless jacket | áo khoác không cổ | plain words; "áo vest" means the jacket with a lapel |
+| two-piece sleeve | tay hai mang | the trade words |
+| top sleeve; under sleeve | mang tay lớn; mang tay nhỏ | the trade words |
+| back seam of the sleeve; front seam | đường sống tay; đường bụng tay | the trade words |
+| lapel | ve | the trade word |
+

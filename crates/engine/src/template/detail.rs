@@ -71,119 +71,92 @@ pub const DETAIL_FORMAT_VERSION: u64 = 1;
 
 /// The built-in details, by file.
 const BUILT_IN: &[(&str, &str)] = &[
-    (
-        "neckline-round",
-        include_str!("../../details/neckline-round.json"),
-    ),
-    ("neckline-v", include_str!("../../details/neckline-v.json")),
-    (
-        "neckline-boat",
-        include_str!("../../details/neckline-boat.json"),
-    ),
+    ("neckline-round", built_in!("/details/neckline-round.json")),
+    ("neckline-v", built_in!("/details/neckline-v.json")),
+    ("neckline-boat", built_in!("/details/neckline-boat.json")),
     (
         "neckline-square",
-        include_str!("../../details/neckline-square.json"),
+        built_in!("/details/neckline-square.json"),
     ),
     (
         "neckline-ruffle",
-        include_str!("../../details/neckline-ruffle.json"),
+        built_in!("/details/neckline-ruffle.json"),
     ),
     (
         "sleeve-sleeveless",
-        include_str!("../../details/sleeve-sleeveless.json"),
+        built_in!("/details/sleeve-sleeveless.json"),
     ),
-    ("sleeve-cap", include_str!("../../details/sleeve-cap.json")),
-    (
-        "sleeve-short",
-        include_str!("../../details/sleeve-short.json"),
-    ),
+    ("sleeve-cap", built_in!("/details/sleeve-cap.json")),
+    ("sleeve-short", built_in!("/details/sleeve-short.json")),
     (
         "sleeve-three-quarter",
-        include_str!("../../details/sleeve-three-quarter.json"),
+        built_in!("/details/sleeve-three-quarter.json"),
     ),
-    (
-        "sleeve-long",
-        include_str!("../../details/sleeve-long.json"),
-    ),
-    (
-        "sleeve-puff",
-        include_str!("../../details/sleeve-puff.json"),
-    ),
-    (
-        "sleeve-turned",
-        include_str!("../../details/sleeve-turned.json"),
-    ),
+    ("sleeve-long", built_in!("/details/sleeve-long.json")),
+    ("sleeve-puff", built_in!("/details/sleeve-puff.json")),
+    ("sleeve-turned", built_in!("/details/sleeve-turned.json")),
     (
         "hem-turned-skirt",
-        include_str!("../../details/hem-turned-skirt.json"),
+        built_in!("/details/hem-turned-skirt.json"),
     ),
-    (
-        "sleeve-cuff",
-        include_str!("../../details/sleeve-cuff.json"),
-    ),
+    ("sleeve-cuff", built_in!("/details/sleeve-cuff.json")),
     (
         "pleats-knife-skirt",
-        include_str!("../../details/pleats-knife-skirt.json"),
+        built_in!("/details/pleats-knife-skirt.json"),
     ),
     (
         "pleats-box-skirt",
-        include_str!("../../details/pleats-box-skirt.json"),
+        built_in!("/details/pleats-box-skirt.json"),
     ),
     (
         "slit-side-skirt",
-        include_str!("../../details/slit-side-skirt.json"),
+        built_in!("/details/slit-side-skirt.json"),
     ),
     (
         "slit-side-dress",
-        include_str!("../../details/slit-side-dress.json"),
+        built_in!("/details/slit-side-dress.json"),
     ),
     (
         "ruffle-hem-skirt",
-        include_str!("../../details/ruffle-hem-skirt.json"),
+        built_in!("/details/ruffle-hem-skirt.json"),
     ),
     (
         "ruffle-hem-dress",
-        include_str!("../../details/ruffle-hem-dress.json"),
+        built_in!("/details/ruffle-hem-dress.json"),
     ),
-    (
-        "sleeve-ruffle",
-        include_str!("../../details/sleeve-ruffle.json"),
-    ),
+    ("sleeve-ruffle", built_in!("/details/sleeve-ruffle.json")),
     (
         "pocket-chest-t-shirt",
-        include_str!("../../details/pocket-chest-t-shirt.json"),
+        built_in!("/details/pocket-chest-t-shirt.json"),
     ),
     (
         "pocket-chest-shirt",
-        include_str!("../../details/pocket-chest-shirt.json"),
+        built_in!("/details/pocket-chest-shirt.json"),
     ),
     (
         "pocket-inseam-skirt",
-        include_str!("../../details/pocket-inseam-skirt.json"),
+        built_in!("/details/pocket-inseam-skirt.json"),
     ),
     (
         "pocket-inseam-dress",
-        include_str!("../../details/pocket-inseam-dress.json"),
+        built_in!("/details/pocket-inseam-dress.json"),
     ),
     (
         "pocket-patch-skirt",
-        include_str!("../../details/pocket-patch-skirt.json"),
+        built_in!("/details/pocket-patch-skirt.json"),
     ),
     (
         "pocket-patch-dress",
-        include_str!("../../details/pocket-patch-dress.json"),
+        built_in!("/details/pocket-patch-dress.json"),
     ),
-    (
-        "collar-shirt",
-        include_str!("../../details/collar-shirt.json"),
-    ),
+    ("collar-shirt", built_in!("/details/collar-shirt.json")),
     (
         "collar-mandarin",
-        include_str!("../../details/collar-mandarin.json"),
+        built_in!("/details/collar-mandarin.json"),
     ),
     (
         "collar-peter-pan",
-        include_str!("../../details/collar-peter-pan.json"),
+        built_in!("/details/collar-peter-pan.json"),
     ),
 ];
 

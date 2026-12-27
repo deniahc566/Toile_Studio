@@ -6,9 +6,9 @@
 import type { MessageKey } from '../i18n/i18n.svelte.js';
 
 /** The flat drawing of a card (GarmentPicture.svelte). */
-export type GarmentKind = 'tshirt' | 'shirt' | 'skirt' | 'dress' | 'leggings' | 'waistcoat' | 'bodice' | 'blank';
+export type GarmentKind = 'tshirt' | 'shirt' | 'skirt' | 'dress' | 'leggings' | 'waistcoat' | 'jacket' | 'bodice' | 'blank';
 
-export type TemplateId = 'tshirt' | 'shirt' | 'a-line-skirt' | 'shift-dress' | 'leggings' | 'waistcoat' | 'sample-bodice' | 'blank';
+export type TemplateId = 'tshirt' | 'shirt' | 'a-line-skirt' | 'shift-dress' | 'leggings' | 'waistcoat' | 'jacket' | 'sample-bodice' | 'blank';
 
 export interface TemplateCard {
   id: TemplateId;
@@ -29,6 +29,7 @@ export const TEMPLATE_CARDS: readonly TemplateCard[] = [
   { id: 'shift-dress', name: 'template.shift-dress', description: 'template.shift-dressText', picture: 'dress', opens: 'design' },
   { id: 'leggings', name: 'template.leggings', description: 'template.leggingsText', picture: 'leggings', opens: 'design' },
   { id: 'waistcoat', name: 'template.waistcoat', description: 'template.waistcoatText', picture: 'waistcoat', opens: 'design' },
+  { id: 'jacket', name: 'template.jacket', description: 'template.jacketText', picture: 'jacket', opens: 'design' },
   { id: 'sample-bodice', name: 'sample.bodice', description: 'template.bodiceText', picture: 'bodice', opens: 'design' },
   { id: 'blank', name: 'template.blank', description: 'template.blankText', picture: 'blank', opens: 'advanced' },
 ];
@@ -51,6 +52,7 @@ export function startTemplate(card: TemplateCard, host: TemplateHost): boolean {
     case 'shift-dress':
     case 'leggings':
     case 'waistcoat':
+    case 'jacket':
       return host.newFromTemplate(card.id);
     case 'sample-bodice':
       return host.openSample('bodice');

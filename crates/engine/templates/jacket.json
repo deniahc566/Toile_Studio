@@ -1,0 +1,1972 @@
+{
+ "format": "toile-template",
+ "formatVersion": 1,
+ "id": "jacket",
+ "version": 1,
+ "fabric": "wool-suiting",
+ "remakeFromPlacement": true,
+ "noLining": "design.liningJacket",
+ "sources": {
+  "thuvientrithuc": {
+   "title": "Học cắt may cơ bản: áo tay căn bản, nách cong, không ben, cổ tròn",
+   "url": "https://thuvientrithuc.wordpress.com/2011/08/11/h%E1%BB%8Dc-c%E1%BA%AFt-may-c%C6%A1-b%E1%BA%A3n-ao-tay-can-b%E1%BA%A3n-nach-cong-khong-ben-c%E1%BB%95-tron/",
+   "reached": "2026-12-20: read in a web search summary; the page itself was not opened"
+  },
+  "maioanh": {
+   "title": "May áo căn bản không bành, cổ tròn",
+   "url": "https://maioanh.blogspot.com/2010/10/may-ao-can-ban-khong-banh-co-tron.html",
+   "reached": "2026-12-20: read in a web search summary; the page itself was not opened"
+  },
+  "toanTranWaist": {
+   "title": "Thiết kế rập áo đầm có đường ráp ngang eo: công thức từng bước",
+   "by": "Thiết kế rập Toán Trần",
+   "url": "https://thietkerap.com.vn/thiet-ke-rap-ao-dam-co-duong-rap-ngang-eo/",
+   "reached": "2026-12-22: read in a web search summary; the page itself was not opened"
+  },
+  "toanTranDress": {
+   "title": "Bài 2: Thiết kế rập đầm căn bản thân sau, thân trước từng bước",
+   "by": "Thiết kế rập Toán Trần",
+   "url": "https://thietkerap.com.vn/bai-2-thiet-ke-dam-can-ban/",
+   "reached": "2026-12-22: read in a web search summary; the page itself was not opened"
+  },
+  "toanTranSkirt": {
+   "title": "Thiết kế rập váy chữ A: số đo, thân trước, thân sau, nẹp lưng",
+   "by": "Thiết kế rập Toán Trần",
+   "url": "https://thietkerap.com.vn/thiet-ke-rap-vay-chu-a/",
+   "reached": "2026-12-22: read in a web search summary; the page itself was not opened"
+  },
+  "xuongmaychipi": {
+   "title": "Rập may áo thun nam nữ",
+   "url": "https://xuongmaychipi.com/rap-may-ao-thun-nam-nu/",
+   "reached": "2026-12-20: read in a web search summary; the page itself was not opened"
+  }
+ },
+ "measurements": [
+  "bust",
+  "waist",
+  "hip",
+  "neck",
+  "shoulder",
+  "backLength",
+  "armLength"
+ ],
+ "options": [
+  {
+   "name": "fit",
+   "choices": [
+    "fitted",
+    "regular",
+    "loose"
+   ],
+   "default": "regular"
+  },
+  {
+   "name": "shaping",
+   "choices": [
+    "princess",
+    "plain"
+   ],
+   "default": "princess",
+   "maleDefault": "plain"
+  },
+  {
+   "name": "belowWaist",
+   "min": 12,
+   "max": 24,
+   "default": 18,
+   "handle": {
+    "edge": "back.hem"
+   }
+  },
+  {
+   "name": "neckDepth",
+   "min": "bust / 4 - 4",
+   "max": "backWaistLevel + 2",
+   "default": "backWaistLevel - 6"
+  },
+  {
+   "name": "sleeveLength",
+   "min": 40,
+   "max": 70,
+   "default": "armLength",
+   "handle": {
+    "edge": "topSleeve.hem"
+   }
+  }
+ ],
+ "values": [
+  {
+   "name": "chestEase",
+   "value": {
+    "by": "fit",
+    "fitted": 1.5,
+    "regular": 2.5,
+    "loose": 4
+   },
+   "source": {
+    "ref": "assumed",
+    "note": "room for a shirt under it"
+   }
+  },
+  {
+   "name": "chestWidth",
+   "value": "bust / 4 + chestEase",
+   "source": {
+    "ref": "toanTranWaist",
+    "note": "ngang ngực = 1/4 vòng ngực + cử động"
+   }
+  },
+  {
+   "name": "armholeDrop",
+   "value": 2,
+   "source": {
+    "ref": "assumed",
+    "note": "a jacket's armhole is a little deeper than the block's"
+   }
+  },
+  {
+   "name": "armholeDepth",
+   "value": "bust / 4 + armholeDrop",
+   "source": {
+    "ref": "thuvientrithuc",
+    "note": "hạ nách = Vn/4, + the jacket's drop"
+   }
+  },
+  {
+   "name": "neckWidth",
+   "value": "neck / 5 + 1.2",
+   "source": {
+    "ref": "thuvientrithuc",
+    "note": "vào cổ = 2/10 Vc, + 1.2 cm over a shirt collar (assumed)"
+   }
+  },
+  {
+   "name": "backNeckDepth",
+   "value": 2,
+   "source": {
+    "ref": "assumed",
+    "note": "a jacket value of Toile"
+   }
+  },
+  {
+   "name": "shoulderHalf",
+   "value": "shoulder / 2 + 0.5",
+   "source": {
+    "ref": "maioanh",
+    "note": "ngang vai = Rv/2, + 0.5 cm"
+   }
+  },
+  {
+   "name": "shoulderDrop",
+   "value": "shoulder / 10",
+   "source": {
+    "ref": "assumed",
+    "note": "a flatter shoulder than the block's"
+   }
+  },
+  {
+   "name": "waistEase",
+   "value": {
+    "by": "fit",
+    "fitted": 2,
+    "regular": 3,
+    "loose": 4.5
+   },
+   "source": {
+    "ref": "toanTranWaist",
+    "note": "ngang eo = 1/4 eo + cử động"
+   }
+  },
+  {
+   "name": "waistQuarter",
+   "value": "waist / 4 + waistEase",
+   "source": {
+    "ref": "toanTranWaist",
+    "note": "ngang eo = 1/4 eo + cử động"
+   }
+  },
+  {
+   "name": "backWaistLevel",
+   "value": "backLength + 2",
+   "source": {
+    "ref": "toanTranDress",
+    "note": "hạ eo = số đo + 2 cm"
+   }
+  },
+  {
+   "name": "hipDepth",
+   "value": "hip / 5 + 1",
+   "source": {
+    "ref": "toanTranSkirt",
+    "note": "hạ mông = 2/10 mông + 1 cm"
+   }
+  },
+  {
+   "name": "hipEase",
+   "value": {
+    "by": "fit",
+    "fitted": 1,
+    "regular": 2,
+    "loose": 3
+   },
+   "source": {
+    "ref": "assumed",
+    "note": "over the skirt or trousers"
+   }
+  },
+  {
+   "name": "hemQuarter",
+   "value": "max(waistQuarter, waistQuarter + (hip / 4 + hipEase - waistQuarter) * belowWaist / hipDepth)",
+   "source": {
+    "ref": "assumed",
+    "note": "the side line from the waist to the hip"
+   }
+  },
+  {
+   "name": "bustApartHalf",
+   "value": "bust / 10 + 0.6",
+   "source": {
+    "ref": "assumed",
+    "note": "half the distance between the bust points"
+   }
+  },
+  {
+   "name": "bustPointDepth",
+   "value": "bust / 4 + 3",
+   "source": {
+    "ref": "assumed",
+    "note": "the bust point's depth"
+   }
+  },
+  {
+   "name": "bustTake",
+   "value": {
+    "by": "shaping",
+    "princess": 2,
+    "plain": 0
+   },
+   "source": {
+    "ref": "assumed",
+    "note": "the bust dart, turned into the princess seam"
+   }
+  },
+  {
+   "name": "turnSin",
+   "value": "bustTake / (chestWidth - bustApartHalf)",
+   "source": {
+    "ref": "assumed",
+    "note": "the dart turned about the bust point"
+   }
+  },
+  {
+   "name": "turnCos",
+   "value": "sqrt(1 - turnSin * turnSin)",
+   "source": {
+    "ref": "assumed",
+    "note": "a jacket value of Toile"
+   }
+  },
+  {
+   "name": "turn",
+   "value": "angle(turnCos, turnSin)",
+   "source": {
+    "ref": "assumed",
+    "note": "a jacket value of Toile"
+   }
+  },
+  {
+   "name": "overlap",
+   "value": 2,
+   "source": {
+    "ref": "assumed",
+    "note": "the button side past the center front"
+   }
+  },
+  {
+   "name": "backWaistIn",
+   "value": 0.8,
+   "source": {
+    "ref": "assumed",
+    "note": "the center back seam comes in at the waist"
+   }
+  },
+  {
+   "name": "backAcross",
+   "value": 1.2,
+   "source": {
+    "ref": "assumed",
+    "note": "more across the back than the front, for the arms"
+   }
+  },
+  {
+   "name": "backSide",
+   "value": 1.5,
+   "source": {
+    "ref": "assumed",
+    "note": "the back is this much wider than the front down its side seam"
+   }
+  },
+  {
+   "name": "backFlare",
+   "value": 1.5,
+   "source": {
+    "ref": "assumed",
+    "note": "the center back seam flares below the waist, over the seat"
+   }
+  },
+  {
+   "name": "sideBackLength",
+   "value": "hypot(chestWidth - waistQuarter - 1, backWaistLevel - armholeDepth)",
+   "source": {
+    "ref": "assumed",
+    "note": "a jacket value of Toile"
+   }
+  },
+  {
+   "name": "shoulderAngle",
+   "value": "angle(S.x - N.x, S.y - N.y)",
+   "source": {
+    "ref": "assumed",
+    "note": "a jacket value of Toile"
+   }
+  },
+  {
+   "name": "armholeChord",
+   "value": "angle(U.x - S.x, U.y - S.y)",
+   "source": {
+    "ref": "assumed",
+    "note": "a jacket value of Toile"
+   }
+  },
+  {
+   "name": "frontSideDown",
+   "value": "sqrt(sideBackLength * sideBackLength - (Ut.x - waistQuarter - 1) * (Ut.x - waistQuarter - 1))",
+   "source": {
+    "ref": "assumed",
+    "note": "the front's side is as long as the back's"
+   }
+  },
+  {
+   "name": "frontWaistLevel",
+   "value": "Ut.y + frontSideDown",
+   "source": {
+    "ref": "assumed",
+    "note": "a jacket value of Toile"
+   }
+  },
+  {
+   "name": "frontHemLevel",
+   "value": "frontWaistLevel + belowWaist",
+   "source": {
+    "ref": "assumed",
+    "note": "a jacket value of Toile"
+   }
+  },
+  {
+   "name": "frontArmhole",
+   "value": {
+    "by": "shaping",
+    "princess": "centreFront.armholeUpper + sideFront.armholeLower",
+    "plain": "front.armholeUpper + front.armholeLower"
+   },
+   "source": {
+    "ref": "assumed",
+    "note": "the front armhole"
+   }
+  },
+  {
+   "name": "capHeight",
+   "value": "bust / 10 + 4",
+   "source": {
+    "ref": "assumed",
+    "note": "a tailored sleeve has a higher cap than a shirt's"
+   }
+  },
+  {
+   "name": "capDiagonal",
+   "value": "(frontArmhole + back.armholeUpper + back.armholeLower) / 2 - 0.2",
+   "source": {
+    "ref": "xuongmaychipi",
+    "note": "AB = (vòng nách sau + vòng nách trước) / 2"
+   }
+  },
+  {
+   "name": "sleeveHalf",
+   "value": "sqrt(capDiagonal * capDiagonal - capHeight * capHeight)",
+   "source": {
+    "ref": "xuongmaychipi",
+    "note": "B on the cap-height line, AB long"
+   }
+  },
+  {
+   "name": "hemHalf",
+   "value": "bust / 10 + 4.2",
+   "source": {
+    "ref": "assumed",
+    "note": "the sleeve's opening: a tenth of the bust plus 4.2 cm"
+   }
+  },
+  {
+   "name": "frontSeamAt",
+   "value": 0.6,
+   "source": {
+    "ref": "assumed",
+    "note": "the front sleeve seam, at this part of the half width, under the arm's front"
+   }
+  },
+  {
+   "name": "backSeamAt",
+   "value": 0.6,
+   "source": {
+    "ref": "assumed",
+    "note": "the back sleeve seam, at this part of the half width"
+   }
+  },
+  {
+   "name": "frontSeamDown",
+   "value": "capHeight * frontSeamAt * frontSeamAt * (3 - 2 * frontSeamAt)",
+   "source": {
+    "ref": "assumed",
+    "note": "the seam's top on the cap line"
+   }
+  },
+  {
+   "name": "backSeamDown",
+   "value": "capHeight * backSeamAt * backSeamAt * (3 - 2 * backSeamAt)",
+   "source": {
+    "ref": "assumed",
+    "note": "the seam's top on the cap line"
+   }
+  },
+  {
+   "name": "frontSeamX",
+   "value": "frontSeamAt * sleeveHalf",
+   "source": {
+    "ref": "assumed",
+    "note": "a jacket value of Toile"
+   }
+  },
+  {
+   "name": "backSeamX",
+   "value": "backSeamAt * sleeveHalf",
+   "source": {
+    "ref": "assumed",
+    "note": "a jacket value of Toile"
+   }
+  },
+  {
+   "name": "frontSlope",
+   "value": "angle(sleeveHalf, capHeight * 6 * frontSeamAt * (1 - frontSeamAt))",
+   "source": {
+    "ref": "assumed",
+    "note": "the cap line's direction at the front seam"
+   }
+  },
+  {
+   "name": "backSlope",
+   "value": "angle(sleeveHalf, capHeight * 6 * backSeamAt * (1 - backSeamAt))",
+   "source": {
+    "ref": "assumed",
+    "note": "the cap line's direction at the back seam"
+   }
+  },
+  {
+   "name": "weltDrop",
+   "value": "frontWaistLevel + 6",
+   "source": {
+    "ref": "assumed",
+    "note": "the welt pockets, below the waist"
+   }
+  },
+  {
+   "name": "weltWidth",
+   "value": {
+    "by": "shaping",
+    "princess": "min(11, waistQuarter - bustApartHalf - 1)",
+    "plain": "min(13, waistQuarter - bustApartHalf)"
+   },
+   "source": {
+    "ref": "assumed",
+    "note": "the welt's length"
+   }
+  },
+  {
+   "name": "weltHeight",
+   "value": 1.5,
+   "source": {
+    "ref": "assumed",
+    "note": "a jacket value of Toile"
+   }
+  },
+  {
+   "name": "weltFrom",
+   "value": {
+    "by": "shaping",
+    "princess": "bustApartHalf + 1.8",
+    "plain": "bustApartHalf - 1"
+   },
+   "source": {
+    "ref": "assumed",
+    "note": "the welt's end toward the center"
+   }
+  }
+ ],
+ "points": [
+  {
+   "name": "N",
+   "x": "neckWidth",
+   "y": 0,
+   "source": {
+    "ref": "thuvientrithuc",
+    "note": "the neck point on the top line"
+   }
+  },
+  {
+   "name": "S",
+   "x": "shoulderHalf",
+   "y": "shoulderDrop",
+   "source": {
+    "ref": "maioanh",
+    "note": "ngang vai"
+   }
+  },
+  {
+   "name": "U",
+   "x": "chestWidth",
+   "y": "armholeDepth",
+   "source": {
+    "ref": "toanTranWaist",
+    "note": "ngang ngực on the line of hạ nách"
+   }
+  },
+  {
+   "name": "G",
+   "x": "S.x + 0.22 * (U.x - S.x) - 0.4",
+   "y": "S.y + 0.7 * (U.y - S.y)",
+   "source": {
+    "ref": "assumed",
+    "note": "where the sleeve's seams meet the armhole"
+   }
+  },
+  {
+   "name": "Gb",
+   "x": "G.x + backAcross",
+   "y": "G.y",
+   "source": {
+    "ref": "assumed",
+    "note": "the back is wider across, for the arms"
+   }
+  },
+  {
+   "name": "Uk",
+   "x": "U.x + backSide",
+   "y": "U.y",
+   "source": {
+    "ref": "assumed",
+    "note": "the back under the arm"
+   }
+  },
+  {
+   "name": "B",
+   "x": "bustApartHalf",
+   "y": "bustPointDepth",
+   "source": {
+    "ref": "assumed",
+    "note": "the bust point"
+   }
+  },
+  {
+   "name": "Gt",
+   "x": "B.x + (G.x - B.x) * turnCos - (G.y - B.y) * turnSin",
+   "y": "B.y + (G.x - B.x) * turnSin + (G.y - B.y) * turnCos",
+   "source": {
+    "ref": "assumed",
+    "note": "G turned with the side panel"
+   }
+  },
+  {
+   "name": "Ut",
+   "x": "B.x + (U.x - B.x) * turnCos - (U.y - B.y) * turnSin",
+   "y": "B.y + (U.x - B.x) * turnSin + (U.y - B.y) * turnCos",
+   "source": {
+    "ref": "assumed",
+    "note": "U turned with the side panel"
+   }
+  },
+  {
+   "name": "Cb",
+   "x": 0,
+   "y": "backNeckDepth",
+   "source": {
+    "ref": "assumed",
+    "note": "the jacket's own shape"
+   }
+  },
+  {
+   "name": "Bk",
+   "x": 0,
+   "y": "armholeDepth",
+   "source": {
+    "ref": "assumed",
+    "note": "the jacket's own shape"
+   }
+  },
+  {
+   "name": "Bw",
+   "x": "backWaistIn",
+   "y": "backWaistLevel",
+   "source": {
+    "ref": "assumed",
+    "note": "the jacket's own shape"
+   }
+  },
+  {
+   "name": "Bh",
+   "x": "backWaistIn - 0.5 - backFlare",
+   "y": "backWaistLevel + belowWaist",
+   "source": {
+    "ref": "assumed",
+    "note": "the jacket's own shape"
+   }
+  },
+  {
+   "name": "Wb",
+   "x": "waistQuarter + 1 + backSide",
+   "y": "backWaistLevel",
+   "source": {
+    "ref": "assumed",
+    "note": "the jacket's own shape"
+   }
+  },
+  {
+   "name": "Hb",
+   "x": "hemQuarter + backSide",
+   "y": "backWaistLevel + belowWaist",
+   "source": {
+    "ref": "assumed",
+    "note": "the jacket's own shape"
+   }
+  },
+  {
+   "name": "Wf",
+   "x": "waistQuarter + 1",
+   "y": "frontWaistLevel",
+   "source": {
+    "ref": "assumed",
+    "note": "the jacket's own shape"
+   }
+  },
+  {
+   "name": "Hf",
+   "x": "hemQuarter",
+   "y": "frontHemLevel",
+   "source": {
+    "ref": "assumed",
+    "note": "the jacket's own shape"
+   }
+  },
+  {
+   "name": "Wc",
+   "x": "bustApartHalf - 0.8",
+   "y": "frontWaistLevel",
+   "source": {
+    "ref": "assumed",
+    "note": "the jacket's own shape"
+   }
+  },
+  {
+   "name": "Ws",
+   "x": "bustApartHalf + 0.8",
+   "y": "frontWaistLevel",
+   "source": {
+    "ref": "assumed",
+    "note": "the jacket's own shape"
+   }
+  },
+  {
+   "name": "Hc1",
+   "x": "bustApartHalf - 0.3",
+   "y": "frontHemLevel",
+   "source": {
+    "ref": "assumed",
+    "note": "the jacket's own shape"
+   }
+  },
+  {
+   "name": "Hs1",
+   "x": "bustApartHalf + 0.3",
+   "y": "frontHemLevel",
+   "source": {
+    "ref": "assumed",
+    "note": "the jacket's own shape"
+   }
+  },
+  {
+   "name": "Hr",
+   "x": 3,
+   "y": "frontHemLevel",
+   "source": {
+    "ref": "assumed",
+    "note": "where the hem turns up to the front edge"
+   }
+  },
+  {
+   "name": "He",
+   "x": "-overlap",
+   "y": "frontHemLevel - 3.5",
+   "source": {
+    "ref": "assumed",
+    "note": "the jacket's own shape"
+   }
+  },
+  {
+   "name": "V",
+   "x": "-overlap",
+   "y": "neckDepth",
+   "source": {
+    "ref": "assumed",
+    "note": "the bottom of the neckline, at the first button"
+   }
+  },
+  {
+   "name": "PkA",
+   "x": "weltFrom",
+   "y": "weltDrop",
+   "source": {
+    "ref": "assumed",
+    "note": "the jacket's own shape"
+   }
+  },
+  {
+   "name": "PkB",
+   "x": "weltFrom",
+   "y": "weltDrop + weltHeight",
+   "source": {
+    "ref": "assumed",
+    "note": "the jacket's own shape"
+   }
+  },
+  {
+   "name": "PkD",
+   "x": "weltFrom + weltWidth",
+   "y": "weltDrop + weltHeight",
+   "source": {
+    "ref": "assumed",
+    "note": "the jacket's own shape"
+   }
+  },
+  {
+   "name": "PkE",
+   "x": "weltFrom + weltWidth",
+   "y": "weltDrop",
+   "source": {
+    "ref": "assumed",
+    "note": "the jacket's own shape"
+   }
+  },
+  {
+   "name": "PqA",
+   "x": 0,
+   "y": 0,
+   "source": {
+    "ref": "assumed",
+    "note": "the jacket's own shape"
+   }
+  },
+  {
+   "name": "PqB",
+   "x": "weltWidth",
+   "y": 0,
+   "source": {
+    "ref": "assumed",
+    "note": "the jacket's own shape"
+   }
+  },
+  {
+   "name": "PqC",
+   "x": "weltWidth",
+   "y": "weltHeight",
+   "source": {
+    "ref": "assumed",
+    "note": "the jacket's own shape"
+   }
+  },
+  {
+   "name": "PqD",
+   "x": 0,
+   "y": "weltHeight",
+   "source": {
+    "ref": "assumed",
+    "note": "the jacket's own shape"
+   }
+  },
+  {
+   "name": "T",
+   "x": 0,
+   "y": 0,
+   "source": {
+    "ref": "xuongmaychipi",
+    "note": "the top of the cap"
+   }
+  },
+  {
+   "name": "Ft",
+   "x": "-frontSeamX",
+   "y": "frontSeamDown",
+   "source": {
+    "ref": "assumed",
+    "note": "the front seam on the cap"
+   }
+  },
+  {
+   "name": "Bt",
+   "x": "backSeamX",
+   "y": "backSeamDown",
+   "source": {
+    "ref": "assumed",
+    "note": "the back seam on the cap"
+   }
+  },
+  {
+   "name": "Fh",
+   "x": "-frontSeamAt * hemHalf - 0.5",
+   "y": "sleeveLength",
+   "source": {
+    "ref": "assumed",
+    "note": "the front seam at the hem"
+   }
+  },
+  {
+   "name": "Bh2",
+   "x": "backSeamAt * hemHalf + 0.5",
+   "y": "sleeveLength",
+   "source": {
+    "ref": "assumed",
+    "note": "the back seam at the hem"
+   }
+  },
+  {
+   "name": "Ub",
+   "x": "backSeamX - sleeveHalf",
+   "y": "backSeamDown",
+   "source": {
+    "ref": "assumed",
+    "note": "the back seam on the under sleeve"
+   }
+  },
+  {
+   "name": "Uu",
+   "x": 0,
+   "y": "capHeight",
+   "source": {
+    "ref": "assumed",
+    "note": "under the arm"
+   }
+  },
+  {
+   "name": "Uf",
+   "x": "sleeveHalf - frontSeamX",
+   "y": "frontSeamDown",
+   "source": {
+    "ref": "assumed",
+    "note": "the front seam on the under sleeve"
+   }
+  },
+  {
+   "name": "Ubh",
+   "x": "backSeamX - sleeveHalf + (backSeamX - backSeamAt * hemHalf - 0.5)",
+   "y": "sleeveLength",
+   "source": {
+    "ref": "assumed",
+    "note": "the under sleeve's hem, its back seam as long as the top's"
+   }
+  },
+  {
+   "name": "Ufh",
+   "x": "sleeveHalf - frontSeamX - (frontSeamX - frontSeamAt * hemHalf - 0.5)",
+   "y": "sleeveLength",
+   "source": {
+    "ref": "assumed",
+    "note": "the under sleeve's hem, its front seam as long as the top's"
+   }
+  }
+ ],
+ "pieces": [
+  {
+   "key": "back",
+   "source": {
+    "ref": "toanTranDress",
+    "note": "half the back, with a shaped center back seam"
+   },
+   "outline": [
+    "N",
+    {
+     "point": "S",
+     "curve": {
+      "start": "shoulderAngle + 90",
+      "end": 80,
+      "source": {
+       "ref": "assumed",
+       "note": "drawn smooth for Toile"
+      }
+     }
+    },
+    {
+     "point": "Gb",
+     "curve": {
+      "start": 80,
+      "end": 0,
+      "source": {
+       "ref": "assumed",
+       "note": "drawn smooth"
+      }
+     }
+    },
+    "Uk",
+    "Wb",
+    "Hb",
+    "Bh",
+    "Bw",
+    {
+     "point": "Bk",
+     "curve": {
+      "start": -90,
+      "end": -90,
+      "source": {
+       "ref": "assumed",
+       "note": "the center back"
+      }
+     }
+    },
+    {
+     "point": "Cb",
+     "curve": {
+      "start": 0,
+      "end": "shoulderAngle - 90",
+      "source": {
+       "ref": "assumed",
+       "note": "square at the center back"
+      }
+     }
+    }
+   ],
+   "edges": {
+    "shoulder": [
+     "N",
+     "S"
+    ],
+    "armholeUpper": [
+     "S",
+     "Gb"
+    ],
+    "armholeLower": [
+     "Gb",
+     "Uk"
+    ],
+    "side": [
+     "Uk",
+     "Hb"
+    ],
+    "hem": [
+     "Hb",
+     "Bh"
+    ],
+    "centre": [
+     "Bh",
+     "Cb"
+    ],
+    "neckline": [
+     "Cb",
+     "N"
+    ]
+   },
+   "allowance": 1.2,
+   "edgeAllowances": {
+    "hem": 4
+   },
+   "interfacing": "light",
+   "copies": [
+    {
+     "key": "backRight",
+     "placement": {
+      "point": "torso-back",
+      "shift": [
+       "((0) + (chestWidth)) / 2",
+       "(backLength + 23) / 2 - ((0) + (backWaistLevel + belowWaist)) / 2"
+      ]
+     }
+    },
+    {
+     "key": "backLeft",
+     "mirror": true,
+     "placement": {
+      "point": "torso-back",
+      "shift": [
+       "0 - ((0) + (chestWidth)) / 2",
+       "(backLength + 23) / 2 - ((0) + (backWaistLevel + belowWaist)) / 2"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "key": "centreFront",
+   "when": {
+    "shaping": "princess"
+   },
+   "source": {
+    "ref": "toanTranWaist",
+    "note": "the center front panel of a princess front"
+   },
+   "outline": [
+    "N",
+    {
+     "point": "S",
+     "curve": {
+      "start": "shoulderAngle + 90",
+      "end": 80,
+      "source": {
+       "ref": "assumed",
+       "note": "drawn smooth for Toile"
+      }
+     }
+    },
+    {
+     "point": "G",
+     "curve": {
+      "start": 135,
+      "end": "90 - turn / 2",
+      "source": {
+       "ref": "assumed",
+       "note": "the princess line over the bust"
+      }
+     }
+    },
+    {
+     "point": "B",
+     "curve": {
+      "start": "90 - turn / 2",
+      "end": "angle(0.5, belowWaist)",
+      "source": {
+       "ref": "assumed",
+       "note": "the princess line"
+      }
+     }
+    },
+    "Wc",
+    "Hc1",
+    {
+     "point": "Hr",
+     "curve": {
+      "start": 180,
+      "end": -90,
+      "source": {
+       "ref": "assumed",
+       "note": "the rounded front corner"
+      }
+     }
+    },
+    "He",
+    "V"
+   ],
+   "edges": {
+    "shoulder": [
+     "N",
+     "S"
+    ],
+    "armholeUpper": [
+     "S",
+     "G"
+    ],
+    "princess": [
+     "G",
+     "Hc1"
+    ],
+    "hem": [
+     "Hc1",
+     "He"
+    ],
+    "opening": [
+     "He",
+     "V"
+    ],
+    "neckline": [
+     "V",
+     "N"
+    ]
+   },
+   "allowance": 1.2,
+   "edgeAllowances": {
+    "hem": 4
+   },
+   "interfacing": "light",
+   "copies": [
+    {
+     "key": "frontLeft",
+     "placement": {
+      "point": "torso-front",
+      "shift": [
+       "((-overlap) + (G.x)) / 2",
+       "(backLength + 23) / 2 - ((0) + (frontHemLevel)) / 2"
+      ]
+     }
+    },
+    {
+     "key": "frontRight",
+     "mirror": true,
+     "placement": {
+      "point": "torso-front",
+      "shift": [
+       "0 - ((-overlap) + (G.x)) / 2",
+       "(backLength + 23) / 2 - ((0) + (frontHemLevel)) / 2"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "key": "sideFront",
+   "when": {
+    "shaping": "princess"
+   },
+   "source": {
+    "ref": "toanTranWaist",
+    "note": "the side front panel: the bust dart is turned into its seam"
+   },
+   "outline": [
+    {
+     "point": "Gt",
+     "curve": {
+      "start": "80 + turn",
+      "end": "turn",
+      "source": {
+       "ref": "assumed",
+       "note": "the armhole, turned"
+      }
+     }
+    },
+    "Ut",
+    "Wf",
+    "Hf",
+    "Hs1",
+    {
+     "point": "Ws",
+     "curve": {
+      "start": "angle(0.5, 0 - belowWaist)",
+      "end": "0 - 90 + turn / 2",
+      "source": {
+       "ref": "assumed",
+       "note": "the princess line"
+      }
+     }
+    },
+    {
+     "point": "B",
+     "curve": {
+      "start": "0 - 90 + turn / 2",
+      "end": "135 + turn - 180",
+      "source": {
+       "ref": "assumed",
+       "note": "the princess line over the bust"
+      }
+     }
+    }
+   ],
+   "edges": {
+    "armholeLower": [
+     "Gt",
+     "Ut"
+    ],
+    "side": [
+     "Ut",
+     "Hf"
+    ],
+    "hem": [
+     "Hf",
+     "Hs1"
+    ],
+    "princess": [
+     "Hs1",
+     "Gt"
+    ]
+   },
+   "allowance": 1.2,
+   "edgeAllowances": {
+    "hem": 4
+   },
+   "interfacing": "light",
+   "copies": [
+    {
+     "key": "sideFrontLeft",
+     "placement": {
+      "point": "torso-front",
+      "shift": [
+       "((B.x) + (Hf.x)) / 2",
+       "(backLength + 23) / 2 - ((Gt.y) + (frontHemLevel)) / 2"
+      ]
+     }
+    },
+    {
+     "key": "sideFrontRight",
+     "mirror": true,
+     "placement": {
+      "point": "torso-front",
+      "shift": [
+       "0 - ((B.x) + (Hf.x)) / 2",
+       "(backLength + 23) / 2 - ((Gt.y) + (frontHemLevel)) / 2"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "key": "front",
+   "when": {
+    "shaping": "plain"
+   },
+   "source": {
+    "ref": "toanTranWaist",
+    "note": "a front without a dart, shaped at the side"
+   },
+   "outline": [
+    "N",
+    {
+     "point": "S",
+     "curve": {
+      "start": "shoulderAngle + 90",
+      "end": 80,
+      "source": {
+       "ref": "assumed",
+       "note": "drawn smooth for Toile"
+      }
+     }
+    },
+    {
+     "point": "G",
+     "curve": {
+      "start": 80,
+      "end": 0,
+      "source": {
+       "ref": "assumed",
+       "note": "drawn smooth"
+      }
+     }
+    },
+    "U",
+    "Wf",
+    "Hf",
+    {
+     "point": "Hr",
+     "curve": {
+      "start": 180,
+      "end": -90,
+      "source": {
+       "ref": "assumed",
+       "note": "the rounded front corner"
+      }
+     }
+    },
+    "He",
+    "V"
+   ],
+   "edges": {
+    "shoulder": [
+     "N",
+     "S"
+    ],
+    "armholeUpper": [
+     "S",
+     "G"
+    ],
+    "armholeLower": [
+     "G",
+     "U"
+    ],
+    "side": [
+     "U",
+     "Hf"
+    ],
+    "hem": [
+     "Hf",
+     "He"
+    ],
+    "opening": [
+     "He",
+     "V"
+    ],
+    "neckline": [
+     "V",
+     "N"
+    ]
+   },
+   "allowance": 1.2,
+   "edgeAllowances": {
+    "hem": 4
+   },
+   "interfacing": "light",
+   "copies": [
+    {
+     "key": "plainFrontLeft",
+     "placement": {
+      "point": "torso-front",
+      "shift": [
+       "((-overlap) + (hemQuarter)) / 2",
+       "(backLength + 23) / 2 - ((0) + (frontHemLevel)) / 2"
+      ]
+     }
+    },
+    {
+     "key": "plainFrontRight",
+     "mirror": true,
+     "placement": {
+      "point": "torso-front",
+      "shift": [
+       "0 - ((-overlap) + (hemQuarter)) / 2",
+       "(backLength + 23) / 2 - ((0) + (frontHemLevel)) / 2"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "key": "topSleeve",
+   "source": {
+    "ref": "xuongmaychipi",
+    "note": "the outer sleeve: the sleeve of the armhole, cut at its two seams"
+   },
+   "outline": [
+    {
+     "point": "T",
+     "curve": {
+      "start": 0,
+      "end": "backSlope",
+      "source": {
+       "ref": "assumed",
+       "note": "the cap line"
+      }
+     }
+    },
+    {
+     "point": "Bt"
+    },
+    "Bh2",
+    "Fh",
+    {
+     "point": "Ft",
+     "curve": {
+      "start": "0 - frontSlope",
+      "end": 0,
+      "source": {
+       "ref": "assumed",
+       "note": "the cap line"
+      }
+     }
+    }
+   ],
+   "edges": {
+    "capBack": [
+     "T",
+     "Bt"
+    ],
+    "backSeam": [
+     "Bt",
+     "Bh2"
+    ],
+    "hem": [
+     "Bh2",
+     "Fh"
+    ],
+    "frontSeam": [
+     "Fh",
+     "Ft"
+    ],
+    "capFront": [
+     "Ft",
+     "T"
+    ]
+   },
+   "allowance": 1.2,
+   "edgeAllowances": {
+    "hem": 4
+   },
+   "copies": [
+    {
+     "key": "topSleeveLeft",
+     "placement": {
+      "point": "arm-left",
+      "offset": 2,
+      "shift": [
+       "(backSeamX - frontSeamX) / 2",
+       "(18 - sleeveLength) / 2"
+      ]
+     }
+    },
+    {
+     "key": "topSleeveRight",
+     "mirror": true,
+     "placement": {
+      "point": "arm-right",
+      "offset": 1.5,
+      "shift": [
+       "0 - ((backSeamX - frontSeamX) / 2)",
+       "(18 - sleeveLength) / 2"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "key": "underSleeve",
+   "source": {
+    "ref": "assumed",
+    "note": "the inner sleeve: the rest of the sleeve, under the arm"
+   },
+   "outline": [
+    {
+     "point": "Ub",
+     "curve": {
+      "start": "backSlope",
+      "end": 0,
+      "source": {
+       "ref": "assumed",
+       "note": "the cap line under the arm"
+      }
+     }
+    },
+    {
+     "point": "Uu",
+     "curve": {
+      "start": 0,
+      "end": "0 - frontSlope",
+      "source": {
+       "ref": "assumed",
+       "note": "the cap line under the arm"
+      }
+     }
+    },
+    "Uf",
+    "Ufh",
+    "Ubh"
+   ],
+   "edges": {
+    "capBack": [
+     "Ub",
+     "Uu"
+    ],
+    "capFront": [
+     "Uu",
+     "Uf"
+    ],
+    "frontSeam": [
+     "Uf",
+     "Ufh"
+    ],
+    "hem": [
+     "Ufh",
+     "Ubh"
+    ],
+    "backSeam": [
+     "Ubh",
+     "Ub"
+    ]
+   },
+   "allowance": 1.2,
+   "edgeAllowances": {
+    "hem": 4
+   },
+   "copies": [
+    {
+     "key": "underSleeveLeft",
+     "placement": {
+      "point": "arm-left",
+      "offset": 1.2,
+      "shift": [
+       "sleeveHalf + (backSeamX - frontSeamX) / 2",
+       "(18 - sleeveLength) / 2"
+      ]
+     }
+    },
+    {
+     "key": "underSleeveRight",
+     "mirror": true,
+     "placement": {
+      "point": "arm-right",
+      "offset": 0.9,
+      "shift": [
+       "0 - (sleeveHalf + (backSeamX - frontSeamX) / 2)",
+       "(18 - sleeveLength) / 2"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "key": "welt",
+   "source": {
+    "ref": "assumed",
+    "note": "two welt pockets: the welt sewn on the front, its top open"
+   },
+   "outline": [
+    "PqA",
+    "PqB",
+    "PqC",
+    "PqD"
+   ],
+   "edges": {
+    "around": [
+     "PqB",
+     "PqA"
+    ],
+    "top": [
+     "PqA",
+     "PqB"
+    ]
+   },
+   "allowance": 1,
+   "interfacing": "medium",
+   "copies": [
+    {
+     "key": "welt"
+    },
+    {
+     "key": "weltTwin",
+     "mirror": true
+    }
+   ]
+  }
+ ],
+ "seams": [
+  {
+   "a": "back.centre",
+   "b": {
+    "edge": "back.centre",
+    "mirrored": true
+   }
+  },
+  {
+   "a": "centreFront.shoulder",
+   "b": {
+    "edge": "back.shoulder",
+    "mirrored": true
+   }
+  },
+  {
+   "a": {
+    "edge": "centreFront.shoulder",
+    "mirrored": true
+   },
+   "b": "back.shoulder"
+  },
+  {
+   "a": "sideFront.side",
+   "b": {
+    "edge": "back.side",
+    "mirrored": true
+   }
+  },
+  {
+   "a": {
+    "edge": "sideFront.side",
+    "mirrored": true
+   },
+   "b": "back.side"
+  },
+  {
+   "a": "centreFront.opening",
+   "b": {
+    "edge": "centreFront.opening",
+    "mirrored": true
+   },
+   "closure": true
+  },
+  {
+   "a": {
+    "edge": "topSleeveLeft.capFront",
+    "reverse": true
+   },
+   "b": "centreFront.armholeUpper",
+   "ease": {
+    "min": -0.5,
+    "max": 2.5,
+    "source": {
+     "ref": "assumed",
+     "note": "the cap is eased into the armhole"
+    }
+   }
+  },
+  {
+   "a": {
+    "edge": "topSleeveRight.capFront",
+    "reverse": true
+   },
+   "b": {
+    "edge": "centreFront.armholeUpper",
+    "mirrored": true
+   },
+   "ease": {
+    "min": -0.5,
+    "max": 2.5,
+    "source": {
+     "ref": "assumed",
+     "note": "the cap is eased into the armhole"
+    }
+   }
+  },
+  {
+   "a": {
+    "edge": "underSleeveLeft.capFront",
+    "reverse": true
+   },
+   "b": "sideFront.armholeLower",
+   "ease": {
+    "min": -0.5,
+    "max": 2.5,
+    "source": {
+     "ref": "assumed",
+     "note": "the cap is eased into the armhole"
+    }
+   }
+  },
+  {
+   "a": {
+    "edge": "underSleeveRight.capFront",
+    "reverse": true
+   },
+   "b": {
+    "edge": "sideFront.armholeLower",
+    "mirrored": true
+   },
+   "ease": {
+    "min": -0.5,
+    "max": 2.5,
+    "source": {
+     "ref": "assumed",
+     "note": "the cap is eased into the armhole"
+    }
+   }
+  },
+  {
+   "a": "front.shoulder",
+   "b": {
+    "edge": "back.shoulder",
+    "mirrored": true
+   }
+  },
+  {
+   "a": {
+    "edge": "front.shoulder",
+    "mirrored": true
+   },
+   "b": "back.shoulder"
+  },
+  {
+   "a": "front.side",
+   "b": {
+    "edge": "back.side",
+    "mirrored": true
+   }
+  },
+  {
+   "a": {
+    "edge": "front.side",
+    "mirrored": true
+   },
+   "b": "back.side"
+  },
+  {
+   "a": "front.opening",
+   "b": {
+    "edge": "front.opening",
+    "mirrored": true
+   },
+   "closure": true
+  },
+  {
+   "a": {
+    "edge": "topSleeveLeft.capFront",
+    "reverse": true
+   },
+   "b": "front.armholeUpper",
+   "ease": {
+    "min": -0.5,
+    "max": 2.5,
+    "source": {
+     "ref": "assumed",
+     "note": "the cap is eased into the armhole"
+    }
+   }
+  },
+  {
+   "a": {
+    "edge": "topSleeveRight.capFront",
+    "reverse": true
+   },
+   "b": {
+    "edge": "front.armholeUpper",
+    "mirrored": true
+   },
+   "ease": {
+    "min": -0.5,
+    "max": 2.5,
+    "source": {
+     "ref": "assumed",
+     "note": "the cap is eased into the armhole"
+    }
+   }
+  },
+  {
+   "a": {
+    "edge": "underSleeveLeft.capFront",
+    "reverse": true
+   },
+   "b": "front.armholeLower",
+   "ease": {
+    "min": -0.5,
+    "max": 2.5,
+    "source": {
+     "ref": "assumed",
+     "note": "the cap is eased into the armhole"
+    }
+   }
+  },
+  {
+   "a": {
+    "edge": "underSleeveRight.capFront",
+    "reverse": true
+   },
+   "b": {
+    "edge": "front.armholeLower",
+    "mirrored": true
+   },
+   "ease": {
+    "min": -0.5,
+    "max": 2.5,
+    "source": {
+     "ref": "assumed",
+     "note": "the cap is eased into the armhole"
+    }
+   }
+  },
+  {
+   "a": "topSleeveLeft.capBack",
+   "b": {
+    "edge": "back.armholeUpper",
+    "mirrored": true
+   },
+   "ease": {
+    "min": -0.5,
+    "max": 2.5,
+    "source": {
+     "ref": "assumed",
+     "note": "the cap is eased into the armhole"
+    }
+   }
+  },
+  {
+   "a": "topSleeveRight.capBack",
+   "b": "back.armholeUpper",
+   "ease": {
+    "min": -0.5,
+    "max": 2.5,
+    "source": {
+     "ref": "assumed",
+     "note": "the cap is eased into the armhole"
+    }
+   }
+  },
+  {
+   "a": "underSleeveLeft.capBack",
+   "b": {
+    "edge": "back.armholeLower",
+    "mirrored": true
+   },
+   "ease": {
+    "min": -0.5,
+    "max": 2.5,
+    "source": {
+     "ref": "assumed",
+     "note": "the cap is eased into the armhole"
+    }
+   }
+  },
+  {
+   "a": "underSleeveRight.capBack",
+   "b": "back.armholeLower",
+   "ease": {
+    "min": -0.5,
+    "max": 2.5,
+    "source": {
+     "ref": "assumed",
+     "note": "the cap is eased into the armhole"
+    }
+   }
+  },
+  {
+   "a": "topSleeveLeft.backSeam",
+   "b": {
+    "edge": "underSleeveLeft.backSeam",
+    "reverse": true
+   }
+  },
+  {
+   "a": "topSleeveLeft.frontSeam",
+   "b": {
+    "edge": "underSleeveLeft.frontSeam",
+    "reverse": true
+   }
+  },
+  {
+   "a": "topSleeveRight.backSeam",
+   "b": {
+    "edge": "underSleeveRight.backSeam",
+    "reverse": true
+   }
+  },
+  {
+   "a": "topSleeveRight.frontSeam",
+   "b": {
+    "edge": "underSleeveRight.frontSeam",
+    "reverse": true
+   }
+  },
+  {
+   "a": "centreFront.princess",
+   "b": {
+    "edge": "sideFront.princess",
+    "reverse": true
+   }
+  },
+  {
+   "a": {
+    "edge": "centreFront.princess",
+    "mirrored": true
+   },
+   "b": {
+    "edge": "sideFront.princess",
+    "mirrored": true,
+    "reverse": true
+   }
+  },
+  {
+   "a": "welt.around",
+   "b": {
+    "edge": "sideFront.pocketLine",
+    "reverse": true
+   }
+  },
+  {
+   "a": {
+    "edge": "welt.around",
+    "mirrored": true
+   },
+   "b": {
+    "edge": "sideFront.pocketLine",
+    "mirrored": true,
+    "reverse": true
+   }
+  },
+  {
+   "a": "welt.around",
+   "b": {
+    "edge": "front.pocketLine",
+    "reverse": true
+   }
+  },
+  {
+   "a": {
+    "edge": "welt.around",
+    "mirrored": true
+   },
+   "b": {
+    "edge": "front.pocketLine",
+    "mirrored": true,
+    "reverse": true
+   }
+  }
+ ],
+ "trims": [
+  {
+   "key": "frontButtons",
+   "kind": "buttons",
+   "on": [
+    "frontLeft.opening",
+    "plainFrontLeft.opening"
+   ],
+   "start": true,
+   "size": 2,
+   "count": 2,
+   "first": 1.5,
+   "last": "max(0, frontHemLevel - 3.5 - neckDepth - 10)",
+   "offset": "overlap",
+   "source": {
+    "ref": "assumed",
+    "note": "two buttons, the first at the bottom of the neckline, 8.5 cm apart"
+   }
+  },
+  {
+   "key": "weltStitch",
+   "kind": "topstitch",
+   "on": [
+    "welt.around",
+    {
+     "edge": "welt.around",
+     "mirrored": true
+    },
+    "welt.top",
+    {
+     "edge": "welt.top",
+     "mirrored": true
+    }
+   ],
+   "start": true,
+   "offset": 0.2,
+   "rows": 1,
+   "source": {
+    "ref": "assumed",
+    "note": "the welt is topstitched"
+   }
+  }
+ ],
+ "marks": [
+  {
+   "on": "sideFrontLeft",
+   "name": "pocketLine",
+   "through": [
+    "PkA",
+    "PkB",
+    "PkD",
+    "PkE"
+   ]
+  },
+  {
+   "on": "sideFrontRight",
+   "name": "pocketLine",
+   "through": [
+    "PkA",
+    "PkB",
+    "PkD",
+    "PkE"
+   ]
+  },
+  {
+   "on": "plainFrontLeft",
+   "name": "pocketLine",
+   "through": [
+    "PkA",
+    "PkB",
+    "PkD",
+    "PkE"
+   ]
+  },
+  {
+   "on": "plainFrontRight",
+   "name": "pocketLine",
+   "through": [
+    "PkA",
+    "PkB",
+    "PkD",
+    "PkE"
+   ]
+  }
+ ]
+}
