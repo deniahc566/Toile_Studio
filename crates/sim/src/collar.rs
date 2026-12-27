@@ -44,7 +44,7 @@ const COLUMNS: usize = 61;
 const ROW: f32 = 0.005;
 const STEP_OUT: f32 = 0.005;
 /// How far over the cloth its outer part lies, and near its sewn edge, m.
-const OVER: f32 = 0.005;
+const OVER: f32 = 0.003;
 const SEAT: f32 = 0.002;
 /// Half the length of the sewn edge that a section is square to, m.
 const SQUARE: f32 = 0.025;
@@ -613,18 +613,15 @@ impl CollarLeaf {
     /// point of that surface at its own length along the edge and its own distance from it in the
     /// pattern. A section goes from the sewn edge up the neck (the stand, close to it), rolls
     /// over and comes down (the fall) to its outer edge on the cloth. Every curve along the
-    /// collar is smoothed, so no fold of the garment shows in it. The sections are those of the
-    /// avatar's left side over the cloth of both sides, and the right side mirrors them.
+    /// collar is smoothed, so no fold of the garment shows in it. The sewn edge and the stand are
+    /// the same on both sides; the fall lies on the cloth of its own side, as a drape is not the
+    /// same on both, and the two meet smoothly at the center back.
     fn tailored(&self, x: &[Vec3]) -> Vec<Vec3> {
         let mirror = Vec3::new(-1.0, 1.0, 1.0);
         let cloth: Vec<[Vec3; 3]> = self
             .under
             .iter()
             .map(|t| t.map(|s| x[s as usize]))
-            .collect();
-        let both: Vec<[Vec3; 3]> = cloth
-            .iter()
-            .flat_map(|at| [*at, at.map(|p| p * mirror)])
             .collect();
         let edge: Vec<(f32, Vec3)> = self.line.iter().map(|&(s, i)| (s, x[i as usize])).collect();
         let at_length = |s: f32| {
@@ -652,19 +649,8 @@ impl CollarLeaf {
             })
             .collect();
         smooth_curve(&mut neck, BEND_EDGE);
-        let near = NearCloth::around(&both, &neck).grown(&both, &neck, depth + 0.03);
         // Out from a line down the middle of the neck.
         let out = |p: Vec3| (p - Vec3::new(0.0, p.y - 0.06, self.axis)).normalize_or(Vec3::Y);
-        let surface = |p: Vec3| {
-            near.surface(p, 0.04)
-                .map(|(q, n)| (q, if n.dot(out(q)) < 0.0 { -n } else { n }))
-        };
-        // How far `p` must go along the cloth's normal to be `gap` over it.
-        let short = |p: Vec3, gap: f32| {
-            surface(p).map_or(Vec3::ZERO, |(q, n)| {
-                n * (gap - (p - q).dot(n)).clamp(0.0, 0.02)
-            })
-        };
         let radial = |p: Vec3| Vec3::new(p.x, 0.0, p.z - self.axis).normalize_or(Vec3::NEG_Z);
         let smoothstep = |t: f32| {
             let t = t.clamp(0.0, 1.0);
@@ -696,159 +682,178 @@ impl CollarLeaf {
             })
             .collect();
         smooth_curve(&mut top, BEND_EDGE);
-        // The way of the fall: square to the edge, over the cloth, evened.
-        let on_line = |k: f32| {
-            let k = k.clamp(0.0, (rows - 1) as f32 - 1e-3);
-            neck[k as usize].lerp(neck[k as usize + 1], k - k.floor())
-        };
-        let mut ways: Vec<Vec3> = (0..rows)
-            .map(|k| {
-                let along = (on_line(k as f32 + SQUARE / ROW) - on_line(k as f32 - SQUARE / ROW))
+        // The sections over the cloth of one side of the garment, seen as the left one.
+        let over = |own: &[[Vec3; 3]]| {
+            let near = NearCloth::around(own, &neck).grown(own, &neck, depth + 0.03);
+            let surface = |p: Vec3| {
+                near.surface(p, 0.04)
+                    .map(|(q, n)| (q, if n.dot(out(q)) < 0.0 { -n } else { n }))
+            };
+            // How far `p` must go along the cloth's normal to be `gap` over it.
+            let short = |p: Vec3, gap: f32| {
+                surface(p).map_or(Vec3::ZERO, |(q, n)| {
+                    n * (gap - (p - q).dot(n)).clamp(0.0, 0.02)
+                })
+            };
+            // The way of the fall: square to the edge, over the cloth, evened.
+            let on_line = |k: f32| {
+                let k = k.clamp(0.0, (rows - 1) as f32 - 1e-3);
+                neck[k as usize].lerp(neck[k as usize + 1], k - k.floor())
+            };
+            let mut ways: Vec<Vec3> = (0..rows)
+                .map(|k| {
+                    let along = (on_line(k as f32 + SQUARE / ROW)
+                        - on_line(k as f32 - SQUARE / ROW))
                     .normalize_or(Vec3::X);
-                let normal = surface(neck[k]).map_or_else(|| out(neck[k]), |(_, n)| n);
-                normal.cross(along).normalize_or(Vec3::NEG_Y)
-            })
-            .collect();
-        for _ in 0..SMOOTH_WAYS {
-            let was = ways.clone();
-            for k in 1..rows - 1 {
-                ways[k] = (was[k - 1] + was[k] * 2.0 + was[k + 1]).normalize_or(was[k]);
-            }
-        }
-        // The outer edge: the fall's length out from the sewn edge, over the cloth.
-        let mut outer: Vec<Vec3> = (0..rows)
-            .map(|k| {
-                let length = (depth - stands[k]).max(STEP_OUT);
-                let steps = (length / STEP_OUT).ceil() as usize;
-                let step = length / steps as f32;
-                let mut dir = ways[k];
-                let mut at = neck[k];
-                for _ in 0..steps {
-                    let mut to = at + dir * step;
-                    if let Some((q, n)) = surface(to) {
-                        to += n * (q + n * OVER - to).dot(n);
-                        let level = (dir - n * dir.dot(n)).normalize_or(dir);
-                        dir = dir.lerp(level, 0.4).normalize_or(dir);
-                    }
-                    at = to;
-                }
-                at
-            })
-            .collect();
-        smooth_curve(&mut outer, BEND_OUTER);
-        for _ in 0..2 {
-            let mut lift: Vec<Vec3> = outer.iter().map(|&p| short(p, OVER)).collect();
-            smooth_curve(&mut lift, BEND_EDGE);
-            for (p, up) in outer.iter_mut().zip(lift) {
-                *p += up;
-            }
-        }
-        // The sections of the fall.
-        let fall: Vec<Vec<Vec3>> = (0..rows)
-            .map(|k| {
-                let whole = stands[k] / self.stand.max(1e-6);
-                let (from, to) = (top[k], outer[k]);
-                let third = |t: f32| {
-                    let p = from.lerp(to, t);
-                    p + surface(p).map_or_else(|| out(p), |(_, n)| n) * LOOSE
-                };
-                let roll = from + radial(from) * ROLL + Vec3::Y * ROLL * 0.5;
-                let down = to + radial(to) * ROLL * 0.5 + Vec3::Y * stands[k] * 0.55;
-                let p1 = third(1.0 / 3.0).lerp(roll, whole);
-                let p2 = third(2.0 / 3.0).lerp(down, whole);
-                (0..=SECTION)
-                    .map(|j| {
-                        let t = j as f32 / SECTION as f32;
-                        let u = 1.0 - t;
-                        from * (u * u * u)
-                            + p1 * (3.0 * u * u * t)
-                            + p2 * (3.0 * u * t * t)
-                            + to * (t * t * t)
-                    })
-                    .collect()
-            })
-            .collect();
-        // Where the cloth stands out through the fall, the fall goes round it, gently.
-        let mut lifts: Vec<Vec<Vec3>> = (0..=SECTION)
-            .map(|j| {
-                let gap = SEAT + (OVER - SEAT) * smoothstep(j as f32 / 6.0);
-                let need: Vec<Vec3> = (0..rows).map(|k| short(fall[k][j], gap)).collect();
-                // The most of its neighbours, so that smoothing leaves nothing under.
-                let mut most: Vec<Vec3> = (0..rows)
-                    .map(|k| {
-                        need[k.saturating_sub(2)..(k + 3).min(rows)].iter().fold(
-                            Vec3::ZERO,
-                            |a, &b| {
-                                if b.length_squared() > a.length_squared() {
-                                    b
-                                } else {
-                                    a
-                                }
-                            },
-                        )
-                    })
-                    .collect();
-                smooth_curve(&mut most, BEND_EDGE);
-                most
-            })
-            .collect();
-        for _ in 0..3 {
-            let was = lifts.clone();
-            for j in 1..SECTION {
-                for k in 0..rows {
-                    lifts[j][k] = (was[j - 1][k] + was[j][k] * 2.0 + was[j + 1][k]) / 4.0;
+                    let normal = surface(neck[k]).map_or_else(|| out(neck[k]), |(_, n)| n);
+                    normal.cross(along).normalize_or(Vec3::NEG_Y)
+                })
+                .collect();
+            for _ in 0..SMOOTH_WAYS {
+                let was = ways.clone();
+                for k in 1..rows - 1 {
+                    ways[k] = (was[k - 1] + was[k] * 2.0 + was[k + 1]).normalize_or(was[k]);
                 }
             }
-        }
-        // Each whole section from the sewn edge to the outer one, by distance in the pattern:
-        // up the neck (in along the shoulder to the neck, then up), then the fall. Its corner at
-        // the top is rounded, or the triangles would cross it in a saw edge.
-        let sections: Vec<Vec<Vec3>> = fall
-            .iter()
-            .enumerate()
-            .map(|(k, section)| {
-                let fallen: Vec<Vec3> = section
-                    .iter()
-                    .enumerate()
-                    .map(|(j, &p)| p + lifts[j][k])
-                    .collect();
-                let mut lengths = vec![0.0];
-                for w in fallen.windows(2) {
-                    lengths.push(lengths[lengths.len() - 1] + w[0].distance(w[1]));
-                }
-                let h = stands[k];
-                let (from, to) = (neck[k], top[k]);
-                let turn = Vec3::new(to.x, from.y + 0.2 * (to.y - from.y), to.z);
-                let mut whole: Vec<Vec3> = (0..=ACROSS)
-                    .map(|i| {
-                        let across = depth * i as f32 / ACROSS as f32;
-                        if across < h {
-                            let t = across / h;
-                            let p = from * ((1.0 - t) * (1.0 - t))
-                                + turn * (2.0 * t * (1.0 - t))
-                                + to * (t * t);
-                            return match &self.skin {
-                                Some(body) => body.push_out(p, SEAT),
-                                None => p,
-                            };
+            // The outer edge: the fall's length out from the sewn edge, over the cloth.
+            let mut outer: Vec<Vec3> = (0..rows)
+                .map(|k| {
+                    let length = (depth - stands[k]).max(STEP_OUT);
+                    let steps = (length / STEP_OUT).ceil() as usize;
+                    let step = length / steps as f32;
+                    let mut dir = ways[k];
+                    let mut at = neck[k];
+                    for _ in 0..steps {
+                        let mut to = at + dir * step;
+                        if let Some((q, n)) = surface(to) {
+                            to += n * (q + n * OVER - to).dot(n);
+                            let level = (dir - n * dir.dot(n)).normalize_or(dir);
+                            dir = dir.lerp(level, 0.4).normalize_or(dir);
                         }
-                        let part = ((across - h) / (depth - h).max(1e-6)).min(1.0);
-                        let want = part * lengths[SECTION];
-                        let j = lengths.partition_point(|&l| l < want).clamp(1, SECTION);
-                        let f = (want - lengths[j - 1]) / (lengths[j] - lengths[j - 1]).max(1e-9);
-                        fallen[j - 1].lerp(fallen[j], f.clamp(0.0, 1.0))
-                    })
-                    .collect();
-                for _ in 0..ROUNDS {
-                    let was = whole.clone();
-                    for i in 1..ACROSS {
-                        whole[i] = (was[i - 1] + was[i] * 2.0 + was[i + 1]) / 4.0;
+                        at = to;
+                    }
+                    at
+                })
+                .collect();
+            smooth_curve(&mut outer, BEND_OUTER);
+            for _ in 0..2 {
+                let mut lift: Vec<Vec3> = outer.iter().map(|&p| short(p, OVER)).collect();
+                smooth_curve(&mut lift, BEND_EDGE);
+                for (p, up) in outer.iter_mut().zip(lift) {
+                    *p += up;
+                }
+            }
+            // The sections of the fall.
+            let fall: Vec<Vec<Vec3>> = (0..rows)
+                .map(|k| {
+                    let whole = stands[k] / self.stand.max(1e-6);
+                    let (from, to) = (top[k], outer[k]);
+                    let third = |t: f32| {
+                        let p = from.lerp(to, t);
+                        p + surface(p).map_or_else(|| out(p), |(_, n)| n) * LOOSE
+                    };
+                    let roll = from + radial(from) * ROLL + Vec3::Y * ROLL * 0.5;
+                    let down = to + radial(to) * ROLL * 0.5 + Vec3::Y * stands[k] * 0.55;
+                    let p1 = third(1.0 / 3.0).lerp(roll, whole);
+                    let p2 = third(2.0 / 3.0).lerp(down, whole);
+                    (0..=SECTION)
+                        .map(|j| {
+                            let t = j as f32 / SECTION as f32;
+                            let u = 1.0 - t;
+                            from * (u * u * u)
+                                + p1 * (3.0 * u * u * t)
+                                + p2 * (3.0 * u * t * t)
+                                + to * (t * t * t)
+                        })
+                        .collect()
+                })
+                .collect();
+            // Where the cloth stands out through the fall, the fall goes round it, gently.
+            let mut lifts: Vec<Vec<Vec3>> = (0..=SECTION)
+                .map(|j| {
+                    let gap = SEAT + (OVER - SEAT) * smoothstep(j as f32 / 6.0);
+                    let need: Vec<Vec3> = (0..rows).map(|k| short(fall[k][j], gap)).collect();
+                    // The most of its neighbours, so that smoothing leaves nothing under.
+                    let mut most: Vec<Vec3> = (0..rows)
+                        .map(|k| {
+                            need[k.saturating_sub(2)..(k + 3).min(rows)].iter().fold(
+                                Vec3::ZERO,
+                                |a, &b| {
+                                    if b.length_squared() > a.length_squared() {
+                                        b
+                                    } else {
+                                        a
+                                    }
+                                },
+                            )
+                        })
+                        .collect();
+                    smooth_curve(&mut most, BEND_EDGE);
+                    most
+                })
+                .collect();
+            for _ in 0..3 {
+                let was = lifts.clone();
+                for j in 1..SECTION {
+                    for k in 0..rows {
+                        lifts[j][k] = (was[j - 1][k] + was[j][k] * 2.0 + was[j + 1][k]) / 4.0;
                     }
                 }
-                whole
-            })
-            .collect();
-        let point = |k: usize, across: f32| {
+            }
+            // Each whole section from the sewn edge to the outer one, by distance in the pattern:
+            // up the neck (in along the shoulder to the neck, then up), then the fall. Its corner at
+            // the top is rounded, or the triangles would cross it in a saw edge.
+            let sections: Vec<Vec<Vec3>> = fall
+                .iter()
+                .enumerate()
+                .map(|(k, section)| {
+                    let fallen: Vec<Vec3> = section
+                        .iter()
+                        .enumerate()
+                        .map(|(j, &p)| p + lifts[j][k])
+                        .collect();
+                    let mut lengths = vec![0.0];
+                    for w in fallen.windows(2) {
+                        lengths.push(lengths[lengths.len() - 1] + w[0].distance(w[1]));
+                    }
+                    let h = stands[k];
+                    let (from, to) = (neck[k], top[k]);
+                    let turn = Vec3::new(to.x, from.y + 0.2 * (to.y - from.y), to.z);
+                    let mut whole: Vec<Vec3> = (0..=ACROSS)
+                        .map(|i| {
+                            let across = depth * i as f32 / ACROSS as f32;
+                            if across < h {
+                                let t = across / h;
+                                let p = from * ((1.0 - t) * (1.0 - t))
+                                    + turn * (2.0 * t * (1.0 - t))
+                                    + to * (t * t);
+                                return match &self.skin {
+                                    Some(body) => body.push_out(p, SEAT),
+                                    None => p,
+                                };
+                            }
+                            let part = ((across - h) / (depth - h).max(1e-6)).min(1.0);
+                            let want = part * lengths[SECTION];
+                            let j = lengths.partition_point(|&l| l < want).clamp(1, SECTION);
+                            let f =
+                                (want - lengths[j - 1]) / (lengths[j] - lengths[j - 1]).max(1e-9);
+                            fallen[j - 1].lerp(fallen[j], f.clamp(0.0, 1.0))
+                        })
+                        .collect();
+                    for _ in 0..ROUNDS {
+                        let was = whole.clone();
+                        for i in 1..ACROSS {
+                            whole[i] = (was[i - 1] + was[i] * 2.0 + was[i + 1]) / 4.0;
+                        }
+                    }
+                    whole
+                })
+                .collect();
+            sections
+        };
+        let other: Vec<[Vec3; 3]> = cloth.iter().map(|at| at.map(|p| p * mirror)).collect();
+        let sides = [over(&cloth), over(&other)];
+        let point = |sections: &[Vec<Vec3>], k: usize, across: f32| {
             let i = (across / depth * ACROSS as f32).clamp(0.0, ACROSS as f32 - 1e-3);
             sections[k][i as usize].lerp(sections[k][i as usize + 1], i - i.floor())
         };
@@ -857,7 +862,12 @@ impl CollarLeaf {
             .map(|v| {
                 let k = (v.along.abs() / ROW - first as f32).clamp(0.0, (rows - 1) as f32 - 1e-3);
                 let k0 = k as usize;
-                let mut p = point(k0, v.across).lerp(point(k0 + 1, v.across), k - k0 as f32);
+                let [own, other] = sides.each_ref().map(|sections| {
+                    point(sections, k0, v.across)
+                        .lerp(point(sections, k0 + 1, v.across), k - k0 as f32)
+                });
+                // The two sides meet smoothly at the center back.
+                let mut p = other.lerp(own, smoothstep(v.along / (2.0 * SQUARE) + 0.5));
                 p.x = p.x.abs().copysign(v.along);
                 // Never inside the body, wherever the cloth under it is.
                 match &self.skin {
