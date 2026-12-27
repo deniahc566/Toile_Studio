@@ -1225,9 +1225,18 @@ fn body_below(body: &Body, neck: &[Vec2], lengths: &[f32], axis: f32) -> Vec<Vec
 /// A vertex's last place and what was nearest to it there.
 type Looked = (Vec3, Option<(f32, Vec3)>);
 
+/// A triangle of the cloth with the middle and the radius of a sphere round it.
+type NearTriangle = ([Vec3; 3], Vec3, f32);
+
+/// Triangles that lie together: a sphere round them and their end in the list.
+type Cluster = (Vec3, f32, usize);
+
+/// The most triangles of a cluster.
+const CLUSTER: usize = 12;
+
 /// The triangles of the cloth near some places, each with a sphere round it (to pass the far ones
 /// fast).
-struct NearCloth(Vec<([Vec3; 3], Vec3, f32)>);
+struct NearCloth(Vec<NearTriangle>, Vec<Cluster>, Vec<u32>);
 
 impl NearCloth {
     /// The triangles of `cloth` within 4 cm of the box of `places`.
@@ -1237,22 +1246,21 @@ impl NearCloth {
             |(l, h), &p| (l.min(p), h.max(p)),
         );
         let (low, high) = (low - Vec3::splat(0.04), high + Vec3::splat(0.04));
-        NearCloth(
-            cloth
-                .iter()
-                .filter(|[a, b, c]| {
-                    a.max(*b).max(*c).cmpge(low).all() && a.min(*b).min(*c).cmple(high).all()
-                })
-                .map(|&[a, b, c]| {
-                    let middle = (a + b + c) / 3.0;
-                    let radius = middle
-                        .distance(a)
-                        .max(middle.distance(b))
-                        .max(middle.distance(c));
-                    ([a, b, c], middle, radius)
-                })
-                .collect(),
-        )
+        let triangles = cloth
+            .iter()
+            .filter(|[a, b, c]| {
+                a.max(*b).max(*c).cmpge(low).all() && a.min(*b).min(*c).cmple(high).all()
+            })
+            .map(|&[a, b, c]| {
+                let middle = (a + b + c) / 3.0;
+                let radius = middle
+                    .distance(a)
+                    .max(middle.distance(b))
+                    .max(middle.distance(c));
+                ([a, b, c], middle, radius)
+            })
+            .collect();
+        NearCloth(triangles, Vec::new(), Vec::new())
     }
 
     /// How far over `p` the cloth is that lies over it along `out`, up to `most`.
@@ -1285,7 +1293,7 @@ impl NearCloth {
     fn within(cloth: &[[Vec3; 3]], places: &[Vec3], by: f32) -> NearCloth {
         let low = places.iter().fold(Vec3::MAX, |a, &b| a.min(b)) - Vec3::splat(by);
         let high = places.iter().fold(Vec3::MIN, |a, &b| a.max(b)) + Vec3::splat(by);
-        let triangles = cloth
+        let triangles: Vec<NearTriangle> = cloth
             .iter()
             .filter(|[a, b, c]| {
                 a.min(*b).min(*c).cmple(high).all() && a.max(*b).max(*c).cmpge(low).all()
@@ -1296,23 +1304,41 @@ impl NearCloth {
                 ([a, b, c], middle, radius.into_iter().fold(0.0, f32::max))
             })
             .collect();
-        NearCloth(triangles)
+        let mut sorted: Vec<(NearTriangle, u32)> = triangles.into_iter().zip(0..).collect();
+        let mut clusters = Vec::new();
+        cluster(&mut sorted, 0, &mut clusters);
+        let (triangles, places) = sorted.into_iter().unzip();
+        NearCloth(triangles, clusters, places)
     }
 
     /// The nearest point of the cloth to `p` that is nearer than `within`, and the normal of its
-    /// triangle there.
+    /// triangle there. Only of cloth made with [`NearCloth::within`].
     fn surface(&self, p: Vec3, within: f32) -> Option<(Vec3, Vec3)> {
         let mut near = (within, None);
-        for &([a, b, c], middle, radius) in &self.0 {
-            let reach = near.0 + radius;
-            if p.distance_squared(middle) >= reach * reach {
+        // The first of the garment's list wins a tie, as without clusters.
+        let mut first = u32::MAX;
+        let mut start = 0;
+        for &(centre, round, end) in &self.1 {
+            let reach = near.0 + round;
+            let range = start..end;
+            start = end;
+            if p.distance_squared(centre) >= reach * reach {
                 continue;
             }
-            let (_, wb, wc) = nearest_on_triangle(p, a, b, c);
-            let q = a + (b - a) * wb + (c - a) * wc;
-            let far = p.distance(q);
-            if far < near.0 {
-                near = (far, Some((q, (b - a).cross(c - a).normalize_or(Vec3::Y))));
+            for (&([a, b, c], middle, radius), &place) in
+                self.0[range.clone()].iter().zip(&self.2[range])
+            {
+                let reach = near.0 + radius;
+                if p.distance_squared(middle) >= reach * reach {
+                    continue;
+                }
+                let (_, wb, wc) = nearest_on_triangle(p, a, b, c);
+                let q = a + (b - a) * wb + (c - a) * wc;
+                let far = p.distance(q);
+                if far < near.0 || (far == near.0 && place < first) {
+                    near = (far, Some((q, (b - a).cross(c - a).normalize_or(Vec3::Y))));
+                    first = place;
+                }
             }
         }
         near.1
@@ -1335,6 +1361,37 @@ impl NearCloth {
         }
         near.1.map(|q| (near.0, q))
     }
+}
+
+/// Sorts `triangles` (they begin at `from` of the whole list) into clusters of at most
+/// [`CLUSTER`] that lie together, halving them across their widest side.
+fn cluster(triangles: &mut [(NearTriangle, u32)], from: usize, clusters: &mut Vec<Cluster>) {
+    let (low, high) = triangles.iter().fold(
+        (Vec3::splat(f32::MAX), Vec3::splat(f32::MIN)),
+        |(low, high), (t, _)| (low.min(t.1), high.max(t.1)),
+    );
+    if triangles.len() <= CLUSTER {
+        let centre = (low + high) / 2.0;
+        let round = triangles
+            .iter()
+            .map(|(t, _)| centre.distance(t.1) + t.2)
+            .fold(0.0, f32::max);
+        clusters.push((centre, round, from + triangles.len()));
+        return;
+    }
+    let size = high - low;
+    let axis = if size.x >= size.y && size.x >= size.z {
+        0
+    } else if size.y >= size.z {
+        1
+    } else {
+        2
+    };
+    let half = triangles.len() / 2;
+    triangles.select_nth_unstable_by(half, |a, b| a.0.1[axis].total_cmp(&b.0.1[axis]));
+    let (first, second) = triangles.split_at_mut(half);
+    cluster(first, from, clusters);
+    cluster(second, from + half, clusters);
 }
 
 /// The places of the free edge of the hanging pieces where the pattern's edge is about straight.
