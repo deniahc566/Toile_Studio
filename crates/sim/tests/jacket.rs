@@ -199,6 +199,12 @@ fn rests(
     );
     let mut seams = cloth_seams(engine, &pieces);
     toile_sim::sew::free_gorge(engine, &pieces, &mut seams);
+    let refined = toile_sim::sew::refine_laid(engine, &pieces, &mut seams);
+    for fine in &refined {
+        pieces[fine.piece].mesh = &fine.mesh;
+        pieces[fine.piece].positions.clone_from(&fine.positions);
+        pieces[fine.piece].interfacing.clear();
+    }
     unpin_sewn(&mut pieces, &seams);
     // As the app: the folds of the pressed pleats (v2 ticket 24), a pocket lies on its piece,
     // and a collar (the shirt's) is held where it starts.
@@ -454,6 +460,12 @@ fn built(engine: &Engine, scale: f64, collide: bool) -> ClothSetup {
         .collect();
     let mut seams = cloth_seams(engine, &pieces);
     toile_sim::sew::free_gorge(engine, &pieces, &mut seams);
+    let refined = toile_sim::sew::refine_laid(engine, &pieces, &mut seams);
+    for fine in &refined {
+        pieces[fine.piece].mesh = &fine.mesh;
+        pieces[fine.piece].positions.clone_from(&fine.positions);
+        pieces[fine.piece].interfacing.clear();
+    }
     unpin_sewn(&mut pieces, &seams);
     let mut folds = Folds::default();
     for (index, cloth) in pieces.iter_mut().enumerate() {

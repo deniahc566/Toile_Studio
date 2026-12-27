@@ -441,6 +441,15 @@ impl ViewportCanvas {
     ) -> (ClothSetup, usize, Option<(Under, Arc<Body>)>) {
         let mut seams = cloth_seams(core, &pieces);
         toile_sim::sew::free_gorge(core, &pieces, &mut seams);
+        // A laid collar has a finer mesh of its own (v2 ticket 35).
+        let refined = toile_sim::sew::refine_laid(core, &pieces, &mut seams);
+        let mut pieces: Vec<ClothPiece<'_>> = pieces;
+        for fine in &refined {
+            let piece = &mut pieces[fine.piece];
+            piece.mesh = &fine.mesh;
+            piece.positions.clone_from(&fine.positions);
+            piece.interfacing.clear();
+        }
         unpin_sewn(&mut pieces, &seams);
         let mut folds = add_folds(core, &self.avatar, &mut pieces);
         // A pocket or a facing lies on the piece it is sewn to (v2 ticket 26).
