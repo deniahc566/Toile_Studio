@@ -88,7 +88,7 @@
   },
   {
    "name": "neckDepth",
-   "min": "bust / 4 - 4",
+   "min": {"by": "neckline", "lapel": "backWaistLevel - 8", "collarless": "bust / 4 - 4"},
    "max": "backWaistLevel + 2",
    "default": "backWaistLevel - 6"
   },
