@@ -1,4 +1,4 @@
-//! The mannequin: a smooth, stylised body in an A-pose (arms 40° from the body, legs a little
+//! The mannequin: a smooth, stylised body in an A-pose (arms 25° from the body, legs a little
 //! apart), so that sleeves and trouser legs have room. Its measurements are the project's or the
 //! design's ([`Measurements`], `body.rs`): height, bust, waist and hip (ticket 44) and the details
 //! (v2 ticket 02): neck, shoulder width, back length, arm length, under-bust, upper arm, thigh and
@@ -58,8 +58,27 @@ pub const CELL: f64 = 0.018;
 /// The height of the base body (the default measurements), metres.
 pub const BASE_HEIGHT: f64 = 1.75;
 
-/// The arm angle from the vertical, degrees.
-pub const ARM_ANGLE: f64 = 40.0;
+/// The arm angle from the vertical, degrees (v2 ticket 43: relaxed, not a doll's 40°). The
+/// cloth of a sleeve rests from about here up: at 20° a shirt did not come to rest.
+pub const ARM_ANGLE: f64 = 25.0;
+/// The angle that the room beside the torso is kept for ([`ARM_ROOM`]), degrees: it places the
+/// shoulder joint. It stays at the angle the arms had before ticket 43, so that the shoulder
+/// width does not change with the arms' angle.
+const ROOM_ANGLE: f64 = 40.0;
+/// How far inside the shoulder joint the roof over the shoulder begins to turn down, and how
+/// fast it turns (per metre).
+const ROOF_TURN: [f64; 2] = [0.025, 7.0];
+/// The fillet of the roof's edge, metres.
+const ROOF_FILLET: f64 = 0.025;
+/// The roof rises away over the neck, so that the neck is as measured: how far out from the
+/// middle it starts to, metres, and how fast (per metre).
+const ROOF_NECK: [f64; 2] = [0.11, 25.0];
+/// The fillet of the armpit between the arm and the trunk, metres. The arm hangs close to the
+/// trunk: with 0.035 the fillet was a web under the armpit where a sleeve's seam never came to
+/// rest.
+const ARM_FILLET: f64 = 0.02;
+/// The armpit's fillet that the tape's shoulder point is found with (the one before ticket 43).
+const TAPE_FILLET: f64 = 0.035;
 
 /// The girths and their rows of [`TORSO`] (the line where the tape goes is the row's height).
 /// [`Factors::girths`] are in this order.
@@ -138,6 +157,9 @@ pub(crate) struct Base {
     /// the wrist.
     arm: [f64; 2],
     forearm: [f64; 2],
+    /// The roof over the shoulder (v2 ticket 43): its slope down to the shoulder (rise over run)
+    /// and its height over the shoulder joint.
+    roof: [f64; 2],
     /// The hand's size, and the legs' below the knee and at the thigh, over the female's.
     hand: f64,
     leg: f64,
@@ -153,6 +175,7 @@ const FEMALE: Base = Base {
     trapezius: [0.045, 0.050],
     arm: [0.04741, 0.036],
     forearm: [0.038, 0.026],
+    roof: [0.36, 0.049],
     hand: 1.0,
     leg: 1.0,
     thigh: 1.0,
@@ -201,6 +224,7 @@ const MALE: Base = Base {
     trapezius: [0.048, 0.052],
     arm: [0.05415, 0.041],
     forearm: [0.043, 0.030],
+    roof: [0.32, 0.046],
     hand: 1.08,
     leg: 1.06,
     thigh: 1.0235,
@@ -586,7 +610,7 @@ impl Shape {
         // The shoulder joint goes where the shoulder width puts it, but not so far in that the
         // upper arm comes nearer than [`ARM_ROOM`] to the torso's rows under the armpit. The body then measures a wider shoulder than set
         // (the Model tab shows it).
-        let (sin, cos) = ARM_ANGLE.to_radians().sin_cos();
+        let (sin, cos) = ROOM_ANGLE.to_radians().sin_cos();
         let upper = UPPER_ARM * factors.arm;
         let room = shape.torso[5..8]
             .iter()
@@ -794,7 +818,11 @@ impl Shape {
             Measurement::BackLength => self.unit_back_length(),
             Measurement::ArmLength => {
                 let point = self.unit_shoulder_point();
-                point.distance(self.arm.elbow) + self.arm.elbow.distance(self.arm.wrist)
+                // To where the elbow is with the arm at [`ROOM_ANGLE`]: the point is above the
+                // joint, so its straight distance to the elbow would change with the arm's angle.
+                let joint = self.arm.shoulder;
+                let elbow = joint + direction_at(ROOM_ANGLE) * self.arm.elbow.distance(joint);
+                point.distance(elbow) + self.arm.elbow.distance(self.arm.wrist)
             }
             Measurement::UpperArm => self.unit_upper_arm_girth(),
             Measurement::Thigh => self.unit_thigh_girth(),
@@ -924,19 +952,46 @@ impl Shape {
     }
 
     fn unit_distance(&self, p: DVec3) -> f64 {
+        self.unit_distance_as(p, false)
+    }
+
+    /// [`Self::unit_distance`], or (`tape`) the body that the tape's shoulder point is on: the
+    /// shoulder as it was before ticket 43 (no roof, [`Self::under_roof`]; its armpit; folds
+    /// toward an arm at [`ROOM_ANGLE`]). So the new shoulder changes no measurement.
+    fn unit_distance_as(&self, p: DVec3, tape: bool) -> f64 {
         // The body is symmetric: model the left side (+x) only.
         let q = DVec3::new(p.x.abs(), p.y, p.z);
+        let roof = |d| if tape { d } else { self.under_roof(q, d) };
+        let angle = if tape { ROOM_ANGLE } else { ARM_ANGLE };
         let b = self.base_point(q);
         let mut d = self.torso(b);
         d = smooth_min(d, self.neck_and_head(b), 0.04);
-        d = smooth_min(d, self.shoulder(b), 0.05) * self.lipschitz;
+        d = smooth_min(d, roof(self.shoulder(b)), 0.05) * self.lipschitz;
         // The folds of the armpit: the chest and the back run out onto the arm, so that the
         // shoulder is one with the trunk and not a ball beside it.
-        d = smooth_min(d, self.folds(b) * self.lipschitz, 0.03);
-        d = smooth_min(d, self.arm(q), 0.035);
+        d = smooth_min(d, roof(self.folds(b, angle)) * self.lipschitz, 0.03);
+        d = smooth_min(d, self.arm(q), if tape { TAPE_FILLET } else { ARM_FILLET });
         d = smooth_min(d, self.legs(b) * self.lipschitz, self.leg_blend());
         // Flat soles on the floor.
         d.max(-p.y)
+    }
+
+    /// The distance `d` of the shoulder's parts at `q` (left side, the unit body) under a roof
+    /// (v2 ticket 43): one slope from the neck down to the shoulder that turns down just inside
+    /// the joint. Without it the trapezius' end and the top of the armpit's fold made a level
+    /// shelf and a knob at the shoulder point, a square corner under every garment. The arm is
+    /// not cut, so the shoulder width and the arm stay as measured.
+    fn under_roof(&self, q: DVec3, d: f64) -> f64 {
+        let joint = self.arm.shoulder;
+        let [slope, above] = self.base.roof;
+        let [inside, turn] = ROOF_TURN;
+        let past = (q.x - (joint.x - inside)).max(0.0);
+        let [by_neck, rise] = ROOF_NECK;
+        let near = (by_neck - q.x).max(0.0);
+        let roof =
+            joint.y + above - slope * (q.x - joint.x) - turn * past * past + rise * near * near;
+        let over = (q.y - roof) / (1.0 + slope * slope).sqrt();
+        -smooth_min(-d, -over, ROOF_FILLET)
     }
 
     fn unit_trunk_distance(&self, p: DVec3) -> f64 {
@@ -944,7 +999,7 @@ impl Shape {
         let b = self.base_point(q);
         let mut d = self.torso(b);
         d = smooth_min(d, self.neck_and_head(b), 0.04);
-        d = smooth_min(d, self.shoulder(b), 0.05) * self.lipschitz;
+        d = smooth_min(d, self.under_roof(q, self.shoulder(b)), 0.05) * self.lipschitz;
         d = smooth_min(d, self.legs(b) * self.lipschitz, self.leg_blend());
         d.max(-p.y)
     }
@@ -1023,9 +1078,10 @@ impl Shape {
         smooth_min(slope, deltoid, 0.03)
     }
 
-    fn folds(&self, p: DVec3) -> f64 {
+    /// The folds of the armpit, toward an arm at `angle` degrees from the vertical.
+    fn folds(&self, p: DVec3, angle: f64) -> f64 {
         let joint = self.shoulder_base;
-        let onto = joint + arm_direction() * FOLD_REACH;
+        let onto = joint + direction_at(angle) * FOLD_REACH;
         let x = joint.x * 0.55;
         let front = round_cone(
             p,
@@ -1239,10 +1295,11 @@ impl Shape {
         )
     }
 
-    /// The shoulder point: the top of the shoulder above the shoulder joint.
+    /// The shoulder point, where the tape starts: the top of the shoulder above the shoulder
+    /// joint ([`Self::unit_distance_as`]).
     fn unit_shoulder_point(&self) -> DVec3 {
         let joint = self.arm.shoulder;
-        let reach = outer_surface(|p| self.unit_distance(p), joint, DVec3::Y, 0.3, 16)
+        let reach = outer_surface(|p| self.unit_distance_as(p, true), joint, DVec3::Y, 0.3, 16)
             .expect("the shoulder joint is inside the body");
         joint + DVec3::Y * reach
     }
@@ -1587,8 +1644,13 @@ fn set_parameter(f: &mut Factors, i: usize, value: f64) {
 
 /// The arm direction (left arm), down and out.
 pub fn arm_direction() -> DVec3 {
-    let angle = ARM_ANGLE.to_radians();
-    DVec3::new(angle.sin(), -angle.cos(), 0.0)
+    direction_at(ARM_ANGLE)
+}
+
+/// Down and out (to the left side), `angle` degrees from the vertical.
+fn direction_at(angle: f64) -> DVec3 {
+    let (sin, cos) = angle.to_radians().sin_cos();
+    DVec3::new(sin, -cos, 0.0)
 }
 
 /// The distance from `from` (inside) to the outermost surface along the ray `direction`: marches
