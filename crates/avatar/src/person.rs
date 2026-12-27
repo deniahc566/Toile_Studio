@@ -954,6 +954,9 @@ impl Person {
                     } else if lids {
                         // The lids' edges: a lighter mesh cuts the eyes with straight lines.
                         400.0
+                    } else if p.x.abs() < 0.06 && (0.008..0.03).contains(&(p.y - eye_height)) {
+                        // Under the brows: a lighter mesh bulges through their hairs.
+                        200.0
                     } else if p.x.abs() < 0.047
                         && (-0.02..0.09).contains(&below)
                         && p.z > eye_front - 0.03

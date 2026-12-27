@@ -118,7 +118,7 @@ PEOPLE = {
         },
         "skin": "skin_young_asian_female_bare.jpg",
         "eyes": "eyes_darkbrown.png",
-        "brows": ("eyebrows_eyebrow004", (60, 43, 33), 1.35),
+        "brows": ("eyebrows_eyebrow004", (52, 37, 28), 1.55),
         # Long, nearly straight and soft, the inner ends low: a calm look.
         "brow_line": ((0.0125, 0.0174, 1.2), (0.022, 0.0181, 1.7), (0.033, 0.0190, 1.85), (0.047, 0.0196, 1.75), (0.063, 0.0172, 1.1)),
         "lashes": ("eyelashes_eyelashes03", 0.95),
@@ -1026,7 +1026,7 @@ def segment_distance(points, line):
 def face_paint(source, uvs, quads, uvt, head_faces, body, weights, eye, lid, head, spec):
     """Paints the face in the source texture: the lips, a soft blush and a lid line (make-up) or
     natural lips, and the scalp under the hair. Every texel knows its place on the head. `lid`:
-    the upper lid's edge of the left eye, from the inner corner out. Returns the texture and the
+    the upper and the lower lid's edge of the left eye, each from the inner corner out. Returns the texture and the
     shine of the lips."""
     size = source.width
     triangles = [(uvt[f][t], quads[f][t]) for f in head_faces for t in ([0, 1, 2], [0, 2, 3])]
@@ -1055,6 +1055,9 @@ def face_paint(source, uvs, quads, uvt, head_faces, body, weights, eye, lid, hea
     # Near the upper lid's edge: a fine dark line, a little past the outer corner.
     face = known & (np.abs(x - eye[0]) < 0.03) & (np.abs(y - eye[1]) < 0.022) & (z > eye[2] - 0.02)
     edge = np.stack([x[face], y[face], z[face]], 1)
+    lid, under = lid
+    margin = np.zeros(known.shape)
+    margin[face] = 1 - smoothstep(0.0012, 0.0045, segment_distance(edge, under)[0])
     flick = lid[-1] + [0.0032, 0.0016, -0.002]
     line = np.concatenate([lid, flick[None]])
     distance, along = segment_distance(edge, line)
@@ -1095,6 +1098,7 @@ def face_paint(source, uvs, quads, uvt, head_faces, body, weights, eye, lid, hea
         pixels = toward((244, 206, 184), 0.08 * blob(0.0, eye[1] - 0.012, 0.005, 0.024, 0.02))
         pixels = toward((150, 102, 88), 0.05 * shade)
         pixels = toward((58, 38, 32), 0.6 * liner)
+        pixels = toward((132, 90, 80), 0.6 * margin)
     else:
         # Even skin: the red of the nose and the cheeks and the blotches are taken out, the
         # pores stay.
@@ -1111,6 +1115,7 @@ def face_paint(source, uvs, quads, uvt, head_faces, body, weights, eye, lid, hea
         pixels = pixels * (1 - lip[:, :, None]) + natural * lip[:, :, None]
         pixels = toward((140, 100, 86), 0.05 * shade)
         pixels = toward((52, 36, 30), 0.45 * liner)
+        pixels = toward((122, 86, 76), 0.65 * margin)
         # A close shave: a faint cool shade on the jaw, the chin and over the lip.
         jaw = smoothstep(eye[1] - 0.038, eye[1] - 0.062, y) * smoothstep(center[2] - 0.085, center[2] - 0.05, z) * known
         jaw = blur(jaw * (1 - lip), 3) * (1 - 0.8 * blob(0.0, eye[1] - 0.038, 0.022, 0.014, 0.0))
@@ -1154,8 +1159,8 @@ def blur(values, radius):
 
 
 def upper_lid(body, quads, island_of_tri, islands):
-    """The edge of the upper lid of the left eye: where the skin of the head meets the socket,
-    over the eye's middle; from the inner corner out."""
+    """The edges of the lids of the left eye: where the skin of the head meets the socket, over
+    the eye's middle and under it; each from the inner corner out."""
     of = lambda name: set(quads[island_of_tri == islands[name]].ravel())
     ring = np.array(sorted(of("head") & of("socketL")))
     assert len(ring) > 8, "the eye's opening"
@@ -1163,7 +1168,8 @@ def upper_lid(body, quads, island_of_tri, islands):
     inner, outer = q[q[:, 0].argmin()], q[q[:, 0].argmax()]
     t = (q[:, 0] - inner[0]) / (outer[0] - inner[0])
     upper = q[q[:, 1] >= inner[1] + (outer[1] - inner[1]) * t - 1e-6]
-    return upper[np.argsort(upper[:, 0])]
+    lower = q[q[:, 1] <= inner[1] + (outer[1] - inner[1]) * t + 1e-6]
+    return upper[np.argsort(upper[:, 0])], lower[np.argsort(lower[:, 0])]
 
 
 def paint_eye(texture, box):
@@ -1261,7 +1267,7 @@ def shape_brows(brows, body, tris, eye_y, line):
     new_x = along[0] + (x - low) / (high - low) * (along[-1] - along[0])
     new_y = eye_y + np.interp(new_x, along, over) + (p[:, 1] - np.interp(x, at, middle)) * np.interp(new_x, along, thick)
     brows["p"] = np.stack([new_x * side, new_y, p[:, 2]], 1)
-    brows["p"][:, 2] = skin_z(brows["p"][:, :2]) + np.clip(off, 0.0019, 0.0027)
+    brows["p"][:, 2] = skin_z(brows["p"][:, :2]) + np.clip(off, 0.0038, 0.0046)
 
 
 # ---- One person ------------------------------------------------------------------------------
@@ -1564,14 +1570,14 @@ def person(base, kind, spec, out):
             x = np.abs(mesh["p"][:, :1])
             where, known = rasterize(rgba.shape[0], mesh["uv"], list(zip(mesh["uvt"], mesh["tris"])), x)
             where, known = spread(where, known, 4)
-            full = np.where(known, smoothstep(x.min(), x.min() + 0.022, where[:, :, 0]), 1.0)
-            flat[:, :, 3] *= 0.15 + 0.85 * full
+            full = np.where(known, smoothstep(x.min() + 0.002, x.min() + 0.022, where[:, :, 0]), 1.0)
+            flat[:, :, 3] *= full
             flat[:, :, :3] += (1 - full)[:, :, None] * [58, 42, 34]
         if mesh is brows:
             # The card's own outline cuts hairs off in straight lines: fade to it.
             _, known = rasterize(rgba.shape[0], mesh["uv"], list(zip(mesh["uvt"], mesh["tris"])), np.ones(len(mesh["p"])))
-            inner = Image.fromarray(known.astype(np.uint8) * 255).filter(ImageFilter.MinFilter(7))
-            flat[:, :, 3] *= np.asarray(inner.filter(ImageFilter.GaussianBlur(4)), float) / 255
+            inner = Image.fromarray(known.astype(np.uint8) * 255).filter(ImageFilter.MinFilter(13))
+            flat[:, :, 3] *= np.asarray(inner.filter(ImageFilter.GaussianBlur(5)), float) / 255
         texture = Image.fromarray(np.clip(flat, 0, 255).astype(np.uint8), "RGBA")
         b = bounds(mesh["uv"])
         remap = detail.put(texture, b, 4, y, 504, 120, margin=2)
