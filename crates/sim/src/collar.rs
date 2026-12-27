@@ -684,7 +684,7 @@ impl CollarLeaf {
         smooth_curve(&mut top, BEND_EDGE);
         // The sections over the cloth of one side of the garment, seen as the left one.
         let over = |own: &[[Vec3; 3]]| {
-            let near = NearCloth::around(own, &neck).grown(own, &neck, depth + 0.03);
+            let near = NearCloth::within(own, &neck, depth + 0.03);
             let surface = |p: Vec3| {
                 near.surface(p, 0.04)
                     .map(|(q, n)| (q, if n.dot(out(q)) < 0.0 { -n } else { n }))
@@ -1281,11 +1281,11 @@ impl NearCloth {
         over
     }
 
-    /// With the triangles of `cloth` within `by` of the box of `places` too.
-    fn grown(mut self, cloth: &[[Vec3; 3]], places: &[Vec3], by: f32) -> NearCloth {
+    /// The triangles of `cloth` within `by` of the box of `places`.
+    fn within(cloth: &[[Vec3; 3]], places: &[Vec3], by: f32) -> NearCloth {
         let low = places.iter().fold(Vec3::MAX, |a, &b| a.min(b)) - Vec3::splat(by);
         let high = places.iter().fold(Vec3::MIN, |a, &b| a.max(b)) + Vec3::splat(by);
-        self.0 = cloth
+        let triangles = cloth
             .iter()
             .filter(|[a, b, c]| {
                 a.min(*b).min(*c).cmple(high).all() && a.max(*b).max(*c).cmpge(low).all()
@@ -1296,7 +1296,7 @@ impl NearCloth {
                 ([a, b, c], middle, radius.into_iter().fold(0.0, f32::max))
             })
             .collect();
-        self
+        NearCloth(triangles)
     }
 
     /// The nearest point of the cloth to `p` that is nearer than `within`, and the normal of its
@@ -1513,27 +1513,27 @@ fn smooth_curve(points: &mut [Vec3], stiffness: f64) {
     if n < 3 {
         return;
     }
-    let mut a = vec![vec![0.0f64; n]; n];
-    for (i, row) in a.iter_mut().enumerate() {
-        row[i] = 1.0;
+    // Five diagonals: `a[i][k + 2 - i]` is row i, column k.
+    let mut a = vec![[0.0f64; 5]; n];
+    for row in &mut a {
+        row[2] = 1.0;
     }
     for i in 1..n - 1 {
         let d = [(i - 1, 1.0), (i, -2.0), (i + 1, 1.0)];
         for (j, u) in d {
             for (k, v) in d {
-                a[j][k] += stiffness * u * v;
+                a[j][k + 2 - j] += stiffness * u * v;
             }
         }
     }
     let mut b: Vec<glam::DVec3> = points.iter().map(|p| p.as_dvec3()).collect();
-    // Symmetric, positive definite, five diagonals: no pivoting.
+    // Symmetric and positive definite: no pivoting.
     for i in 0..n {
         let end = (i + 3).min(n);
         for j in i + 1..end {
-            let f = a[j][i] / a[i][i];
-            let row = a[i][i..end].to_vec();
-            for (to, value) in a[j][i..end].iter_mut().zip(row) {
-                *to -= f * value;
+            let f = a[j][i + 2 - j] / a[i][2];
+            for k in i..end {
+                a[j][k + 2 - j] -= f * a[i][k + 2 - i];
             }
             let above = b[i];
             b[j] -= above * f;
@@ -1541,8 +1541,8 @@ fn smooth_curve(points: &mut [Vec3], stiffness: f64) {
     }
     for i in (0..n).rev() {
         let end = (i + 3).min(n);
-        let below: glam::DVec3 = (i + 1..end).map(|k| b[k] * a[i][k]).sum();
-        b[i] = (b[i] - below) / a[i][i];
+        let below: glam::DVec3 = (i + 1..end).map(|k| b[k] * a[i][k + 2 - i]).sum();
+        b[i] = (b[i] - below) / a[i][2];
     }
     for (p, q) in points.iter_mut().zip(b) {
         *p = q.as_vec3();
@@ -1715,4 +1715,27 @@ fn point(p: Vec2, angle: f32, axis: f32) -> Vec3 {
 fn direction(turn: f32) -> Vec2 {
     let (sin, cos) = turn.sin_cos();
     Vec2::new(cos, -sin)
+}
+
+#[cfg(test)]
+mod smooth_tests {
+    use super::*;
+
+    #[test]
+    fn a_smooth_curve_keeps_a_straight_line_and_takes_out_a_zigzag() {
+        let line = |k: usize| Vec3::new(k as f32 * 0.01, 0.2, 0.0);
+        let mut straight: Vec<Vec3> = (0..40).map(line).collect();
+        smooth_curve(&mut straight, 100.0);
+        for (k, p) in straight.iter().enumerate() {
+            assert!(p.distance(line(k)) < 1e-6, "{k}: {p}");
+        }
+        let jag = |k: usize| Vec3::Y * if k % 2 == 0 { 0.003 } else { -0.003 };
+        let mut zigzag: Vec<Vec3> = (0..40).map(|k| line(k) + jag(k)).collect();
+        smooth_curve(&mut zigzag, 30.0);
+        for (k, p) in zigzag.iter().enumerate() {
+            // Its ends are free: they keep a little of it.
+            let most = if (5..35).contains(&k) { 2e-4 } else { 1e-3 };
+            assert!(p.distance(line(k)) < most, "{k}: {p}");
+        }
+    }
 }
