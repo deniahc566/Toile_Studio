@@ -155,6 +155,141 @@ fn heights(engine: &Engine, solver: &CpuSolver, prefix: &str) -> Option<[f32; 3]
     ])
 }
 
+/// The tailored collar of a settled cloth, as the app lays it: where each place of its pattern is.
+struct Laid {
+    /// Its triangles: the pattern's corners from the center of the neck edge (mm: along it, and
+    /// away from it), and where they are.
+    triangles: Vec<([[f32; 2]; 3], [glam::Vec3; 3])>,
+    /// The cloth of the garment under it.
+    garment: Vec<[glam::Vec3; 3]>,
+    /// The height of the stand at the center back, mm.
+    stand: f32,
+    /// Half the length of the collar along its neck edge, mm.
+    half: f32,
+}
+
+impl Laid {
+    fn new(engine: &Engine, solver: &CpuSolver, leaf: &toile_sim::CollarLeaf) -> Laid {
+        let setup = solver.setup();
+        let mut x = solver.x.clone();
+        for (&slot, p) in leaf.slots().iter().zip(leaf.lay(&solver.x)) {
+            x[slot as usize] = p;
+        }
+        let (mut collar, mut garment, mut stand) = (Vec::new(), Vec::new(), 0.0);
+        for piece in &setup.pieces {
+            let range = piece.triangles.start as usize..piece.triangles.end as usize;
+            let worn = engine.worn(piece.piece);
+            for t in &setup.triangles[range] {
+                let v = [t.v[0], t.v[1], t.v[2]].map(|v| v as usize);
+                let corners = v.map(|v| x[v]);
+                match worn {
+                    Some(worn) => {
+                        stand = worn.stand as f32 * 1e3;
+                        collar.push((v.map(|v| setup.pattern[v]), corners));
+                    }
+                    None => garment.push(corners),
+                }
+            }
+        }
+        let all = || collar.iter().flat_map(|(p, _)| p);
+        let (left, right) =
+            all().fold((f32::MAX, f32::MIN), |(l, r), p| (l.min(p[0]), r.max(p[0])));
+        let middle = (left + right) / 2.0;
+        // The neck edge at the center back: the least y there.
+        let edge = all()
+            .filter(|p| (p[0] - middle).abs() < 10.0)
+            .fold(f32::MAX, |a, p| a.min(p[1]));
+        for (pattern, _) in &mut collar {
+            *pattern = pattern.map(|p| [p[0] - middle, p[1] - edge]);
+        }
+        Laid {
+            triangles: collar,
+            garment,
+            stand,
+            half: (right - left) / 2.0,
+        }
+    }
+
+    /// Where the place (`along`, `across`) of the pattern is, if the collar has it.
+    fn at(&self, along: f32, across: f32) -> Option<glam::Vec3> {
+        self.triangles.iter().find_map(|([a, b, c], p)| {
+            let den = (b[1] - c[1]) * (a[0] - c[0]) + (c[0] - b[0]) * (a[1] - c[1]);
+            let l0 = ((b[1] - c[1]) * (along - c[0]) + (c[0] - b[0]) * (across - c[1])) / den;
+            let l1 = ((c[1] - a[1]) * (along - c[0]) + (a[0] - c[0]) * (across - c[1])) / den;
+            let l2 = 1.0 - l0 - l1;
+            (l0 >= -1e-4 && l1 >= -1e-4 && l2 >= -1e-4).then(|| p[0] * l0 + p[1] * l1 + p[2] * l2)
+        })
+    }
+
+    /// The most that a place of one side is from the mirror image of its twin, m.
+    fn lopsided(&self) -> f32 {
+        let mut most: f32 = 0.0;
+        for k in 1..(self.half / 10.0) as i32 {
+            for j in 0..=6 {
+                let (along, across) = (k as f32 * 10.0, j as f32 * 10.0 + 2.0);
+                if let (Some(a), Some(b)) = (self.at(along, across), self.at(-along, across)) {
+                    most = most.max(a.distance(b * glam::Vec3::new(-1.0, 1.0, 1.0)));
+                }
+            }
+        }
+        most
+    }
+
+    /// The most that the fold line (at the height of the stand) turns from one centimetre of it
+    /// to the next, degrees, along the back and the sides of the neck.
+    fn kink(&self) -> f32 {
+        let across = self.stand;
+        let reach = (self.half * 0.6 / 10.0) as i32;
+        let line: Vec<glam::Vec3> = (-reach..=reach)
+            .filter_map(|k| self.at(k as f32 * 10.0, across))
+            .collect();
+        assert!(line.len() > 12, "the fold line has {} places", line.len());
+        line.windows(3)
+            .map(|w| (w[1] - w[0]).angle_between(w[2] - w[1]).to_degrees())
+            .fold(0.0, f32::max)
+    }
+
+    /// The most that the collar's outer edge stands off the cloth of the garment, m.
+    fn off_the_cloth(&self) -> f32 {
+        let mut most: f32 = 0.0;
+        for k in 0..=(self.half / 10.0) as i32 {
+            for along in [k as f32 * 10.0, k as f32 * -10.0] {
+                // The last place of the pattern on the way out.
+                let outer = (30..=90)
+                    .rev()
+                    .find_map(|across| self.at(along, across as f32));
+                let Some(p) = outer else { continue };
+                let near = self
+                    .garment
+                    .iter()
+                    .map(|&[a, b, c]| nearest(p, a, b, c))
+                    .fold(f32::MAX, f32::min);
+                most = most.max(near);
+            }
+        }
+        most
+    }
+}
+
+/// The distance from `p` to the triangle `a`, `b`, `c`.
+fn nearest(p: glam::Vec3, a: glam::Vec3, b: glam::Vec3, c: glam::Vec3) -> f32 {
+    let normal = (b - a).cross(c - a).normalize_or_zero();
+    let on = p - normal * (p - a).dot(normal);
+    let inside = [(a, b), (b, c), (c, a)]
+        .iter()
+        .all(|&(from, to)| (to - from).cross(on - from).dot(normal) >= 0.0);
+    if inside {
+        return p.distance(on);
+    }
+    [(a, b), (b, c), (c, a)]
+        .iter()
+        .map(|&(from, to)| {
+            let t = ((p - from).dot(to - from) / (to - from).length_squared()).clamp(0.0, 1.0);
+            p.distance(from.lerp(to, t))
+        })
+        .fold(f32::MAX, f32::min)
+}
+
 /// Sews the design on the body of `body` and settles it: at rest with every seam closed (under
 /// 1 mm), no vertex inside the body, and the pieces named `band` at the waist line. It prints how
 /// far they slid from the start. (The pieces are named by their template keys.)
@@ -237,18 +372,19 @@ fn rests(
         .fold(f64::MAX, f64::min);
     let lowest = solver.x.iter().map(|p| p.y).fold(f32::MAX, f32::min);
     dump(engine, &solver, label);
-    // The collar as it is laid: no vertex inside the body.
+    // The collar as it is laid.
     if let Some(leaf) = toile_sim::CollarLeaf::new(solver.setup(), |p| engine.worn(p)) {
-        let inside = leaf
-            .lay(&solver.x)
-            .iter()
-            .map(|p| shape.distance(p.as_dvec3()))
-            .fold(f64::MAX, f64::min);
+        let collar = Laid::new(engine, &solver, &leaf);
+        let [apart, turn, off] = [collar.lopsided(), collar.kink(), collar.off_the_cloth()];
         println!(
-            "{label}: the laid collar is nearest to the body at {:.2} mm",
-            inside * 1e3
+            "{label}: the laid collar: left and right {:.1} mm apart, its fold line turns {turn:.0}° at most, {:.1} mm off the garment at most",
+            apart * 1e3,
+            off * 1e3
         );
-        assert!(inside > 0.0, "{label}: the collar is inside the body");
+        // Both sides alike, no kink along the fold, and it lies on the garment.
+        assert!(apart < 0.015, "{label}: left and right are {apart} m apart");
+        assert!(turn < 22.0, "{label}: the fold line turns {turn}°");
+        assert!(off < 0.015, "{label}: it stands {off} m off the garment");
     }
     let mut slides = String::new();
     for (b, start) in band.iter().zip(start) {
@@ -377,6 +513,54 @@ fn the_mens_jacket_m_rests() {
 #[test]
 fn the_mens_jacket_xl_rests() {
     jacket("vn-men", "XL", "plain");
+}
+
+/// The pieces of each gorge seam, one on each side of the body.
+const GORGE: [[&str; 2]; 2] = [
+    ["lapelFrontLeft", "tailoredCollar"],
+    ["lapelFrontRight", "tailoredCollar"],
+];
+
+/// The drape sews the collar round the neck only: its gorge, the seams to the turned part of the
+/// lapels, is left open (the collar is laid along the lapels afterwards).
+#[test]
+fn free_gorge_takes_the_seams_of_the_gorge_and_no_others() {
+    let engine = design(
+        "jacket",
+        DesignSize::Chart {
+            chart: "vn-women".into(),
+            size: "M".into(),
+        },
+        &[("shaping", OptionValue::Choice("princess".into()))],
+    );
+    let avatar = Avatar::new(engine.mannequin());
+    let meshes: Vec<_> = mesh_inputs(&engine)
+        .into_iter()
+        .map(|(id, input)| (id, mesh(&input).unwrap()))
+        .collect();
+    let pieces: Vec<ClothPiece<'_>> = meshes
+        .iter()
+        .filter_map(|(id, mesh)| ClothPiece::placed_in(&engine, *id, mesh, 1, &avatar))
+        .collect();
+    let all = cloth_seams(&engine, &pieces);
+    let mut seams = all.clone();
+    toile_sim::sew::free_gorge(&engine, &pieces, &mut seams);
+    let name = |i: usize| {
+        let piece = engine.piece(pieces[i].piece).unwrap();
+        piece.name().to_owned()
+    };
+    let mut removed: Vec<[String; 2]> = all
+        .iter()
+        .filter(|s| !seams.contains(s))
+        .map(|s| {
+            let mut pair = [name(s.a.piece), name(s.b.piece)];
+            pair.sort();
+            pair
+        })
+        .collect();
+    removed.sort();
+    // One on each side of the body; the neck's seams of the collar stay.
+    assert_eq!(removed, GORGE.map(|p| p.map(str::to_owned)), "{removed:?}");
 }
 
 /// Hips far wider than the waist: the side seam flares as far as they need, and no further.

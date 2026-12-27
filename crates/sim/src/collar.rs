@@ -58,6 +58,10 @@ const BEND_OUTER: f64 = 150.0;
 /// has gone to nothing: it goes down round the side of the neck into the gorge.
 const STAND_TO: f32 = 0.3;
 const STAND_END: f32 = 0.72;
+/// The least a face of the cloth agrees with the body's direction under it (the cosine) for a
+/// tailored collar to lie by the face's own.
+const FOLD: f32 = 0.5;
+
 /// How far off the neck the top of the stand is, m.
 const HUG: f32 = 0.006;
 /// How far out the collar rolls over at the top of its stand, and how much a flat part of it
@@ -686,8 +690,15 @@ impl CollarLeaf {
         let over = |own: &[[Vec3; 3]]| {
             let near = NearCloth::within(own, &neck, depth + 0.03);
             let surface = |p: Vec3| {
-                near.surface(p, 0.04)
-                    .map(|(q, n)| (q, if n.dot(out(q)) < 0.0 { -n } else { n }))
+                near.surface(p, 0.04).map(|(q, n)| {
+                    let n = if n.dot(out(q)) < 0.0 { -n } else { n };
+                    // A face that turns far from the body under it takes the body's direction.
+                    let body = self.skin.as_ref().map(|b| b.obstacle(q).truncate());
+                    match body {
+                        Some(body) if body != Vec3::ZERO && n.dot(body) < FOLD => (q, body),
+                        _ => (q, n),
+                    }
+                })
             };
             // How far `p` must go along the cloth's normal to be `gap` over it.
             let short = |p: Vec3, gap: f32| {
@@ -695,7 +706,17 @@ impl CollarLeaf {
                     n * (gap - (p - q).dot(n)).clamp(0.0, 0.02)
                 })
             };
-            // The way of the fall: square to the edge, over the cloth, evened.
+            // The body's direction at `p`. The fall goes over the cloth, but steers by the
+            // body, which is smooth: a vertex of the cloth that stands proud, or a fold, would
+            // turn the fall of one side away, or stop it.
+            let upward = |p: Vec3| {
+                self.skin
+                    .as_ref()
+                    .map(|body| body.obstacle(p).truncate())
+                    .filter(|n| *n != Vec3::ZERO)
+                    .unwrap_or_else(|| out(p))
+            };
+            // The way of the fall: square to the edge, over the body, evened.
             let on_line = |k: f32| {
                 let k = k.clamp(0.0, (rows - 1) as f32 - 1e-3);
                 neck[k as usize].lerp(neck[k as usize + 1], k - k.floor())
@@ -705,8 +726,7 @@ impl CollarLeaf {
                     let along = (on_line(k as f32 + SQUARE / ROW)
                         - on_line(k as f32 - SQUARE / ROW))
                     .normalize_or(Vec3::X);
-                    let normal = surface(neck[k]).map_or_else(|| out(neck[k]), |(_, n)| n);
-                    normal.cross(along).normalize_or(Vec3::NEG_Y)
+                    upward(neck[k]).cross(along).normalize_or(Vec3::NEG_Y)
                 })
                 .collect();
             for _ in 0..SMOOTH_WAYS {
@@ -725,7 +745,8 @@ impl CollarLeaf {
                     let mut at = neck[k];
                     for _ in 0..steps {
                         let mut to = at + dir * step;
-                        if let Some((q, n)) = surface(to) {
+                        if let Some((q, _)) = surface(to) {
+                            let n = upward(to);
                             to += n * (q + n * OVER - to).dot(n);
                             let level = (dir - n * dir.dot(n)).normalize_or(dir);
                             dir = dir.lerp(level, 0.4).normalize_or(dir);
@@ -1786,7 +1807,7 @@ mod smooth_tests {
         for (k, p) in straight.iter().enumerate() {
             assert!(p.distance(line(k)) < 1e-6, "{k}: {p}");
         }
-        let jag = |k: usize| Vec3::Y * if k % 2 == 0 { 0.003 } else { -0.003 };
+        let jag = |k: usize| Vec3::Y * if k.is_multiple_of(2) { 0.003 } else { -0.003 };
         let mut zigzag: Vec<Vec3> = (0..40).map(|k| line(k) + jag(k)).collect();
         smooth_curve(&mut zigzag, 30.0);
         for (k, p) in zigzag.iter().enumerate() {
