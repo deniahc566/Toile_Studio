@@ -683,11 +683,59 @@
    }
   },
   {
-   "name": "sideHem",
-   "value": "waistQuarter + 1 + sideFlare * max(0, hemQuarter - waistQuarter - 1)",
+   "name": "hipRoom",
+   "value": {"by": "fit", "fitted": 3, "regular": 5, "loose": 8},
    "source": {
     "ref": "assumed",
-    "note": "the side seam's width at the hem"
+    "note": "the jacket's girth over the hips, more than the body's"
+   }
+  },
+  {
+   "name": "hipNeed",
+   "value": "waist + (hip - waist) * min(1, belowWaist / hipDepth) + hipRoom",
+   "source": {
+    "ref": "assumed",
+    "note": "the girth that the jacket must have at the hip, or at its hem above the hip"
+   }
+  },
+  {
+   "name": "waistGap",
+   "value": {"by": "shaping", "princess": 3.2, "plain": 0},
+   "source": {
+    "ref": "assumed",
+    "note": "what the princess seams take out at the waist"
+   }
+  },
+  {
+   "name": "hemGap",
+   "value": {"by": "shaping", "princess": 1.2, "plain": 0},
+   "source": {
+    "ref": "assumed",
+    "note": "what the princess seams take out at the hem"
+   }
+  },
+  {
+   "name": "waistRound",
+   "value": "4 * waistQuarter + 5.4 - waistGap",
+   "source": {
+    "ref": "assumed",
+    "note": "the jacket's girth at the waist"
+   }
+  },
+  {
+   "name": "hemNeed",
+   "value": "waistRound + (hipNeed - waistRound) * max(1, belowWaist / hipDepth)",
+   "source": {
+    "ref": "assumed",
+    "note": "the side line goes through the girth at the hip and on to the hem"
+   }
+  },
+  {
+   "name": "sideHem",
+   "value": "max(waistQuarter + 1 + sideFlare * max(0, hemQuarter - waistQuarter - 1), (hemNeed + hemGap - 5.4) / 4)",
+   "source": {
+    "ref": "assumed",
+    "note": "the side seam's width at the hem: calm, but never less than the hips need"
    }
   }
  ],

@@ -379,6 +379,32 @@ fn the_mens_jacket_xl_rests() {
     jacket("vn-men", "XL", "plain");
 }
 
+/// Hips far wider than the waist: the side seam flares as far as they need, and no further.
+#[test]
+fn the_jacket_rests_on_wide_hips() {
+    let engine = design(
+        "jacket",
+        DesignSize::Body {
+            measurements: Measurements {
+                waist: 70.0,
+                hip: 122.0,
+                thigh: 66.0,
+                ..design(
+                    "jacket",
+                    DesignSize::Chart {
+                        chart: "vn-women".into(),
+                        size: "M".into(),
+                    },
+                    &[],
+                )
+                .mannequin()
+            },
+        },
+        &[],
+    );
+    rests(&engine, engine.mannequin(), 13, "jacket wide hips", &[]);
+}
+
 /// The finer cloth of a final picture goes on from the drape: the jacket stays where it is.
 fn keeps(chart: &str, size: &str) {
     let mut engine = design(

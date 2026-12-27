@@ -2526,6 +2526,91 @@ fn the_jacket_takes_no_lining_yet() {
     );
 }
 
+/// v2 ticket 35: the jacket goes round the hips. At the hip level, or at the hem of a jacket
+/// that ends above it, its girth is the body's there and an ease more (3, 5 and 8 cm by fit,
+/// assumed), for women and men and for bodies with hips far wider than the waist.
+#[test]
+fn the_jacket_goes_round_the_hips() {
+    let template = crate::template::template("jacket").unwrap();
+    let of = |chart: &str, size: &str| {
+        size_chart(chart).unwrap().measurements(size).unwrap()
+    };
+    let mut bodies = Vec::new();
+    for chart in ["vn-women", "vn-men"] {
+        for size in ["S", "M", "L", "XL"] {
+            bodies.push((format!("{chart} {size}"), of(chart, size)));
+        }
+    }
+    for (chart, waist, hip) in [
+        ("vn-women", 70.0, 122.0),
+        ("vn-women", 62.0, 110.0),
+        ("vn-men", 72.0, 115.0),
+    ] {
+        let mut body = of(chart, "M");
+        (body.waist, body.hip) = (waist, hip);
+        bodies.push((format!("{chart} {waist}/{hip}"), body));
+    }
+    let mut narrow = Vec::new();
+    for (name, body) in &bodies {
+        for (fit, ease) in [("fitted", 3.0), ("regular", 5.0), ("loose", 8.0)] {
+            for shaping in ["princess", "plain"] {
+                for below in [12.0, 18.0, 24.0] {
+                    let options = BTreeMap::from([
+                        ("fit".to_owned(), choice(fit)),
+                        ("shaping".to_owned(), choice(shaping)),
+                        ("belowWaist".to_owned(), OptionValue::Number(below)),
+                    ]);
+                    let drafted = draft(template, body, options, None).unwrap().0;
+                    // A point of a drawn piece, cm.
+                    let at = |piece: &str, point: &str| {
+                        let piece = drafted
+                            .pieces
+                            .iter()
+                            .find(|p| !p.mirror && p.piece.eq_ignore_ascii_case(piece))
+                            .unwrap_or_else(|| panic!("no {piece}"));
+                        let (_, at) = piece.points.iter().find(|(n, _)| n == point).unwrap();
+                        (at.x / 10.0, at.y / 10.0)
+                    };
+                    let front = if shaping == "princess" {
+                        "lapelCentreFront"
+                    } else {
+                        "lapelFront"
+                    };
+                    let side = if shaping == "princess" {
+                        "sideFront"
+                    } else {
+                        front
+                    };
+                    // The center front is the overlap (2 cm) inside the front edge.
+                    let middle = at(front, "V").0 + 2.0;
+                    let hem = at("back", "Hb").0 - at("back", "Bh").0 + at(side, "Hf").0 - middle;
+                    let waist = at("back", "Wb").0 - at("back", "Bw").0 + at(side, "Wf").0 - middle;
+                    let (hem, waist) = if shaping == "princess" {
+                        (
+                            hem - (at(side, "Hs1").0 - at(front, "Hc1").0),
+                            waist - (at(side, "Ws").0 - at(front, "Wc").0),
+                        )
+                    } else {
+                        (hem, waist)
+                    };
+                    // Twice: both sides of the body.
+                    let (hem, waist) = (2.0 * hem, 2.0 * waist);
+                    let depth = body.hip / 5.0 + 1.0;
+                    let level = (below / depth).min(1.0);
+                    let there = waist + (hem - waist) * (depth / below).min(1.0);
+                    let needed = body.waist + (body.hip - body.waist) * level + ease;
+                    if there < needed - 0.05 {
+                        narrow.push(format!(
+                            "{name} {fit} {shaping} {below}: {there:.1} of {needed:.1} cm"
+                        ));
+                    }
+                }
+            }
+        }
+    }
+    assert!(narrow.is_empty(), "{} too narrow:\n{}", narrow.len(), narrow.join("\n"));
+}
+
 /// Drafts `template` in `size` with every choice and, together, every number at each of its ends
 /// (which may depend on the choices and the measurements).
 fn draft_at_every_end(template: &str, size: &DesignSize) -> usize {
