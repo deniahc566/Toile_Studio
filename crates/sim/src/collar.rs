@@ -49,6 +49,8 @@ const SQUARE: f32 = 0.03;
 /// How often the sewn edge and the rows are evened, and the way each row sets out.
 const SMOOTH_ROWS: usize = 8;
 const SMOOTH_WAYS: usize = 60;
+const SMOOTH_LINE: usize = 14;
+const SMOOTH_COLLAR: usize = 40;
 /// The share of half the sewn edge (from the center back) where the stand is whole, and where it
 /// has gone to nothing: it goes down round the side of the neck into the gorge.
 const STAND_TO: f32 = 0.25;
@@ -637,7 +639,9 @@ impl CollarLeaf {
                 (at_length(&folded, s) + at_length(&folded, -s) * mirror) / 2.0
             })
             .collect();
-        for _ in 0..SMOOTH_ROWS {
+        // The edge turns sharply where the gorge begins: strongly evened, so that rows do not
+        // cross there.
+        for _ in 0..SMOOTH_LINE {
             let was = around.clone();
             for k in 1..rows - 1 {
                 around[k] = (was[k - 1] + was[k] * 2.0 + was[k + 1]) / 4.0;
@@ -693,21 +697,39 @@ impl CollarLeaf {
                     .collect()
             })
             .collect();
-        for _ in 0..SMOOTH_ROWS {
-            let was = laid_rows.clone();
-            for k in 1..rows - 1 {
-                for j in 1..=steps {
-                    laid_rows[k][j] = (was[k - 1][j] + was[k][j] * 2.0 + was[k + 1][j]) / 4.0;
+        // A tailored collar is stiff: its rows are evened strongly, then come out of the cloth,
+        // by as much as the rows beside them do, and are evened again.
+        let even = |rows_of: &mut Vec<Vec<Vec3>>, passes: usize| {
+            for _ in 0..passes {
+                let was = rows_of.clone();
+                for k in 1..rows - 1 {
+                    for j in 1..=steps {
+                        rows_of[k][j] =
+                            (was[k - 1][j] + was[k][j] * 2.0 + was[k + 1][j]) / 4.0;
+                    }
                 }
             }
-        }
-        for row in &mut laid_rows {
-            for p in row.iter_mut().skip(1) {
-                if let Some((q, n)) = surface(*p) {
-                    *p += n * (OVER - (*p - q).dot(n)).max(0.0);
-                }
+        };
+        even(&mut laid_rows, SMOOTH_COLLAR);
+        let mut lifts: Vec<Vec<Vec3>> = laid_rows
+            .iter()
+            .map(|row| {
+                row.iter()
+                    .map(|&p| {
+                        surface(p).map_or(Vec3::ZERO, |(q, n)| {
+                            n * (OVER - (p - q).dot(n)).clamp(0.0, 0.02)
+                        })
+                    })
+                    .collect()
+            })
+            .collect();
+        even(&mut lifts, SMOOTH_ROWS);
+        for (row, lift) in laid_rows.iter_mut().zip(&lifts) {
+            for (p, up) in row.iter_mut().zip(lift).skip(1) {
+                *p += *up;
             }
         }
+        even(&mut laid_rows, SMOOTH_ROWS);
         let smoothstep = |t: f32| {
             let t = t.clamp(0.0, 1.0);
             t * t * (3.0 - 2.0 * t)
