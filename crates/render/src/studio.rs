@@ -363,6 +363,7 @@ impl Studio {
                 studio: Some(&studio_layout),
                 shade: true,
                 ground: "backdrop_fs",
+                ground_behind: true,
             },
         );
         let depth_shader = module(
@@ -379,6 +380,7 @@ impl Studio {
                 studio: None,
                 shade: false,
                 ground: "ground_fs",
+                ground_behind: false,
             },
         );
         let texture = |label: &str, [width, height]: [u32; 2], format, usage| {
@@ -568,6 +570,7 @@ impl Studio {
                     studio,
                     shade,
                     ground: "",
+                    ground_behind: false,
                 },
                 &renderer.layouts.frame,
                 DEPTH_FORMAT,

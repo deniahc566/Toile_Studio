@@ -16,6 +16,9 @@ pub(crate) struct Config<'a> {
     pub(crate) shade: bool,
     /// The ground's fragment stage.
     pub(crate) ground: &'static str,
+    /// The ground is drawn last, behind all that is drawn: a final picture's floor shade. Its
+    /// alpha then does not count as the figure's where the person's cards are blended.
+    pub(crate) ground_behind: bool,
 }
 
 /// The bind group layouts of the meshes.
@@ -43,6 +46,8 @@ pub(crate) struct Passes {
     pub(crate) fit: wgpu::RenderPipeline,
     /// With fragment stages. Without (a shadow map), what only paints over the cloth is not drawn.
     pub(crate) shaded: bool,
+    /// `ground` is drawn after all else ([`Config::ground_behind`]).
+    pub(crate) ground_behind: bool,
 }
 
 impl Passes {
@@ -73,6 +78,20 @@ impl Passes {
             count: config.samples,
             ..Default::default()
         };
+        // Destination over: what is drawn stays in front.
+        const BEHIND: wgpu::BlendComponent = wgpu::BlendComponent {
+            src_factor: wgpu::BlendFactor::OneMinusDstAlpha,
+            dst_factor: wgpu::BlendFactor::One,
+            operation: wgpu::BlendOperation::Add,
+        };
+        let ground_targets = [Some(wgpu::ColorTargetState {
+            format,
+            blend: config.ground_behind.then_some(wgpu::BlendState {
+                color: BEHIND,
+                alpha: BEHIND,
+            }),
+            write_mask: wgpu::ColorWrites::ALL,
+        })];
 
         let ground_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("viewport ground"),
@@ -84,7 +103,8 @@ impl Passes {
                 buffers: &[],
             },
             primitive: wgpu::PrimitiveState::default(),
-            // Behind everything, and it does not write depth: meshes always draw over it.
+            // Behind everything, and it does not write depth: meshes drawn after it cover it, and
+            // one drawn last is blended behind them.
             depth_stencil: Some(wgpu::DepthStencilState {
                 format: DEPTH_FORMAT,
                 depth_write_enabled: Some(false),
@@ -97,7 +117,7 @@ impl Passes {
                 module: shader,
                 entry_point: Some(config.ground),
                 compilation_options: Default::default(),
-                targets: &targets,
+                targets: &ground_targets,
             }),
             multiview_mask: None,
             cache: None,
@@ -286,6 +306,7 @@ impl Passes {
 
         Self {
             shaded: config.shade,
+            ground_behind: config.ground_behind,
             ground: ground_pipeline,
             mesh: mesh_pipeline,
             cloth: cloth_pipeline,

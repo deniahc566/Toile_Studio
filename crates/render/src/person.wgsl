@@ -138,10 +138,13 @@ fn skin_light(albedo: vec3<f32>, n: vec3<f32>, v: vec3<f32>, ao: f32, gloss: f32
     let f = fill_dir();
     let r = rim_dir();
     // Light goes farthest past the terminator in red: the look of light under the skin.
-    let wrap = vec3<f32>(0.27, 0.2, 0.17);
+    let wrap = vec3<f32>(0.34, 0.25, 0.21);
+    // And the edge of the shadow is warm: the light that went in and came out beside it.
+    let across = (dot(n, k) - 0.05) / 0.32;
+    let warm = vec3<f32>(0.05, 0.01, 0.0) * exp(-across * across);
     // Occlusion is warm: blood under the skin lights the creases.
     let occ = pow(vec3<f32>(ao), vec3<f32>(0.94, 1.0, 1.02));
-    let diffuse = key_color() * kv * wrap3(dot(n, k), wrap) * mix(vec3<f32>(1.0), occ, 0.55)
+    let diffuse = key_color() * kv * (wrap3(dot(n, k), wrap) + warm) * mix(vec3<f32>(1.0), occ, 0.55)
         + fill_color() * wrap3(dot(n, f), wrap) * occ
         + hemisphere(n) * occ;
     var color = albedo * diffuse;
@@ -212,14 +215,15 @@ fn eyes_fs(in: PersonOut, @builtin(front_facing) front: bool) -> @location(0) ve
     return vec4<f32>(tone(color), 1.0);
 }
 
-// Brows and lashes: cards over the skin, blended.
+// Brows and lashes: cards over the skin, premultiplied; `ON_TOP` (person.rs) says what of them
+// shows past the figure's outline.
 @fragment
 fn card_fs(in: PersonOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
     let detail = textureSample(image, image_sampler, in.uv);
     let n = facing_normal(in.normal, front);
     sample_light(in.world, n);
     let light = key_color() * key_visibility() * max((dot(n, key_dir()) + 0.5) / 1.5, 0.0) + hemisphere(n) * in.ao;
-    return vec4<f32>(tone(detail.rgb * light), detail.a);
+    return vec4<f32>(tone(detail.rgb * light) * detail.a, detail.a);
 }
 
 // Hair: Kajiya-Kay along the strands (the texture's v direction, per vertex), cut out through the

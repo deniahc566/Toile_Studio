@@ -5,7 +5,7 @@ made by `scripts/make-person.py`, `scripts/person_hair.py` and `make-person`.
 
 From MakeHuman's character assets: the base mesh, the body shapes (targets), the rig and its
 weights, the skins (`skin_young_asian_female_bare`, `skin_young_asian_male_bare`), the eyes, the
-eyebrows (`eyebrow008`, `eyebrow012`), the eyelashes (`eyelashes03`, `eyelashes01`) and the men's
+eyebrows (`eyebrow004`, `eyebrow012`), the eyelashes (`eyelashes03`, `eyelashes01`) and the men's
 shoes (`shoes04`).
 
 Toile's own: the hair (all three styles and their texture), the women's shoes, the changes to the

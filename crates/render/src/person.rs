@@ -196,6 +196,7 @@ impl PersonDraw {
                 studio: None,
                 shade: true,
                 ground: "",
+                ground_behind: false,
             },
             frame_layout,
             depth_format,
@@ -263,6 +264,23 @@ impl PersonDraw {
                 operation: wgpu::BlendOperation::Add,
             },
         };
+        // Blended by the alpha of what is drawn already. Where that is empty past the figure's
+        // outline (a final picture; a still without a background) a card leaves nothing there: a
+        // thin dark card was a pale wisp against a light background. Over an opaque background
+        // (the live view; a quick picture with a background color) this is a plain alpha blend,
+        // and a card's tip past the outline shows. The color comes premultiplied.
+        const ON_TOP: wgpu::BlendState = wgpu::BlendState {
+            color: wgpu::BlendComponent {
+                src_factor: wgpu::BlendFactor::DstAlpha,
+                dst_factor: wgpu::BlendFactor::OneMinusSrcAlpha,
+                operation: wgpu::BlendOperation::Add,
+            },
+            alpha: wgpu::BlendComponent {
+                src_factor: wgpu::BlendFactor::Zero,
+                dst_factor: wgpu::BlendFactor::One,
+                operation: wgpu::BlendOperation::Add,
+            },
+        };
         // One function for all five (a table): `blend`, over what is drawn, without a depth of
         // its own; `cut`, by the samples.
         const PIPELINES: [(&str, Option<wgpu::Face>, bool, bool); 5] = [
@@ -276,7 +294,7 @@ impl PersonDraw {
             let targets = [Some(wgpu::ColorTargetState {
                 format: config.format,
                 blend: if blend {
-                    Some(wgpu::BlendState::ALPHA_BLENDING)
+                    Some(ON_TOP)
                 } else {
                     (cut && config.samples > 1).then_some(CUT_BLEND)
                 },

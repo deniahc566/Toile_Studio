@@ -16,6 +16,9 @@ CAP_U = (0.003, 0.747)
 LOCK_U = (0.753, 0.872)
 WISP_U = (0.878, 0.998)
 CAP_TILES = 3
+# The cap's strands begin to thin this many times farther inside the hairline than their ends lie:
+# a hairline that grows out of the skin, not an edge.
+EDGE_REACH = 0.4
 
 # The hairline: (degrees from the face's middle toward the side, height over the eyes in metres).
 HAIRLINES = {
@@ -271,7 +274,7 @@ def cap(head, flow, thickness, ridges, seed, clip, rows=40, columns=33, thin=Non
         u = CAP_U[0] + (CAP_U[1] - CAP_U[0]) * np.arange(columns) / (columns - 1)
         u = np.broadcast_to(u, a.shape)
         # v: 0 at the pole, 1 at the hairline, whatever the way there.
-        v = a / np.maximum(a + np.maximum(inside, 0), 1e-6)
+        v = a / np.maximum(a + EDGE_REACH * np.maximum(inside, 0), 1e-6)
         # Away from the hairline the strands stay whole: the distance to the line has creases,
         # and the thinning end of the texture would show them.
         v = np.minimum(v, 1 - 0.16 * smoothstep(0.3 * fade, fade, inside))
@@ -479,8 +482,8 @@ def short_cut(head, clip):
         front = smoothstep(0.2, 0.75, d[..., 2])
         # The parting, on one side of the top.
         part = np.exp(-(((d[..., 0] - 0.45) / 0.05) ** 2)) * smoothstep(0.45, 0.65, d[..., 1])
-        full = 0.0014 + (0.0088 + 0.0062 * front) * up * (1 - 0.55 * part)
-        rise = smoothstep(0.0, 0.08 + 0.14 * front, inside)
+        full = 0.0014 + (0.0088 + 0.0042 * front) * up * (1 - 0.55 * part)
+        rise = smoothstep(0.0, 0.08 + 0.36 * front, inside) ** (1 + 0.5 * front)
         # Flat on the head well before the fade: nothing stands out over the ears.
         lain = 1 - smoothstep(0.0, 0.3, side_fade(d))
         return 0.0005 + (0.0007 * smoothstep(-0.01, 0.05, inside) + full * rise) * lain
@@ -489,10 +492,11 @@ def short_cut(head, clip):
     thin = lambda d: smoothstep(0.0, 0.9, side_fade(d))
 
     low = lambda q: (side_fade(unit(q - head.center)) - 0.74) * 0.05
-    hair = clip(cap(head, flow, thickness, 0.07, 31, clip, thin=thin, reach=0.995, fade=0.09), low)
+    hair = clip(cap(head, flow, thickness, 0.07, 31, clip, thin=thin, reach=0.995, fade=0.2), low)
     parts = [hair]
     rng = np.random.default_rng(43)
-    # Locks brushed back over the top: the grain of the cut. They begin inside the hairline.
+    # Locks brushed back over the top: the grain of the cut. They begin well inside the hairline:
+    # a lock's tip over the forehead reads as a tooth of a saw.
     made = 0
     for _ in range(4000):
         if made == 150:
@@ -501,7 +505,7 @@ def short_cut(head, clip):
         far = np.linspace(0.1, 2.9, 110)
         d = flow.direction(far, np.full_like(far, beta))
         # Where the way from the pole reaches the hairline, over the top.
-        out = np.flatnonzero((head.inside(d) < 0.02) & (far > 0.5))
+        out = np.flatnonzero((head.inside(d) < 0.2) & (far > 0.5))
         if not len(out):
             continue
         end = far[out[0]] * rng.uniform(0.6, 1.0)
@@ -509,7 +513,7 @@ def short_cut(head, clip):
         t = np.linspace(0, 1, 7)
         alpha = start + (end - start) * t
         d = flow.direction(alpha, beta + rng.uniform(-0.1, 0.1) * (t - 0.5))
-        if side_fade(d).max() > 0.2 or head.inside(d).min() < 0.008:
+        if side_fade(d).max() > 0.2 or head.inside(d).min() < 0.17:
             continue
         made += 1
         off = thickness(d, head.inside(d)) + 0.0002 + rng.uniform(0.0, 0.0011) * np.sin(np.pi * t)
@@ -545,10 +549,12 @@ def scalp(head, styles, where, known):
     n = np.interp(turn * 2048, np.arange(2048), fine) * 0.7 + np.interp(turn * 2048, np.arange(2048), coarse) * 0.5
     grain = rng.uniform(-1, 1, known.shape)
     if "short" in styles:
-        out = 0.9 * smoothstep(-0.03, 0.16, inside + 0.05 * n + 0.016 * grain)
+        front = smoothstep(0.3, 0.75, d[..., 2])
+        reach = 0.16 + 0.12 * front
+        out = 0.9 * smoothstep(-0.03, reach, inside + 0.05 * n + 0.016 * grain)
     else:
         face = smoothstep(0.1, 0.65, d[..., 2])
-        soft = smoothstep(-0.01, 0.3, inside + 0.05 * n + 0.016 * grain)
+        soft = smoothstep(-0.02, 0.4, inside + 0.05 * n + 0.016 * grain)
         out = 0.9 * (soft * face + smoothstep(-0.03, 0.16, inside + 0.05 * n + 0.016 * grain) * (1 - face))
         flow.part = 0.34
         out *= 1 - 0.45 * np.exp(-((parting(flow, d) / 0.02) ** 2)) * face
