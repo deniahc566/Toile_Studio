@@ -62,7 +62,6 @@ class Head:
             far = np.where(empty & have.any(0), (near * have).sum(0) / np.maximum(have.sum(0), 1), far)
             cover = np.where(far > 0, 1.0, 0.0)
         self.radius = far
-
     def cells(self, d):
         a = (np.arctan2(d[..., 0], d[..., 2]) + np.pi) / (2 * np.pi) * self.AZIMUTHS
         e = (np.arcsin(np.clip(d[..., 1], -1, 1)) + np.pi / 2) / np.pi * (self.ELEVATIONS - 1)
@@ -202,7 +201,7 @@ def swept_into(head, hair, pole, tie, ring, seed):
     t = np.linspace(0, 1, rows)[:, None]
     # Shorter at the sides (a lock that leaves the head there shows as a strap) and under
     # (the nape is near).
-    reach = np.radians(58 - 16 * np.abs(np.cos(turn)) - 22 * np.maximum(-np.sin(turn), 0))
+    reach = np.radians(58 - 16 * np.abs(np.cos(turn)) - 34 * np.maximum(-np.sin(turn), 0))
     angle = reach + (np.radians(15) - reach) * t
     swirl = turn + 0.35 * (1 - t)
     side = e1 * np.cos(swirl)[..., None] + e2 * np.sin(swirl)[..., None]
@@ -214,13 +213,15 @@ def swept_into(head, hair, pole, tie, ring, seed):
     # The strip's strands, nine times around, there and back.
     u = 1 - np.abs((np.arange(columns) / 8) % 2 - 1)
     u = np.broadcast_to(u, p.shape[:2])
-    v = np.broadcast_to(0.02 + 0.82 * t + rng.uniform(0, 0.12, columns)[None, :], p.shape[:2])
+    # Far along the strip, where it is all hair, before the sheet leaves the head: half clear
+    # strands over the background under a bun were pale slivers.
+    along = np.interp(t, [0, 0.25, 0.5, 1], [0.02, 0.22, 0.86, 0.96])
+    v = np.broadcast_to(along + rng.uniform(0, 0.12, columns)[None, :] * (1 - t), p.shape[:2])
     return mesh(p.reshape(-1, 3), place(LOCK, u, v).reshape(-1, 2), grid_tris(rows, columns))
 
 
-def coil(center, axis, seed):
+def coil(center, axis):
     """A low bun: two locks twisted together and wound flat, on a core that shows no gap."""
-    rng = np.random.default_rng(seed)
     a = unit(np.asarray(axis, float))
     e2 = unit(np.array([0.0, 1.0, 0.0]) - a * a[1])
     e1 = np.cross(e2, a)
@@ -245,15 +246,6 @@ def coil(center, axis, seed):
         wind = 2 * np.pi * (3.4 * t + k / 2)
         path = line + (radial * np.cos(wind)[:, None] + a * np.sin(wind)[:, None]) * (0.42 * thick)[:, None]
         parts.append(tube(path, thick * 0.86, ROPE, twist=1.1, sides=9))
-    # A few hairs that left the coil.
-    for k in range(9):
-        start = rng.uniform(0, 2 * np.pi)
-        s = np.linspace(0, 1, 10)
-        q = start + rng.uniform(1.0, 2.2) * s
-        rad = rng.uniform(0.038, 0.050) + 0.006 * s**2
-        rise = rng.uniform(0.0, 0.018) + 0.006 * np.sin(np.pi * s)
-        path = center + (np.cos(q)[:, None] * e1 + np.sin(q)[:, None] * e2) * rad[:, None] + a * rise[:, None]
-        parts.append(ribbon(path, path - center, 0.006, WISP, (0.05, 0.95), n=2))
     return join(*parts)
 
 
@@ -317,6 +309,22 @@ def main_piece(m):
     return {**m, "tris": m["tris"][keep], "uvt": m["uvt"][keep]}
 
 
+def welded(m, near=0.0015):
+    """The points of the mesh that nearly meet (the two halves of a card at its seam) drawn to
+    one place, or a crack shows along the seam."""
+    p = m["p"]
+    group = np.arange(len(p))
+    for start in range(0, len(p), 500):
+        close = np.linalg.norm(p[start : start + 500, None] - p[None], axis=2) < near
+        group[start : start + 500] = close.argmax(1)
+    for _ in range(4):
+        group = group[group]
+    count = np.bincount(group, minlength=len(p))[:, None]
+    total = np.zeros_like(p)
+    np.add.at(total, group, p)
+    return {**m, "p": total[group] / count[group]}
+
+
 def rounder(head, m):
     """Each triangle cut in four, the new points as far from the head's middle as the ends of
     their edge (not on its chord): the card's outline is no longer a polygon."""
@@ -352,30 +360,51 @@ def lie_flat(head, m):
     front = smoothstep(0.55, 0.85, d[:, 2])
     # Pulled back hair lies close all over; the man's cut has its height on top.
     top = 0.035 if head.kind == "male" else 0.0065
-    limit = 0.0012 + top * np.maximum(smoothstep(-0.05, 0.5, d[:, 1]), front)
+    high = smoothstep(0.25, 0.8, d[:, 1])
+    if head.kind == "male":
+        # Short at the sides: no ledge of cards over the shaved temples.
+        high = smoothstep(0.3, 0.9, d[:, 1]) * (1 - 0.6 * smoothstep(0.55, 0.85, np.abs(d[:, 0])))
+    limit = 0.0012 + top * np.maximum(high, front)
     # And never under the scalp's skin, which would show through in flat patches. Where the
     # cards fade out they lie on the skin: their half clear strands, seen over the background
-    # beside the neck, were pale slivers. What is all but gone is cut away: the skin's paint
-    # carries the fade on.
-    gone = fade(d) if head.kind == "male" else nape(d)
+    # beside the neck, were pale slivers. (`cut` takes away what is all but gone.)
+    gone = card_gone(head, d)
     low = 0.0012 - 0.0008 * smoothstep(0.0, 0.35, gone)
     limit = np.maximum(limit * (1 - smoothstep(0.0, 0.35, gone)), low)
     m["p"] = head.center + d * np.clip(far, scalp + low, scalp + limit)[:, None]
-    keep = gone[m["tris"]].min(1) < 0.55
-    m["tris"], m["uvt"] = m["tris"][keep], m["uvt"][keep]
     return m
+
+
+def card_gone(head, d):
+    """How far the cards have faded out in the directions `d`. The man's go sooner beside the
+    temples and over the ears, where a half clear card stands out past the skull and showed
+    over the background as a pale patch: the skin's paint carries the fade there."""
+    if head.kind == "female":
+        return nape(d)
+    side = smoothstep(0.62, 0.82, np.abs(d[..., 0]))
+    # Over a good height, or the cards' end shows as a band.
+    ends = 0.9 * side * smoothstep(0.52, 0.1, d[..., 1])
+    return np.clip(np.maximum(fade(d) * (1 + 3 * side), ends), 0, 1)
+
+
+def cut(head, m):
+    """The cards without what has all but faded out."""
+    d = unit(m["p"][m["tris"]].mean(1) - head.center)
+    keep = card_gone(head, d) < (0.62 if head.kind == "male" else 0.45)
+    if head.kind == "male":
+        # Nor the cards that bridge the ears.
+        keep &= off_ears(head, m["p"][m["tris"]].mean(1)) > 0.7
+    return {**m, "tris": m["tris"][keep], "uvt": m["uvt"][keep]}
 
 
 def build(head, proxies, styles):
     """The hair of each style and the texture they share: (meshes, texture)."""
     name = CARDS[head.kind]
     base = {key: proxies[name]["mesh"][key] for key in ("p", "uv", "tris", "uvt")}
-    base = main_piece(base)
+    base = welded(main_piece(base))
     if head.kind == "female":
-        base = pitch(head, base, 3.5)
-    base = lie_flat(head, base)
-    if head.kind == "female":
-        base = rounder(head, base)
+        base = pitch(head, base, 4.5)
+    base = lie_flat(head, rounder(head, base))
     image = texture(head, base, proxies[name]["texture"])
     # What the card covers before any fade: the stubble goes on where it thins.
     read = Sampler(proxies[name]["texture"].convert("RGBA").resize((SIZE, SIZE)), base)
@@ -383,6 +412,7 @@ def build(head, proxies, styles):
     head.cover = around(cover, 2)
     # The hair's own surface: the farthest card, not under the scalp.
     head.hair = around(np.maximum(far, head.radius + 0.001), 2)
+    base = cut(head, base)
     meshes = {}
     for style in styles:
         meshes[style] = STYLES[style](head, base)
@@ -398,7 +428,7 @@ def gathered_low(head, base):
     return join(
         base,
         swept_into(head, head.hair, pole, center, 0.026, 3),
-        coil(center, axis, 5),
+        coil(center, axis),
         baby_hairs(head, head.hair, head.cover, 7, 90),
     )
 
@@ -454,9 +484,9 @@ STYLES = {"bun": gathered_low, "ponytail": ponytail, "short": short_cut}
 # ---- The scalp under the hair -----------------------------------------------------------------
 
 
-def off_ears(head, where):
+def off_ears(head, where, size=1.0):
     """0 on the ears, 1 elsewhere: an oval about the middle of each ear."""
-    apart = np.hypot((where[..., 1] - head.ear[1]) / 0.026, (where[..., 2] - head.ear[2]) / 0.017)
+    apart = np.hypot((where[..., 1] - head.ear[1]) / 0.026, (where[..., 2] - head.ear[2]) / 0.017) / size
     return np.where(np.abs(where[..., 0]) > 0.05, smoothstep(0.85, 1.1, apart), 1.0)
 
 
@@ -470,18 +500,26 @@ def scalp(head, where, known):
     value = np.zeros(known.shape)
     value[near] = head.look(cover, d[near])
     # A grain about 2 mm coarse: a finer one does not show, and the skin's file doubles.
-    coarse = np.random.default_rng(9).uniform(-1, 1, (known.shape[0] // 5, known.shape[1] // 5))
+    coarse = np.random.default_rng(9).uniform(-1, 1, (known.shape[0] // 4, known.shape[1] // 4))
     grain = np.asarray(Image.fromarray(coarse.astype(np.float32), "F").resize(known.shape[::-1], Image.BILINEAR), float)
     out = smoothstep(0.35, 1.0, value + 0.12 * grain) * 0.85
     if head.kind == "male":
         # The stubble of the fade, under where the cards thin out.
         low = fade(d)
         stubble = smoothstep(0.3, 0.8, head.look(around(head.cover, 6), d))
-        thin = smoothstep(-0.25, -0.72, d[..., 1])
-        out = np.maximum(out * (1 - 0.3 * low), stubble * low**0.3 * (0.8 - 0.65 * thin))
-        out *= 1 - smoothstep(-0.45, -0.74, d[..., 1] + 0.05 * grain) * (d[..., 2] < 0.2)
-        out = out * (0.86 + 0.14 * grain) * near
+        # Gone before the card's lower edge and the seam of the texture, or either shows as
+        # a level line.
+        thin = smoothstep(-0.08, -0.46, d[..., 1] + 0.04 * grain)
+        # As dark as the cards where they end, so that no band shows there.
+        dense = smoothstep(0.0, 0.2, card_gone(head, d)) * (1 - 0.3 * smoothstep(0.15, 0.75, low))
+        out = np.maximum(out * (1 - 0.15 * low), stubble * dense) * (1 - thin)
+        out = out * (0.93 + 0.07 * grain) * near
     out *= off_ears(head, where)
+    # The head's part of the skin's texture ends at the nape, and the paint with it: it thins
+    # out over 2.5 cm above that seam, or the seam shows as a level line.
+    back = known & (np.abs(where[..., 0]) < 0.03) & (where[..., 2] < head.center[2] - 0.035)
+    above = where[..., 1] - np.percentile(where[..., 1][back], 1) + 0.006 * grain
+    out *= 1 - smoothstep(0.0, -0.4, d[..., 2]) * (1 - smoothstep(0.0, 0.018, above))
     out[~near] = 0
     return out
 
@@ -489,7 +527,7 @@ def scalp(head, where, known):
 def fade(d):
     """1 where the man's cut is faded to the skin: low at the sides and the nape."""
     front = smoothstep(0.45, 0.8, d[..., 2])
-    return smoothstep(0.16, -0.68, d[..., 1]) * (1 - front)
+    return smoothstep(0.34, -0.72, d[..., 1]) * (1 - front)
 
 
 def nape(d):
@@ -551,15 +589,19 @@ def texture(head, m, source):
     read = ~np.isnan(where[:, :, 0])
     solid = read & (alpha > 0.5)
     low, high = np.percentile(light[solid], [3, 98])
-    tone = np.clip((light - low) / (high - low), 0, 1) ** 1.3 * 0.85
+    # The source's bright streaks, at full strength, read as thin patches on the crown.
+    tone = np.clip((light - low) / (high - low), 0, 1) ** 1.3 * (0.75 if head.kind == "female" else 0.68)
     wide = Image.fromarray(read.astype(np.uint8) * 255).filter(ImageFilter.MaxFilter(5))
     alpha *= np.asarray(wide) / 255
     place_of = np.nan_to_num(where)
     d = unit(place_of - head.center)
     grain = np.random.default_rng(4).uniform(0, 1, alpha.shape)
-    gone = np.where(read, fade(d) if head.kind == "male" else nape(d), 0.0)
-    alpha *= np.clip(1.1 - 1.1 * gone + 0.6 * (grain - 0.5) * smoothstep(0.0, 0.3, gone), 0, 1)
-    alpha *= np.where(read, off_ears(head, place_of), 1.0)
+    gone = np.where(read, card_gone(head, d), 0.0)
+    # Gone before the cards end (`cut`).
+    fast = 1.6 if head.kind == "male" else 2.4
+    alpha *= np.clip(1.05 - fast * gone + 0.4 * (grain - 0.5) * smoothstep(0.0, 0.3, gone), 0, 1)
+    # (Hers a little wider: her cards pass behind the ears, and their corners stood out there.)
+    alpha *= np.where(read, off_ears(head, place_of, 1.35 if head.kind == "female" else 1.0), 1.0)
     rgb = color(tone)
     if head.kind == "female":
         for box, (strip, a) in zip((ROPE, LOCK, WISP), made_strands()):
@@ -572,14 +614,6 @@ def texture(head, m, source):
     rgb[alpha < 0.03] = color(np.array(0.25))
     out = np.concatenate([rgb, alpha[:, :, None]], -1)
     return Image.fromarray((np.clip(out, 0, 1) * 255 + 0.5).astype(np.uint8), "RGBA")
-
-
-def noise(n, seed, smooth=1):
-    """`n` values around a circle in [-1, 1]."""
-    v = np.random.default_rng(seed).uniform(-1, 1, n)
-    for _ in range(smooth):
-        v = 0.25 * np.roll(v, 1) + 0.5 * v + 0.25 * np.roll(v, -1)
-    return v / np.abs(v).max()
 
 
 def strand_layer(size, strands, seed, width, length, wave, soft_sides=0.0, light=(0.0, 1.0)):
@@ -632,12 +666,12 @@ def made_strands():
             alpha = cover * (smoothstep(0.0, 0.12, v) * (1 - smoothstep(0.7, 1.0, v)))[:, None]
             out.append((tone, alpha))
             continue
-        body_c, body_t = strand_layer((w, h), 120, 4, (1.0, 2.6), ((-0.1, 0.1), (0.9, 1.1)), (0.5, 2.5), light=(0.1, 0.6))
-        fine_c, fine_t = strand_layer((w, h), 170, 5, (0.5, 1.1), ((-0.1, 0.5), (0.5, 1.1)), (0.5, 3.0), light=(0.3, 0.9))
+        body_c, body_t = strand_layer((w, h), 160, 4, (0.8, 1.8), ((-0.1, 0.1), (0.9, 1.1)), (0.5, 2.5), light=(0.1, 0.6))
+        fine_c, fine_t = strand_layer((w, h), 260, 5, (0.5, 1.1), ((-0.1, 0.5), (0.5, 1.1)), (0.5, 3.0), light=(0.3, 0.9))
         tone = body_t * body_c + 0.2 * (1 - body_c)
         tone = tone * (1 - 0.7 * fine_c) + fine_t * 0.7 * fine_c
         if kind == "rope":
-            out.append((np.clip((tone - 0.3) * 1.7 + 0.34, 0, 1), np.ones((h, w))))
+            out.append((np.clip((tone - 0.3) * 1.15 + 0.25, 0, 1), np.ones((h, w))))
             continue
         sheet_c, sheet_t = strand_layer((w, h), 150, 8, (0.7, 1.6), ((0.0, 0.6), (0.9, 1.1)), (0.3, 2.0), light=(0.1, 0.75))
         tone = sheet_t * sheet_c + 0.3 * (1 - sheet_c)

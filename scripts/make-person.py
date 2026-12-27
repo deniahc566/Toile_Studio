@@ -1417,10 +1417,15 @@ def person(base, kind, spec, out):
     # The hair, of the head's own shape.
     ear = sum(np.linalg.norm(base.target(f"ears/{side}-ear-scale-incr"), axis=1) for side in "lr")[:BODY]
     of_head = base.weights[:, base.subtree("neck01")].sum(1)[:BODY] > 0.5
-    on_head = (of_head & (ear < 0.25 * ear.max()))[quads].all(1)
+    # Without the ears, by an oval about each: they would make the head there as wide as they are.
+    ear_at = body[of_head & (ear > 0.85 * ear.max()) & (body[:, 0] > 0)].mean(0)
+    on_head = of_head[quads].all(1)
     head_tris = np.concatenate([quads[on_head][:, [0, 1, 2]], quads[on_head][:, [0, 2, 3]]])
+    near = body[head_tris].mean(1)
+    apart = np.hypot((near[:, 1] - ear_at[1]) / 0.036, (near[:, 2] - ear_at[2]) / 0.024)
+    head_tris = head_tris[(np.abs(near[:, 0]) < 0.05) | (apart > 1)]
     hair_head = person_hair.Head(body, head_tris, eye[1], kind)
-    hair_head.ear = body[of_head & (ear > 0.85 * ear.max()) & (body[:, 0] > 0)].mean(0)
+    hair_head.ear = ear_at
     card = person_hair.CARDS[kind]
     hairs, hair_texture = person_hair.build(
         hair_head,
