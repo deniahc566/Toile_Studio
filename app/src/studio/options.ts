@@ -10,7 +10,7 @@
 // point) and its detail's options; then the fabric and the trims of the selected pieces. Other
 // selected pieces have their fabric and trims only.
 import { withoutLinings } from '../pieces.js';
-import { detailName, detailOptions, setDetail, setDetailOption, setOption, shownDesign, templateText, maxLining, NEW_LINING, setLining } from '../design/design.js';
+import { detailName, detailOptions, setDetail, setDetailOption, setOption, setSize, shownDesign, templateText, maxLining, NEW_LINING, setLining } from '../design/design.js';
 import { partName, partOfSelection, partsOf, type Part, type PartKind } from '../design/parts.js';
 import { commonFabric, fabricTypeHeading, presetName } from '../fabric/fabric.js';
 import type { Command, DesignSnapshot, FabricPreset, OptionValue, PieceSnapshot, ProjectSnapshot, SizeChart } from '../generated/toile_web.js';
@@ -71,7 +71,7 @@ export function designOptions(host: OptionsHost, design: DesignSnapshot): Toolba
       value: size.size,
       items: chart.sizes.map((s) => ({ value: s, label: s })),
       onchange: (next) => {
-        if (next !== size.size) dispatch({ type: 'setDesignSize', design: design.id, size: { ...size, size: next } });
+        if (next !== size.size) dispatch(setSize(design, { ...size, size: next }));
       },
     });
   }

@@ -5,7 +5,7 @@
 //
 // The engine links the details to the main measurements (changeBody: a main measurement moves the
 // details that the user did not set; a detail is set and stays; resetBodyDetail links it again).
-import { shownDesign } from './design/design.js';
+import { setSize, shownDesign } from './design/design.js';
 import {
   changeBody,
   chartBody,
@@ -38,14 +38,14 @@ export function bodyDesign(project: ProjectSnapshot): DesignSnapshot | null {
 export function bodyCommand(project: ProjectSnapshot, measurements: Mannequin): Command {
   const design = bodyDesign(project);
   return design
-    ? { type: 'setDesignSize', design: design.id, size: { type: 'body', measurements } }
+    ? setSize(design, { type: 'body', measurements })
     : { type: 'setMannequin', mannequin: measurements };
 }
 
 /** The command that gives the body a size of a chart. */
 export function sizeCommand(project: ProjectSnapshot, chart: string, size: string): Command | null {
   const design = bodyDesign(project);
-  if (design) return { type: 'setDesignSize', design: design.id, size: { type: 'chart', chart, size } };
+  if (design) return setSize(design, { type: 'chart', chart, size });
   const body = chartBody(chart, size);
   return body ? { type: 'setMannequin', mannequin: body } : null;
 }

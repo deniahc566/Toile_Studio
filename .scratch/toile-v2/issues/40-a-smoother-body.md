@@ -25,7 +25,7 @@
 - Shoulder: the slimmer shoulder first drawn (the arm running out of the shoulder in one curve) left the upper back of a woven shirt in sharp folds, opened the turned hem and stretched a re-meshed piece. The trapezius and the deltoid are as before the ticket; only the folds are new. The outer corner still reads a little as a ball.
 - The dark band under the bust on a plus body, the jagged armpit and the hands.
 - A typed under-bust far smaller than the bust (under-bust 76 cm with bust 116 cm; no chart body) still gives a wedge-shaped bust, back included. The extra girth of the bust should go to the front.
-- Two drape tests fail (`cargo test --release -p toile-sim`; all others pass): the facing on layer 1 does not come to rest, and one end of a neck facing inside a T-shirt stands out at a shoulder (both below). No limit is changed for them.
+- The facing on layer 1 and one end of a neck facing inside a T-shirt failed with this body. Ticket 41 mends both, in the same change; the two paragraphs below say what was seen before it.
 
 **Limits moved (two, approved by the coordinator).** Both cases sit on their limit by chance: on the body before the ticket, the mirrored grid alone already takes them over it.
 

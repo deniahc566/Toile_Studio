@@ -60,7 +60,7 @@ describe('the home screen and the design editor (v2, ticket 03)', () => {
       ['Shift dress', false],
       ['Leggings', false],
       ['Waistcoat', false],
-      ['Collarless jacket', false],
+      ['Blazer', false],
       ['Sample bodice', false],
       ['Blank pattern', false],
     ]);

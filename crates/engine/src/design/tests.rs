@@ -293,6 +293,7 @@ fn a_change_of_the_recipe_makes_the_pieces_again_in_one_undo_step() {
         .apply(Command::SetDesignSize {
             design: id,
             size: size("XL"),
+            names: Default::default(),
         })
         .unwrap();
     assert_eq!(larger.undo.as_deref(), Some("undo.changeDesignSize"));
@@ -329,6 +330,7 @@ fn a_change_of_the_recipe_makes_the_pieces_again_in_one_undo_step() {
         .apply(Command::SetDesignSize {
             design: id,
             size: size("XL"),
+            names: Default::default(),
         })
         .unwrap();
     assert_eq!(same.revision, redone.revision);
@@ -345,6 +347,7 @@ fn the_body_kind_of_a_design_is_one_undo_step_and_drafts_the_pieces_for_the_man(
                 chart: "vn-men".into(),
                 size: "M".into(),
             },
+            names: Default::default(),
         })
         .unwrap();
     assert_eq!(man.undo.as_deref(), Some("undo.changeDesignSize"));
@@ -365,6 +368,7 @@ fn the_body_kind_of_a_design_is_one_undo_step_and_drafts_the_pieces_for_the_man(
                     ..body
                 },
             },
+            names: Default::default(),
         })
         .unwrap();
     let DesignSize::Body { measurements } = design(&own).size.clone().unwrap() else {
@@ -585,6 +589,7 @@ fn a_remake_keeps_the_print_and_the_logo_of_a_piece() {
         .apply(Command::SetDesignSize {
             design: id,
             size: size("L"),
+            names: Default::default(),
         })
         .unwrap();
     assert!(design(&snapshot).live);
@@ -614,6 +619,7 @@ fn an_edit_that_a_remake_would_undo_detaches_the_design_in_the_same_step() {
         .apply(Command::SetDesignSize {
             design: id,
             size: size("L"),
+            names: Default::default(),
         })
         .unwrap_err();
     assert_eq!(error, CommandError::DesignDetached);
@@ -648,6 +654,7 @@ fn an_edit_that_a_remake_would_undo_detaches_the_design_in_the_same_step() {
             .apply(Command::SetDesignSize {
                 design: DesignId(9999),
                 size: size("L"),
+                names: Default::default(),
             })
             .unwrap_err(),
         CommandError::DesignNotFound(DesignId(9999))
@@ -732,6 +739,7 @@ fn a_design_saves_its_recipe_and_opens_again() {
     let size_l = Command::SetDesignSize {
         design: id,
         size: size("L"),
+        names: Default::default(),
     };
     engine.apply(size_l.clone()).unwrap();
     again.apply(size_l).unwrap();
@@ -918,6 +926,7 @@ fn detaches_design_says_which_commands_leave_the_template() {
         Command::SetDesignSize {
             design: id,
             size: size("L"),
+            names: Default::default(),
         },
         Command::SetDesignDetail {
             design: id,
@@ -1084,6 +1093,7 @@ fn a_version_16_t_shirt_design_is_detached_and_records_its_sleeve_as_a_detail() 
             .apply(Command::SetDesignSize {
                 design: DesignId(12),
                 size: size("S"),
+                names: Default::default(),
             })
             .unwrap_err(),
         CommandError::DesignDetached
@@ -1241,6 +1251,7 @@ fn a_detail_is_applied_changed_and_removed_in_one_undo_step_each() {
         .apply(Command::SetDesignSize {
             design: id,
             size: size("XL"),
+            names: Default::default(),
         })
         .unwrap();
     assert_eq!(detail_number(&big, "armhole", "puffEase"), 7.0);
@@ -1641,6 +1652,7 @@ fn a_skirt_made_again_keeps_the_seams_of_its_darts() {
         .apply(Command::SetDesignSize {
             design: id,
             size: size("XL"),
+            names: Default::default(),
         })
         .unwrap();
     assert_eq!(origins(&engine), before);
@@ -2372,6 +2384,10 @@ fn the_waistcoats_back_is_cut_from_its_own_cloth() {
 }
 
 fn jacket(chart: &str, size: &str) -> Snapshot {
+    jacket_with(chart, size, Default::default()).snapshot()
+}
+
+fn jacket_with(chart: &str, size: &str, options: BTreeMap<String, OptionValue>) -> Engine {
     let mut engine = Engine::new();
     engine
         .apply(Command::NewProject { name: "P".into() })
@@ -2383,11 +2399,32 @@ fn jacket(chart: &str, size: &str) -> Snapshot {
                 chart: chart.into(),
                 size: size.into(),
             },
-            options: Default::default(),
+            options,
             names: names(),
         })
         .unwrap();
-    engine.snapshot()
+    engine
+}
+
+/// v2 ticket 35: a man's size takes the plain front, and its new pieces have the names that the
+/// command gives, not their template keys.
+#[test]
+fn the_pieces_that_a_mans_size_brings_have_their_names() {
+    let mut engine = jacket_with("vn-women", "M", BTreeMap::new());
+    let snapshot = engine.snapshot();
+    let design = snapshot.project.as_ref().unwrap().designs[0].id;
+    let snapshot = engine
+        .apply(Command::SetDesignSize {
+            design,
+            size: DesignSize::Chart {
+                chart: "vn-men".into(),
+                size: "M".into(),
+            },
+            names: BTreeMap::from([("lapelPlainFrontLeft".into(), "Left front".into())]),
+        })
+        .unwrap();
+    let pieces = &snapshot.project.as_ref().unwrap().pieces;
+    assert!(pieces.iter().any(|piece| piece.name == "Left front"));
 }
 
 /// v2 ticket 35, step 2: the jacket's two-piece sleeve fits its armhole and itself at every
@@ -2395,9 +2432,18 @@ fn jacket(chart: &str, size: &str) -> Snapshot {
 /// most 7 mm shorter and 25 mm longer than its part of the armhole.
 #[test]
 fn the_jackets_sleeve_fits_its_armhole() {
-    for (chart, pieces) in [("vn-women", 12), ("vn-men", 10)] {
+    let collarless = BTreeMap::from([(
+        "neckline".to_owned(),
+        OptionValue::Choice("collarless".to_owned()),
+    )]);
+    for (chart, options, pieces) in [
+        ("vn-women", BTreeMap::new(), 17),
+        ("vn-men", BTreeMap::new(), 15),
+        ("vn-women", collarless.clone(), 12),
+        ("vn-men", collarless, 10),
+    ] {
         for size in ["S", "M", "L", "XL"] {
-            let snapshot = jacket(chart, size);
+            let snapshot = jacket_with(chart, size, options.clone()).snapshot();
             let project = snapshot.project.as_ref().unwrap();
             assert_eq!(project.pieces.len(), pieces, "{chart} {size}");
             // The pieces are named by their template keys.
@@ -2438,6 +2484,37 @@ fn the_jackets_sleeve_fits_its_armhole() {
     }
 }
 
+/// v2 ticket 35: a jacket saved before the option `neckline` (file version 29) keeps no collar
+/// when its size changes.
+#[test]
+fn a_version_29_jacket_stays_without_a_collar() {
+    let collarless = BTreeMap::from([(
+        "neckline".to_owned(),
+        OptionValue::Choice("collarless".to_owned()),
+    )]);
+    let engine = jacket_with("vn-women", "M", collarless);
+    let mut file: Value = serde_json::from_slice(&engine.save().unwrap()).unwrap();
+    file["version"] = json!(29);
+    file["project"]["designs"][0]["recipe"]
+        .as_object_mut()
+        .unwrap()
+        .remove("options");
+    let mut old = Engine::new();
+    let opened = old.load(&serde_json::to_vec(&file).unwrap()).unwrap();
+    let id = design(&opened).id;
+    let larger = old
+        .apply(Command::SetDesignSize {
+            design: id,
+            size: DesignSize::Chart {
+                chart: "vn-women".into(),
+                size: "XL".into(),
+            },
+            names: Default::default(),
+        })
+        .unwrap();
+    assert_eq!(larger.project.unwrap().pieces.len(), 12);
+}
+
 /// v2 ticket 35, step 2: the jacket has no lining yet, and says so.
 #[test]
 fn the_jacket_takes_no_lining_yet() {
@@ -2447,6 +2524,124 @@ fn the_jacket_takes_no_lining_yet() {
         design(&snapshot).no_lining.as_deref(),
         Some("design.liningJacket")
     );
+}
+
+/// v2 ticket 35: the jacket goes round the hips. At the hip level, or at the hem of a jacket
+/// that ends above it, its girth is the body's there and an ease more (3, 5 and 8 cm by fit,
+/// assumed), for women and men and for bodies with hips far wider than the waist.
+#[test]
+fn the_jacket_goes_round_the_hips() {
+    let template = crate::template::template("jacket").unwrap();
+    let of = |chart: &str, size: &str| size_chart(chart).unwrap().measurements(size).unwrap();
+    let mut bodies = Vec::new();
+    for chart in ["vn-women", "vn-men"] {
+        for size in ["S", "M", "L", "XL"] {
+            bodies.push((format!("{chart} {size}"), of(chart, size)));
+        }
+    }
+    for (chart, waist, hip) in [
+        ("vn-women", 70.0, 122.0),
+        ("vn-women", 62.0, 110.0),
+        ("vn-men", 72.0, 115.0),
+    ] {
+        let mut body = of(chart, "M");
+        (body.waist, body.hip) = (waist, hip);
+        bodies.push((format!("{chart} {waist}/{hip}"), body));
+    }
+    let mut narrow = Vec::new();
+    for (name, body) in &bodies {
+        for (fit, ease) in [("fitted", 3.0), ("regular", 5.0), ("loose", 8.0)] {
+            for shaping in ["princess", "plain"] {
+                for below in [12.0, 18.0, 24.0] {
+                    let options = BTreeMap::from([
+                        ("fit".to_owned(), choice(fit)),
+                        ("shaping".to_owned(), choice(shaping)),
+                        ("belowWaist".to_owned(), OptionValue::Number(below)),
+                    ]);
+                    let drafted = draft(template, body, options, None).unwrap().0;
+                    // A point of a drawn piece, cm.
+                    let at = |piece: &str, point: &str| {
+                        let piece = drafted
+                            .pieces
+                            .iter()
+                            .find(|p| !p.mirror && p.piece.eq_ignore_ascii_case(piece))
+                            .unwrap_or_else(|| panic!("no {piece}"));
+                        let (_, at) = piece.points.iter().find(|(n, _)| n == point).unwrap();
+                        (at.x / 10.0, at.y / 10.0)
+                    };
+                    let front = if shaping == "princess" {
+                        "lapelCentreFront"
+                    } else {
+                        "lapelFront"
+                    };
+                    let side = if shaping == "princess" {
+                        "sideFront"
+                    } else {
+                        front
+                    };
+                    // The center front is the overlap (2 cm) inside the front edge.
+                    let middle = at(front, "V").0 + 2.0;
+                    let hem = at("back", "Hb").0 - at("back", "Bh").0 + at(side, "Hf").0 - middle;
+                    let waist = at("back", "Wb").0 - at("back", "Bw").0 + at(side, "Wf").0 - middle;
+                    let (hem, waist) = if shaping == "princess" {
+                        (
+                            hem - (at(side, "Hs1").0 - at(front, "Hc1").0),
+                            waist - (at(side, "Ws").0 - at(front, "Wc").0),
+                        )
+                    } else {
+                        (hem, waist)
+                    };
+                    // Twice: both sides of the body.
+                    let (hem, waist) = (2.0 * hem, 2.0 * waist);
+                    let depth = body.hip / 5.0 + 1.0;
+                    let level = (below / depth).min(1.0);
+                    let there = waist + (hem - waist) * (depth / below).min(1.0);
+                    let needed = body.waist + (body.hip - body.waist) * level + ease;
+                    if there < needed - 0.05 {
+                        narrow.push(format!(
+                            "{name} {fit} {shaping} {below}: {there:.1} of {needed:.1} cm"
+                        ));
+                    }
+                }
+            }
+        }
+    }
+    assert!(
+        narrow.is_empty(),
+        "{} too narrow:\n{}",
+        narrow.len(),
+        narrow.join("\n")
+    );
+}
+
+/// v2 ticket 35: a seam of the jacket has the same seam allowance on both sides.
+#[test]
+fn the_jackets_seams_have_one_allowance_on_both_sides() {
+    let template = crate::template::template("jacket").unwrap();
+    for (chart, shaping) in [("vn-women", "princess"), ("vn-men", "plain")] {
+        let body = size_chart(chart).unwrap().measurements("M").unwrap();
+        for neckline in ["lapel", "collarless"] {
+            let options = BTreeMap::from([
+                ("shaping".to_owned(), choice(shaping)),
+                ("neckline".to_owned(), choice(neckline)),
+            ]);
+            let drafted = draft(template, &body, options, None).unwrap().0;
+            for seam in &drafted.seams {
+                let [a, b] = [seam.a, seam.b].map(|side| {
+                    let piece = &drafted.pieces[side.piece];
+                    let own = piece
+                        .segment_allowances
+                        .iter()
+                        .find(|(s, _)| *s == side.from);
+                    (&piece.key, own.map_or(piece.allowance, |(_, a)| *a))
+                });
+                // A pocket welt is sewn onto the front, not into a seam of it.
+                if !a.0.starts_with("welt") && !b.0.starts_with("welt") {
+                    assert_eq!(a.1, b.1, "{chart} {neckline}: {} and {}", a.0, b.0);
+                }
+            }
+        }
+    }
 }
 
 /// Drafts `template` in `size` with every choice and, together, every number at each of its ends

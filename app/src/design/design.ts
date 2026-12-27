@@ -93,10 +93,20 @@ export function chartSize(size: DesignSize | null): string | null {
   return size?.type === 'chart' ? size.size : null;
 }
 
+/** The names of the pieces that a design's template can bring, in the language of the user. */
+function templateNames(template: string | null): Record<string, string> {
+  const pieces = designTemplates().find((entry) => entry.id === template)?.pieces ?? [];
+  return { liningFabric: t('design.liningFabric'), ...liningNames(template ?? ''), ...Object.fromEntries(pieces.map((key) => [key, templateText(`designPiece.${key}`)])) };
+}
+
 /** The command that sets an option of a design. It gives the names of the template's pieces too: a choice can bring other pieces (ticket 06: an elastic waist). */
 export function setOption(design: DesignSnapshot, option: string, value: OptionValue | null): Command {
-  const pieces = designTemplates().find((t) => t.id === design.template)?.pieces ?? [];
-  return { type: 'setDesignOption', design: design.id, option, value, names: { liningFabric: t('design.liningFabric'), ...liningNames(design.template ?? ''), ...Object.fromEntries(pieces.map((key) => [key, templateText(`designPiece.${key}`)])) } };
+  return { type: 'setDesignOption', design: design.id, option, value, names: templateNames(design.template) };
+}
+
+/** The command that drafts a design for another size. A man's size can bring other pieces, so it gives their names too (v2 ticket 35). */
+export function setSize(design: DesignSnapshot, size: DesignSize): Command {
+  return { type: 'setDesignSize', design: design.id, size, names: templateNames(design.template) };
 }
 
 /** The names of the linings (v2 ticket 27) of a template's pieces, by key, in the language of the user. */

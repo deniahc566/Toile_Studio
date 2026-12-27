@@ -1484,11 +1484,13 @@ It is drafted from the dress block of the other templates (the sources are Vietn
 
 Limits: there is no lapel and no collar. The welts are sewn on the front; there is no pocket bag. A man's waistcoat is drafted on the same block with the men's chart. When the size or an option changes, the cloth starts again from its placement.
 
-## Collarless jacket (v2, ticket 35)
+## Blazer (v2, ticket 35)
 
-The template **Collarless jacket** (Áo khoác không cổ): a V neck, two buttons, two welt pockets, a back with a center seam and a two-piece sleeve, to the hips, in wool suiting with light interfacing. Women's sizes start with princess seams, men's sizes with a plain front; **Front shape** changes this. The options are the fit, the length below the waist, the neck depth and the sleeve length.
+The template **Blazer** (Áo blazer): a notched lapel and a tailored collar, two buttons, two welt pockets, a back with a center seam and a two-piece sleeve, to the hips, in wool suiting. The hem goes round the hips with 3 cm (fitted), 5 cm (regular) or 8 cm (loose) to spare. Women's sizes start with princess seams, men's sizes with a plain front; **Front shape** changes this. **Neckline** gives a notched lapel (the default) or a V neck without a collar. The other options are the fit, the length below the waist, the neck depth and the sleeve length. A jacket saved before the option stays without a collar (file version 30).
 
-It is not a blazer: there is **no collar, no lapel**, no facing, no shoulder pad, no lining and no vent. The sleeve is straight (no bend at the elbow) and the pockets have no bag. A person who has sewn a jacket has not checked the draft.
+**The collar's shape is set, not simulated.** The lapel is cloth: a fold along the roll line, with firm interfacing on the fronts. The collar is held at the neck and then laid as a smooth surface on the draped jacket (`CollarLeaf`, `crates/sim/src/collar.rs`), on a mesh of its own (`refine_laid`, `crates/sim/src/sew.rs`). Facing and under collar are pattern pieces and are not draped.
+
+It has no shoulder pad, no lining and no vent. The sleeve is straight (no bend at the elbow) and the pockets have no bag. A person who has sewn a jacket has not checked the draft.
 
 The body is drafted from the block of the other templates and the sleeve from the armhole (the sources are Vietnamese drafting pages that were read only in a search summary). No published jacket method was found: the jacket's values are assumed and "How it is drafted" marks them. The two sleeve pieces are the one-piece sleeve cut along two lines, at 0.6 of the half width to the front and to the back; the under sleeve is the two ends joined under the arm. A flat names both pieces (`under` of a `sleeve`, `crates/engine/src/flat/mod.rs`).
 
