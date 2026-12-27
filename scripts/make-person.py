@@ -8,7 +8,7 @@ mesh, targets, rig, skins, eyes, brows, lashes, hair and shoes). The script need
 Pillow on the machine that makes the files; the app needs neither.
 
 Steps: shape the base mesh with the targets, make it symmetric, pose it (arms 40 degrees from the
-body, legs as the mannequin's), fit the hair, eyes and shoes to it, pack the textures into two
+body, legs as the mannequin's, the hands at rest), fit the hair, eyes and shoes to it, pack the textures into two
 atlases, and mark for each vertex what the run-time fit does with it. Then the Rust binary
 `make-person` lays the body on the default mannequin and writes `<kind>.person` and the hair.
 
@@ -64,6 +64,7 @@ FACE_FEMALE = {
     **both_sides("cheek/*-cheek-bones-incr", 0.2),
     "chin/chin-width-decr": 0.25,
     "head/head-oval": 0.3,
+    "neck/neck-scale-horiz-incr": 0.2,
 }
 
 # A calm face with a defined jaw and chin.
@@ -89,7 +90,8 @@ FACE_MALE = {
     "mouth/mouth-upperlip-volume-decr": 0.15,
     "expression/units/asian/eye-left-opened-up": 0.15,
     "expression/units/asian/eye-right-opened-up": 0.15,
-    "neck/neck-scale-horiz-decr": 0.15,
+    "neck/neck-scale-horiz-incr": 0.45,
+    "neck/neck-scale-depth-incr": 0.2,
     **both_sides("ears/*-ear-wing-decr", 0.7),
     **both_sides("ears/*-ear-scale-decr", 0.3),
 }
@@ -128,7 +130,7 @@ PEOPLE = {
         "longer": 0.0,
         "slim": 1.0,
         # The whole head, about the top of the head: an eighth and a half of the height.
-        "head": 0.942,
+        "head": 0.985,
         "pivot": 0.115,
     },
     "male": {
@@ -154,10 +156,10 @@ PEOPLE = {
         "shoes": "shoes_shoes04",
         "shoe_color": (38, 30, 27),
         "make_up": False,
-        "narrow": ((-0.14, -0.105, -0.07, -0.03, 0.0, 0.06, 0.12), (0.93, 0.89, 0.885, 0.89, 0.91, 0.93, 0.95)),
+        "narrow": ((-0.14, -0.105, -0.07, -0.03, 0.0, 0.06, 0.12), (0.97, 0.94, 0.93, 0.935, 0.945, 0.96, 0.975)),
         "longer": -0.015,
         "slim": 0.98,
-        "head": 0.923,
+        "head": 0.975,
         "pivot": 0.115,
     },
 }
@@ -276,6 +278,63 @@ def mirror_pairs(p):
 
 # ---- The pose --------------------------------------------------------------------------------
 
+# The hand at rest: how far the wrist lets it hang from the line of the forearm toward straight
+# down (0 to 1), how much of the spread of the fingers is closed (0 to 1), and the bend of each
+# finger's three joints, degrees, from the index to the little finger.
+HAND_HANG = 0.35
+FINGERS_TOGETHER = 0.8
+FINGER_CURL = ((8, 14, 8), (11, 17, 10), (13, 20, 11), (16, 22, 12))
+# The thumb: how far it comes to the index finger, and the bend of its two outer joints.
+THUMB_IN = 0.35
+THUMB_CURL = (8, 12)
+
+
+def about(axis, degrees):
+    """The rotation by `degrees` about `axis`."""
+    x, y, z = axis / np.linalg.norm(axis)
+    k = np.array([[0, -z, y], [z, 0, -x], [-y, x, 0]])
+    a = np.radians(degrees)
+    return np.eye(3) + np.sin(a) * k + (1 - np.cos(a)) * (k @ k)
+
+
+def unit(v):
+    return v / np.linalg.norm(v)
+
+
+def relax_hand(base, p, side, local):
+    """Adds to `local` the turns of the wrist and the fingers of one hand: it hangs, the fingers
+    lie together and are a little curled, the thumb is near the index finger."""
+    at = lambda bone, end="head": base.joint(p, base.bones[f"{bone}.{side}"][end])
+    wrist = at("wrist")
+    way = {k: unit(at(f"finger{k}-3", "tail") - at(f"finger{k}-1")) for k in range(1, 6)}
+    # Out of the palm: the side of the hand that the thumb's tip is on.
+    palm = unit(np.cross(at("finger2-1") - wrist, at("finger5-1") - wrist))
+    if palm @ (at("finger1-3", "tail") - wrist) < 0:
+        palm = -palm
+    hand = unit(at("finger3-1") - wrist)
+    down = unit(np.array([0.12 if side == "L" else -0.12, -1.0, 0.12]))
+    local[f"wrist.{side}"] = lambda r: rotation(r @ hand, unit((1 - HAND_HANG) * (r @ hand) + HAND_HANG * down))
+
+    def first(k, toward, share, bend):
+        d = way[k]
+        closed = unit((1 - share) * d + share * way[toward])
+        axis = np.cross(d, palm)
+        def turn(r):
+            close = rotation(r @ d, r @ closed)
+            return about(close @ r @ axis, bend) @ close
+        return turn
+
+    for k, curl in zip((2, 3, 4, 5), FINGER_CURL):
+        local[f"finger{k}-1.{side}"] = first(k, 3, FINGERS_TOGETHER, curl[0])
+        for joint, bend in ((2, curl[1]), (3, curl[2])):
+            axis = np.cross(way[k], palm)
+            local[f"finger{k}-{joint}.{side}"] = lambda r, axis=axis, bend=bend: about(r @ axis, bend)
+    local[f"finger1-1.{side}"] = first(1, 2, THUMB_IN, 0)
+    for joint, bend in zip((2, 3), THUMB_CURL):
+        axis = np.cross(way[1], palm)
+        local[f"finger1-{joint}.{side}"] = lambda r, axis=axis, bend=bend: about(r @ axis, bend)
+
+
 
 def rotation(a, b):
     """The smallest rotation that turns direction a into direction b."""
@@ -328,6 +387,7 @@ def pose(base, p):
         local["lowerleg01." + side] = aim("lowerleg01", "foot", (ANKLE - KNEE) * flip)
         # The foot stays as it stood.
         local["foot." + side] = lambda r: r.T
+        relax_hand(base, p, side, local)
     for bone in base.bone_names:
         place(bone)
     return np.array(rot), np.array(move)
@@ -853,6 +913,95 @@ def one_color(source, uvs, quads, uvt, island_of_tri, islands, body, eye):
     return Image.fromarray(np.clip(out + 0.5, 0, 255).astype(np.uint8), "RGB")
 
 
+def noise(at, cell, seed):
+    """Smooth noise in -1..1 at the places `at` (m), with features of about `cell`."""
+    values = np.random.default_rng(seed).uniform(-1, 1, (64, 64, 64))
+    spot = at / cell
+    base = np.floor(spot).astype(int)
+    part = spot - base
+    part = part * part * (3 - 2 * part)
+    out = np.zeros(len(at))
+    for corner in np.ndindex(2, 2, 2):
+        weight = np.prod(np.where(corner, part, 1 - part), 1)
+        out += weight * values[tuple((base + corner).T % 64)]
+    return out
+
+
+def skin_color(source, uvs, quads, uvt, island_of_tri, islands, body, normals, marks):
+    """The skin's own uneven color, which `even_tone` and `one_color` take out: warmer and a
+    little darker at the knees, the elbows, the knuckles, the finger tips and the ankles, and a
+    faint mottle, so that an arm or a leg is not one flat tone. `marks`: places on the left side
+    (the body is symmetric)."""
+    size = source.width
+    skin_islands = [k for name, k in islands.items() if name.startswith(("body", "hand", "foot"))]
+    faces = np.flatnonzero(np.isin(island_of_tri, skin_islands))
+    triangles = [(uvt[f][t], quads[f][t]) for f in faces for t in ([0, 1, 2], [0, 2, 3])]
+    values = np.concatenate([body, normals], 1)
+    where, known = rasterize(size, uvs, triangles, values)
+    where, known = spread(where, known, 8)
+    at, normal = where[known][:, :3].copy(), where[known][:, 3:]
+    facing = normal * np.where(at[:, :1] < 0, [-1, 1, 1], [1, 1, 1])
+    at[:, 0] = np.abs(at[:, 0])
+    color = np.asarray(source).astype(float)[known]
+
+    def spot(places, radius, side=None):
+        """How much of a warm spot of `radius` round the nearest of `places` each texel takes,
+        only where the skin faces `side`."""
+        near = np.min([np.linalg.norm(at - q, axis=1) for q in places], axis=0)
+        weight = np.exp(-((near / radius) ** 2))
+        if side is not None:
+            weight *= smoothstep(-0.25, 0.6, facing @ unit(side))
+        return weight
+
+    def toward(rgb, amount):
+        nonlocal color
+        color = color + (np.asarray(rgb, float) - color) * np.clip(amount, 0, 1)[:, None]
+
+    # Warm and ruddy where the skin is thin over a joint.
+    warm = color * [1.0, 0.86, 0.84]
+    for places, radius, side, amount in (
+        ([marks["knee"] + [0, 0.012, 0.04]], 0.034, (0, 0, 1), 0.55),
+        ([marks["knee"] + [-0.012, -0.045, 0.035]], 0.024, (0, 0, 1), 0.28),
+        ([marks["elbow"] + [0, -0.008, -0.03]], 0.028, (0, 0, -1), 0.65),
+        (marks["knuckles"], 0.0095, -marks["palm"], 0.85),
+        (marks["middle joints"], 0.0075, -marks["palm"], 0.6),
+        (marks["tips"], 0.012, None, 0.45),
+        ([marks["ankle"] + [0.03, 0, 0], marks["ankle"] + [-0.03, 0.01, 0]], 0.018, None, 0.5),
+    ):
+        weight = spot(places, radius, side) * amount
+        color += (warm - color) * weight[:, None]
+    # The hollow of the knee and the crook of the arm a little in shade, the shin's ridge lit.
+    toward((120, 82, 70), 0.14 * spot([marks["knee"] + [0, 0, -0.045]], 0.035, (0, 0, -1)))
+    toward((120, 82, 70), 0.1 * spot([marks["elbow"] + [0, 0, 0.032]], 0.026, (0, 0, 1)))
+    shin = [marks["knee"] + (marks["ankle"] - marks["knee"]) * t + [0, 0, 0.035] for t in np.linspace(0.3, 0.75, 9)]
+    toward((240, 208, 188), 0.1 * spot(shin, 0.018, (0, 0, 1)))
+    # A faint mottle: patches a little pinker, more yellow, lighter or darker.
+    color *= 1 + 0.014 * noise(at, 0.018, 11)[:, None] + 0.01 * noise(at, 0.006, 12)[:, None]
+    color *= 1 + np.outer(noise(at, 0.03, 13), [0.01, -0.006, -0.006])
+    color *= 1 + 0.012 * noise(at, 0.0022, 14)[:, None]
+
+    out = np.asarray(source).astype(float)
+    out[known] = np.clip(color, 0, 255)
+    return Image.fromarray((out + 0.5).astype(np.uint8), "RGB")
+
+
+def skin_marks(joint):
+    """The places of the left side where the skin's color changes (`skin_color`)."""
+    wrist = joint("wrist.L")
+    palm = unit(np.cross(joint("finger2-1.L") - wrist, joint("finger5-1.L") - wrist))
+    if palm @ (joint("finger1-3.L", "tail") - wrist) < 0:
+        palm = -palm
+    return {
+        "knee": joint("lowerleg01.L"),
+        "ankle": joint("foot.L"),
+        "elbow": joint("lowerarm01.L"),
+        "knuckles": [joint(f"finger{k}-1.L") for k in range(2, 6)],
+        "middle joints": [joint(f"finger{k}-2.L") for k in range(1, 6)],
+        "tips": [joint(f"finger{k}-3.L", "tail") for k in range(1, 6)],
+        "palm": palm,
+    }
+
+
 def segment_distance(points, line):
     """The distance from each point to the polyline `line`, and how far along it the nearest
     place is (0 to 1)."""
@@ -1117,9 +1266,10 @@ def person(base, kind, spec, out):
     p[:BODY] = (p[:BODY] + p[base.mirror[:BODY]] * [-1, 1, 1]) / 2
     p = face_warp(p, eye_y, spec, pivot_z)
 
-    def joint(name):
-        i = base.bone_names.index(base.bones[name]["head"].split("____")[0])
-        at = canon(base.joint(rest, base.bones[name]["head"]) @ rot[i].T + move[i])
+    def joint(name, end="head"):
+        key = base.bones[name][end]
+        i = base.bone_names.index(key.split("____")[0])
+        at = canon(base.joint(rest, key) @ rot[i].T + move[i])
         return face_warp(at, eye_y, spec, pivot_z)
 
     # Each quad starts at an end of its shorter diagonal: two triangles of a quad and of its
@@ -1277,6 +1427,7 @@ def person(base, kind, spec, out):
 
     source = join_seams(source, base.uvs, quads, uvt, island_of_tri, islands)
     source = one_color(source, base.uvs, quads, uvt, island_of_tri, islands, body, eye)
+    source = skin_color(source, base.uvs, quads, uvt, island_of_tri, islands, body, normals, skin_marks(joint))
 
     oris = [i for i, name in enumerate(base.bone_names) if name.startswith("oris")]
     head_faces = np.flatnonzero(island_of_tri == islands["head"])

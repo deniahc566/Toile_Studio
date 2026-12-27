@@ -54,8 +54,8 @@ fn default_shape(kind: BodyKind) -> Shape {
     Shape::with_factors(kind.default_body(), Factors::ONE)
 }
 
-/// The rounds of `round_shins`.
-const SHIN_ROUNDS: usize = 12;
+/// The rounds of `round_limbs`.
+const ROUNDING_ROUNDS: usize = 80;
 
 fn fit_to_default(person: &mut Person) {
     let shape = default_shape(person.kind());
@@ -137,33 +137,48 @@ fn fit_to_default(person: &mut Person) {
         &mut positions,
         shape.line_y(Measurement::Bust) as f32,
     );
-    round_shins(&person.body, &mut positions, to.knee.y as f32);
+    round_limbs(&person.body, &to, &mut positions);
     // The unfitted body is symmetric, so its twins are the fitted body's.
     person.body.mirror(&mut positions);
 
     person.set_positions(positions, parts, to);
 }
 
-/// Where the mannequin's calf is thinner than the person's, the laid skin follows it flat and
-/// then turns: a corner in the outline of the leg. Rounds such edges under the knee. A vertex
-/// only moves in, so the skin stays inside the shape.
-fn round_shins(body: &Body, positions: &mut [Vec3], knee: f32) {
+/// Where the mannequin's limb is thinner than the person's, the laid skin follows it flat and
+/// then turns: a corner in the outline of an arm or a leg (the mannequin's own outline has soft
+/// ones at the thigh, the calf and the elbow too). Rounds such edges. A vertex only moves in, so
+/// the skin stays inside the shape.
+fn round_limbs(body: &Body, frame: &Frame, positions: &mut [Vec3]) {
     let weight: Vec<f32> = positions
         .iter()
         .enumerate()
         .map(|(i, p)| {
-            let band = ((p.y - (knee - 0.22)) / 0.05).min((knee + 0.02 - p.y) / 0.05);
-            if body.arm[i] < 0.1 {
-                band.clamp(0.0, 1.0)
-            } else {
+            if !body.covered[i] {
                 0.0
+            } else if body.arm[i] < 0.1 {
+                // The legs, from over the ankle to under the base layer.
+                let low = frame.ankle.y as f32 + 0.04;
+                let high = frame.levels[3] as f32 - 0.08;
+                ((p.y - low) / 0.05)
+                    .min((high - p.y) / 0.08)
+                    .clamp(0.0, 1.0)
+            } else {
+                // The arms, from under the shoulder to over the wrist.
+                let down = (frame.wrist - frame.shoulder).normalize().as_vec3();
+                let left = Vec3::new(p.x.abs(), p.y, p.z);
+                let along = (left - frame.shoulder.as_vec3()).dot(down);
+                let length = frame.shoulder.distance(frame.wrist) as f32;
+                ((along - 0.01) / 0.05)
+                    .min((length - 0.03 - along) / 0.04)
+                    .clamp(0.0, 1.0)
+                    * ((body.arm[i] - 0.4) / 0.4).clamp(0.0, 1.0)
             }
         })
         .collect();
-    for _ in 0..SHIN_ROUNDS {
+    for _ in 0..ROUNDING_ROUNDS {
         let normals = body.normals(positions);
         // Each vertex's bend: the step to its neighbours' middle. Evening it out keeps the
-        // leg's roundness and takes its sharp turns.
+        // limb's roundness and takes its sharp turns.
         let mean = |values: &[Vec3], i: usize| {
             let around = body.neighbours(i);
             around.iter().map(|&j| values[j as usize]).sum::<Vec3>() / around.len().max(1) as f32
