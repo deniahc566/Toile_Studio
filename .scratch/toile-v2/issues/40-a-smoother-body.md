@@ -24,6 +24,7 @@
 
 - Shoulder: the slimmer shoulder first drawn (the arm running out of the shoulder in one curve) left the upper back of a woven shirt in sharp folds, opened the turned hem and stretched a re-meshed piece. The trapezius and the deltoid are as before the ticket; only the folds are new. The outer corner still reads a little as a ball.
 - The dark band under the bust on a plus body, the jagged armpit and the hands.
+- A typed under-bust far smaller than the bust (under-bust 76 cm with bust 116 cm; no chart body) still gives a wedge-shaped bust, back included. The extra girth of the bust should go to the front.
 - Browser checks and pictures of the dressed person: not run yet.
 - Five drape tests fail (`cargo test --release -p toile-sim`); no limit is changed. All of them pass on the body before the ticket.
 
