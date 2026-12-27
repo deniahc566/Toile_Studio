@@ -394,9 +394,9 @@ The 3D view draws a woman or a man in place of the mannequin (Avatar tab: Show a
 ```
 scripts/make-person.py (numpy, Pillow; the CC0 data of ara3d-data 1.4.0, not in the repository)
    shape, face, pose (arms 40°), eyes, brows, lashes, shoes, texture atlases, per vertex what the fit does
-   scripts/person_hair.py: the hair (low bun, ponytail, short cut), strands made by code
+   scripts/person_hair.py: the hair (low bun, ponytail, short cut) on the data's card hair, and its textures
    ─▶ cargo run -p toile-avatar --bin make-person: the body laid on the default mannequin, occlusion
-   ─▶ crates/avatar/assets/person/<kind>.person, <kind>-<style>.hair, <kind>-detail.webp, hair.webp
+   ─▶ crates/avatar/assets/person/<kind>.person, <kind>-<style>.hair, <kind>-detail.webp, <kind>-hair.webp
    ─▶ the script paints the base layer on the fitted body: <kind>-skin.webp (2048, RGBA)
 at run time (toile_avatar::person): Person::from_bytes + set_hair ─▶ Person::fit(shape) ─▶ positions and normals
 ```
@@ -408,6 +408,7 @@ at run time (toile_avatar::person): Person::from_bytes + set_hair ─▶ Person:
 - **Make the assets again** (after a change of the script, of `make-person` or of the mannequin): `python3 -I scripts/make-person.py --data <ara3d-data>/assets` (about 3 minutes). The license and the authors are in `crates/avatar/assets/person/LICENSE.md`.
 - **The fit.** The person moves from the default mannequin's frame (landmarks, torso sections, joints of the arm and the leg) to the shape's. It keeps its own form and is only pushed in where it would come out of the field. Where cloth lies close (bust, under-bust, waist, hip, upper back, tops of the shoulders near the neck) the skin is also pulled out, to a few millimetres under the surface. Arms, legs, the outer corners of the shoulders and the armpits may lie deeper: a sleeve does not show that the arm under it is thinner.
 - **The head** is about 1/8.1 of the person's height (1/7.8 for a man) and keeps that share on every size. The mannequin's head is smaller on the chart sizes, so the top of the head stands above it: 0.9 to 1.0 cm on women's S to XL, 2.9 to 3.0 cm on men's S to XL, nothing on the default bodies; the hair adds about 1 cm. Nothing collides there.
+- **The hair** (v2 ticket 45). Under each style lies a card hair of the CC0 data (`short04` for her, pulled back; `short01` for him), recolored, fitted with the face and laid close to the scalp at the sides and the nape; where a cut fades, the cards are cut away and the skin's paint carries the fade. The bun (two locks twisted and wound), the ponytail's tail, the hair that runs into them and the fine hairs at the hairline are made by the script. The scalp's color is read from what the cards cover, so it ends where the hair ends. The hair casts no occlusion on the skin: its cards are mostly air.
 - **The face** of the woman is the data's young face (a blend of its Asian and Caucasian shapes) with fourteen changes, each under 0.4 but the oval of the head (0.55). Many strong changes on top of each other fought one another and gave a worse face.
 - **The hands** are posed at rest (`relax_hand`): hanging a little from the wrist, the fingers together and a little curled. The arms are at the collision body's angle (`ARM_ANGLE`).
 - **The outlines** of arms and legs have their sharp turns taken out after the fit (`round_limbs` in `make-person`; skin only moves in).
