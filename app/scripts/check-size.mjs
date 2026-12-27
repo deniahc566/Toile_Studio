@@ -35,7 +35,8 @@ import { brotliCompressSync, constants, gzipSync } from 'node:zlib';
  * command, the export with it and the texts; the collection's part loads on demand).
  * then turned hems and the fold angle of a seam (v2 ticket 25: 3 293 979 bytes, about 6 000 more:
  * the two detail files, their flats and texts).
- * About 15 000 bytes are left for small changes.
+ * Then the jacket (v2 ticket 35), and the Cyrillic fonts left the first load (about 112 500
+ * bytes less: 3 198 000).
  */
 const LIMIT = 3_309_000;
 

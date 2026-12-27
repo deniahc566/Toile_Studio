@@ -6,7 +6,7 @@
 
 **Blocked by:** 23, 25, 26, 27, 30
 
-**Status:** in progress: step 1 (the waistcoat) is built; step 2 (the jacket body and the lapel) is not started
+**Status:** in progress: step 1 (the waistcoat) and step 2, stage A (a collarless jacket) are built; stage B (the lapel and the collar) is not started
 
 - [ ] Drafted from a named method for women and men, S to XL, with sources and assumed values listed; a person who has sewn a jacket should check it.
 - [ ] The lapel rolls, the collar lies on the neck, the shoulder keeps its form with a pad or interfacing, the sleeve hangs without a twist: pictures from four sides.
@@ -52,3 +52,35 @@ Pictures in `.scratch/toile-v2/pictures/35/`: `women-S-M-XL.jpg`, `men-S-M-XL.jp
 - A person who has sewn a waistcoat has not checked the draft. Not tried on an iPad, in Safari, by Pencil or by keyboard only. The Vietnamese words need the user's review.
 
 **The shirt's crease at the upper back (looked at here, fixed in ticket 39).** It is in the plain shirt itself and shows in the native drape: at M a fold across one shoulder blade to the armhole. Without sleeves it is not there, so it comes with the sleeve. Which side gets it differs from size to size (S has a strong one on the other side), so it is a buckle whose side is chance, not a wrong piece. A looser fit is much worse. The likely cause is back cloth pressed together between the armholes when the sleeves are sewn; this is not proven. No small fix was found, and nothing of the shirt was changed.
+
+## Result, step 2, stage A: the collarless jacket (2026-12-26)
+
+Pictures in `.scratch/toile-v2/pictures/35/`: `jacket-women-S-M-XL.jpg`, `jacket-men-S-M-XL.jpg` (front, one side, back; final pictures of the app without WebGPU), `jacket-person-M.jpg`, `jacket-flats-M.jpg`. No box above is ticked: each one is about the lapel too.
+
+**Chosen.**
+- A template `jacket`, named **Collarless jacket**: V neck, two buttons, two welts, center back seam, princess seams (women) or a plain front (men), a two-piece sleeve, hip length (18 cm below the waist), wool suiting, light interfacing.
+- The sleeve: the armhole's one-piece sleeve cut into a top and an under sleeve at 0.6 of the half width, front and back. No published jacket or two-piece sleeve method was found (two searches): the values are assumed and marked so; the cap's diagonal and the waist, hip and back lengths keep their sources.
+- The finer cloth of a final picture starts again with soft seams if it blows up (women's XL did). The built-in JSON loses its white space at build time (about 4 kB of first load).
+
+**Measured.**
+- Native drape, S, M and XL, women and men: all at rest (frames 174 to 229), seams 0.41 to 0.48 mm open, nothing inside the body.
+- Seams: the straight ones match within 4 mm; each part of the cap is 7 mm shorter to 25 mm longer than its part of the armhole, S to XL.
+- GPU and CPU: 0 m over 30 frames (women M). The solvers did not change, and no other template's numbers changed.
+- First load after the merge with ticket 38: 3 199 219 bytes after gzip (limit 3 309 000, 109 781 left). The merge had put it 1 901 over; the Cyrillic fonts, which no text of Toile needs, left the first load (about 112 500 bytes). The panel "How it is drafted" and its notes are a chunk of their own now, which the service worker still keeps, so that does not change the count.
+
+**How it looks.** It reads as a collarless jacket from the front, one side and the back at S, M and XL, on the mannequin and on the person model. The sleeves hang straight without a twist, and the other side (native drape) is the same. The shoulder is clean, but on men it ends in a small square corner, as a padded shoulder, and no pad is there. The back has soft diagonal folds from the armpits toward the middle of the waist, more than a tailored jacket on a form would have (see below). The women's XL has small folds at the armpit. The welts are thin and hard to see. The edges are thin (no facing), and at the neck one sees that the cloth has no thickness.
+
+**The back (second round).** The first build had cross folds pooling at the back waist on women and a line across the back at the chest on men.
+- Girths of the first build (draped, front or back half, women M, cm): the back's cloth is 48.0 at the bust on a body of 44.8, 42.8 at the waist on 36.0, 49.2 at the hem on 45.3. Men M: 50.2 on 47.6, 47.1 on 40.4, 50.5 on 47.2. The cloth keeps its length along the thread (0.999 to 1.000). So it is not tight at the waist or over the seat.
+- The same body pieces without the sleeves drape calm, with the soft woven of a sleeved garment too; with the sleeves and the fabric's own stiffness it is much worse. The sleeves on the raised arms drag the back.
+- A shorter sleeve (40 cm), a lower cap, a shallower armhole, a longer back above the waist and a turned sleeve placement did not take the folds away. A raised underarm and a straight center back did not either. The drape is sensitive to where it starts, so small differences between tries mean little. A vent was not tried (it needs new seams).
+- Kept: the back 1.2 cm wider across, 1.5 cm wider down its side seam, the center back flared 1.5 cm at the hem (assumed). On the native drape, the mean angle between the back's cloth and the body from the waist to the bust went from 21 to 25 degrees to 19 on women, and at the waist from 25 to 27 to 24; on men it fell at the waist (22 to 26 degrees to 21 to 23) but rose from the waist to the bust (12 to 15), though the line across the chest is gone. The pictures show the change; this number only partly does.
+- The front pieces are the same to 0.0001 mm in width, height and area (S, M, XL, women and men); the sleeve's pieces are 1 to 3 mm wider.
+- **Still there:** the two diagonal folds from the armpits.
+
+**Review fixes (same round).** The restart of a blown finer cloth never worked without WebGPU (the old cloth's end cleared the new one: the pictures showed the coarse cloth); fixed, and the browser check now sees it. A short body below the waist with a deep neck failed to draft (the second button went below zero); fixed, with a test of every slider's ends for the jacket and the waistcoat. The buttons are 8.5 cm apart, as the note now says.
+
+**The blow-up itself (not fixed).** A closed seam spring at its full stiffness (4 600 N/m) on vertices of about 10 mg diverges in the CPU solver at the finer mesh's armpit. A fix to try in the solver: carry the seam's softening ramp over with the drape, or limit a seam spring's stiffness by its lighter vertex's mass over the substep squared. It would change other drapes, so it needs its own ticket.
+
+**Not met (stage B and later).** No lapel, no collar, no facing, no lining, no shoulder pad, no vent, no elbow shaping, no sleeve buttons, no pocket bags, no patch pockets. Outfit (over a shirt) was not looked at. Not checked by a person who sews jackets; the Vietnamese words need the user's review. Not tried on an iPad or in Safari.
+

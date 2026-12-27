@@ -109,7 +109,9 @@ fn element(value: &Value) -> Read<Element> {
         "sleeve" => {
             known(
                 o,
-                &["type", "piece", "armhole", "cuff", "puff", "ruffle", "turn"],
+                &[
+                    "type", "piece", "armhole", "cuff", "puff", "ruffle", "turn", "under",
+                ],
             )?;
             Element::Sleeve {
                 piece: string(o, "piece")?,
@@ -118,6 +120,7 @@ fn element(value: &Value) -> Read<Element> {
                 turn: o.get("turn").map(num).transpose()?,
                 puff: o.get("puff").map(num).transpose()?,
                 ruffle: o.get("ruffle").map(|_| string(o, "ruffle")).transpose()?,
+                under: o.get("under").map(|_| string(o, "under")).transpose()?,
             }
         }
         "gather" => {

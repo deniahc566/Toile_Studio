@@ -34,13 +34,13 @@ editor shows the same project.
   import ViewportPane from '../ViewportPane.svelte';
   import { shownDesign } from '../design/design.js';
   import { partsOf, type PartKind } from '../design/parts.js';
-  import DraftingPanel from '../drafting/DraftingPanel.svelte';
   import type { Editor } from '../editor.svelte.js';
   import type { EngineStore } from '../engine.svelte.js';
   import { defaultFabricPreset, fabricPresets, sizeCharts, type FabricPreset } from '../generated/toile_web.js';
   import type { GpuStore } from '../gpu.svelte.js';
   import type { TemplateCard } from '../home/templates.js';
   import type CollectionGrid from '../collection/CollectionGrid.svelte';
+  import type DraftingPanel from '../drafting/DraftingPanel.svelte';
   import type LineSheetDialog from '../linesheet/LineSheetDialog.svelte';
   import { errorText, t } from '../i18n/i18n.svelte.js';
   import type { MeshStore } from '../mesh/meshes.svelte.js';
@@ -116,7 +116,18 @@ editor shows the same project.
   /** The library's tab before the steps opened: they close it, so the pattern has the room. */
   let tabBeforeDrafting: LibraryTab | '' = '';
 
+  /** The steps' panel (with the notes of the template files), once asked for. */
+  let Drafting = $state.raw<typeof DraftingPanel | null>(null);
+
   async function showDrafting() {
+    // Nothing on screen changes until the panel is here: it opens at once, with its text.
+    try {
+      Drafting ??= (await import('../drafting/DraftingPanel.svelte')).default;
+    } catch (error) {
+      console.error(error);
+      toast(errorText(error, 'drafting.failed'), { tone: 'danger' });
+      return;
+    }
     if (!drafting) {
       tabBeforeDrafting = libraryTab;
       libraryTab = '';
@@ -308,8 +319,8 @@ editor shows the same project.
             simple
           />
         </div>
-        {#if drafting}
-          <DraftingPanel {engine} {patternView} onclose={closeDrafting} />
+        {#if drafting && Drafting}
+          <Drafting {engine} {patternView} onclose={closeDrafting} />
         {/if}
       </div>
       {#if collection && Collection}

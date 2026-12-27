@@ -36,7 +36,8 @@
 //! - `band`: a strip of `width` along an edge, `toward` the outside of its piece (`out`, default:
 //!   a neckband, a waistband, a standing collar) or the inside (`in`: a flat collar).
 //! - `sleeve`: the sleeve sewn to `armhole` and laid flat: its length along the fold, its hem,
-//!   its underarm seam; with `cuff` and `puff`.
+//!   its underarm seam; with `cuff` and `puff`. `under` names the under piece of a two-piece
+//!   sleeve: `piece` is then its top piece.
 //! - `gather`: a zigzag along an edge (an elastic), or `ticks` (gathered cloth).
 //! - `line`: a free path, which can take edges of the pattern.
 //! - `button`: one button, if the design has the trim `trim`.
@@ -72,117 +73,82 @@ pub const FLAT_FORMAT: &str = "toile-flat";
 
 /// The flats that come with Toile, by the id of their template or detail.
 pub(crate) const BUILT_IN: &[(&str, &str)] = &[
-    ("t-shirt", include_str!("../../flats/t-shirt.json")),
-    ("shirt", include_str!("../../flats/shirt.json")),
-    (
-        "a-line-skirt",
-        include_str!("../../flats/a-line-skirt.json"),
-    ),
-    ("shift-dress", include_str!("../../flats/shift-dress.json")),
-    ("leggings", include_str!("../../flats/leggings.json")),
-    ("waistcoat", include_str!("../../flats/waistcoat.json")),
-    (
-        "neckline-round",
-        include_str!("../../flats/neckline-round.json"),
-    ),
-    ("neckline-v", include_str!("../../flats/neckline-v.json")),
-    (
-        "neckline-boat",
-        include_str!("../../flats/neckline-boat.json"),
-    ),
-    (
-        "neckline-square",
-        include_str!("../../flats/neckline-square.json"),
-    ),
+    ("t-shirt", built_in!("/flats/t-shirt.json")),
+    ("shirt", built_in!("/flats/shirt.json")),
+    ("a-line-skirt", built_in!("/flats/a-line-skirt.json")),
+    ("shift-dress", built_in!("/flats/shift-dress.json")),
+    ("leggings", built_in!("/flats/leggings.json")),
+    ("waistcoat", built_in!("/flats/waistcoat.json")),
+    ("jacket", built_in!("/flats/jacket.json")),
+    ("neckline-round", built_in!("/flats/neckline-round.json")),
+    ("neckline-v", built_in!("/flats/neckline-v.json")),
+    ("neckline-boat", built_in!("/flats/neckline-boat.json")),
+    ("neckline-square", built_in!("/flats/neckline-square.json")),
     (
         "sleeve-sleeveless",
-        include_str!("../../flats/sleeve-sleeveless.json"),
+        built_in!("/flats/sleeve-sleeveless.json"),
     ),
-    ("sleeve-cap", include_str!("../../flats/sleeve-cap.json")),
-    (
-        "sleeve-turned",
-        include_str!("../../flats/sleeve-turned.json"),
-    ),
+    ("sleeve-cap", built_in!("/flats/sleeve-cap.json")),
+    ("sleeve-turned", built_in!("/flats/sleeve-turned.json")),
     (
         "hem-turned-skirt",
-        include_str!("../../flats/hem-turned-skirt.json"),
+        built_in!("/flats/hem-turned-skirt.json"),
     ),
-    (
-        "sleeve-short",
-        include_str!("../../flats/sleeve-short.json"),
-    ),
+    ("sleeve-short", built_in!("/flats/sleeve-short.json")),
     (
         "sleeve-three-quarter",
-        include_str!("../../flats/sleeve-three-quarter.json"),
+        built_in!("/flats/sleeve-three-quarter.json"),
     ),
-    ("sleeve-long", include_str!("../../flats/sleeve-long.json")),
-    ("sleeve-puff", include_str!("../../flats/sleeve-puff.json")),
-    (
-        "neckline-ruffle",
-        include_str!("../../flats/neckline-ruffle.json"),
-    ),
-    (
-        "sleeve-ruffle",
-        include_str!("../../flats/sleeve-ruffle.json"),
-    ),
+    ("sleeve-long", built_in!("/flats/sleeve-long.json")),
+    ("sleeve-puff", built_in!("/flats/sleeve-puff.json")),
+    ("neckline-ruffle", built_in!("/flats/neckline-ruffle.json")),
+    ("sleeve-ruffle", built_in!("/flats/sleeve-ruffle.json")),
     (
         "ruffle-hem-skirt",
-        include_str!("../../flats/ruffle-hem-skirt.json"),
+        built_in!("/flats/ruffle-hem-skirt.json"),
     ),
     (
         "ruffle-hem-dress",
-        include_str!("../../flats/ruffle-hem-dress.json"),
+        built_in!("/flats/ruffle-hem-dress.json"),
     ),
-    (
-        "slit-side-skirt",
-        include_str!("../../flats/slit-side-skirt.json"),
-    ),
-    (
-        "slit-side-dress",
-        include_str!("../../flats/slit-side-dress.json"),
-    ),
+    ("slit-side-skirt", built_in!("/flats/slit-side-skirt.json")),
+    ("slit-side-dress", built_in!("/flats/slit-side-dress.json")),
     (
         "pocket-chest-t-shirt",
-        include_str!("../../flats/pocket-chest-t-shirt.json"),
+        built_in!("/flats/pocket-chest-t-shirt.json"),
     ),
     (
         "pocket-chest-shirt",
-        include_str!("../../flats/pocket-chest-shirt.json"),
+        built_in!("/flats/pocket-chest-shirt.json"),
     ),
     (
         "pocket-patch-skirt",
-        include_str!("../../flats/pocket-patch-skirt.json"),
+        built_in!("/flats/pocket-patch-skirt.json"),
     ),
     (
         "pocket-patch-dress",
-        include_str!("../../flats/pocket-patch-dress.json"),
+        built_in!("/flats/pocket-patch-dress.json"),
     ),
     (
         "pocket-inseam-skirt",
-        include_str!("../../flats/pocket-inseam-skirt.json"),
+        built_in!("/flats/pocket-inseam-skirt.json"),
     ),
     (
         "pocket-inseam-dress",
-        include_str!("../../flats/pocket-inseam-dress.json"),
+        built_in!("/flats/pocket-inseam-dress.json"),
     ),
-    ("sleeve-cuff", include_str!("../../flats/sleeve-cuff.json")),
-    (
-        "collar-shirt",
-        include_str!("../../flats/collar-shirt.json"),
-    ),
-    (
-        "collar-mandarin",
-        include_str!("../../flats/collar-mandarin.json"),
-    ),
+    ("sleeve-cuff", built_in!("/flats/sleeve-cuff.json")),
+    ("collar-shirt", built_in!("/flats/collar-shirt.json")),
+    ("collar-mandarin", built_in!("/flats/collar-mandarin.json")),
     (
         "collar-peter-pan",
-        include_str!("../../flats/collar-peter-pan.json"),
+        built_in!("/flats/collar-peter-pan.json"),
     ),
     // Nothing of its own to draw: the flat closes the pressed pleats of the pieces and draws
     // their folds (v2 ticket 24).
     (
         "pleats-box-skirt",
-        include_str!("../../flats/pleats-box-skirt.json"),
+        built_in!("/flats/pleats-box-skirt.json"),
     ),
 ];
 
@@ -301,6 +267,8 @@ pub(crate) enum Element {
         puff: Option<Num>,
         /// The cut ruffle at the end of the sleeve.
         ruffle: Option<String>,
+        /// The under piece of a two-piece sleeve (v2 ticket 35).
+        under: Option<String>,
     },
     Ruffle {
         edge: Names,

@@ -1705,6 +1705,7 @@ try {
   await (await import('./browser-test-templates.mjs')).templateChecks({ check, browser, openPlain, url, axe, shot }); // v2 ticket 06
   await (await import('./browser-test-stretch.mjs')).stretchChecks({ check, browser, openPlain, url, axe, shot }); // v2 ticket 37
   await (await import('./browser-test-waistcoat.mjs')).waistcoatChecks({ check, openPlain, url, axe, shot }); // v2 ticket 35
+  await (await import('./browser-test-jacket.mjs')).jacketChecks({ check, openPlain, url, axe, shot }); // v2 ticket 35
   await (await import('./browser-test-collection.mjs')).collectionChecks({ check, browser, url, axe, shot }); // v2 ticket 12
   await (await import('./browser-test-outfit.mjs')).outfitChecks({ check, browser, openPlain, url, axe, shot }); // v2 ticket 34
   await (await import('./browser-test-tech-pack.mjs')).techPackChecks({ check, browser, url, axe, shot }); // v2 ticket 13

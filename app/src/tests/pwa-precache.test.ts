@@ -50,6 +50,17 @@ describe('precacheList', () => {
     ]);
   });
 
+  it('leaves out the Cyrillic fonts, which no text of Toile needs, and keeps the Greek ones (Δ)', () => {
+    expect(
+      precacheList([
+        'assets/ibm-plex-sans-cyrillic-600-normal-AAAAAAAA.woff2',
+        'assets/ibm-plex-mono-cyrillic-ext-400-normal-BBBBBBBB.woff2',
+        'assets/ibm-plex-sans-greek-400-normal-CCCCCCCC.woff2',
+        'assets/ibm-plex-sans-latin-400-normal-DDDDDDDD.woff2',
+      ]),
+    ).toEqual(['assets/ibm-plex-sans-greek-400-normal-CCCCCCCC.woff2', 'assets/ibm-plex-sans-latin-400-normal-DDDDDDDD.woff2']);
+  });
+
   it('keeps a .woff font that has no .woff2 twin', () => {
     expect(precacheList(['assets/a-latin-400-AAAAAAAA.woff', 'assets/b-latin-400-BBBBBBBB.woff2'])).toEqual([
       'assets/a-latin-400-AAAAAAAA.woff',

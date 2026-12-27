@@ -147,7 +147,7 @@ describe('the outlines of a DXF', () => {
   });
 });
 
-const TEMPLATES = ['t-shirt', 'shirt', 'a-line-skirt', 'shift-dress', 'waistcoat'];
+const TEMPLATES = ['t-shirt', 'shirt', 'a-line-skirt', 'shift-dress', 'waistcoat', 'jacket'];
 
 // The engine drafts each template at every size: more than 5 s on a busy machine.
 describe('the DXF of a pattern', { timeout: 60_000 }, () => {

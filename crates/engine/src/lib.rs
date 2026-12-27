@@ -15,6 +15,13 @@
 //! The engine also owns the project file: [`Engine::save`] gives the open project as bytes and
 //! [`Engine::load`] opens them again (`document.rs`: format, version, migrations).
 
+/// The text of a built-in file as `build.rs` copied it to `OUT_DIR`.
+macro_rules! built_in {
+    ($path:literal) => {
+        include_str!(concat!(env!("OUT_DIR"), $path))
+    };
+}
+
 mod allowance;
 pub mod body;
 mod collection;
