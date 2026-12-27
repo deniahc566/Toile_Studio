@@ -909,7 +909,7 @@ impl Shape {
         d = smooth_min(d, self.shoulder(b), 0.05) * self.lipschitz;
         // The folds of the armpit: the chest and the back run out onto the arm, so that the
         // shoulder is one with the trunk and not a ball beside it.
-        
+
         d = smooth_min(d, self.folds(b), 0.03);
         d = smooth_min(d, self.arm(q), 0.035);
         d = smooth_min(d, self.legs(b) * self.lipschitz, self.leg_blend());
