@@ -1483,7 +1483,7 @@ Limits: there is no lapel and no collar. The welts are sewn on the front; there 
 
 ## Blazer (v2, ticket 35)
 
-The template **Blazer** (Áo blazer): a notched lapel and a tailored collar, two buttons, two welt pockets, a back with a center seam and a two-piece sleeve, to the hips, in wool suiting. Women's sizes start with princess seams, men's sizes with a plain front; **Front shape** changes this. **Neckline** gives a notched lapel (the default) or a V neck without a collar. The other options are the fit, the length below the waist, the neck depth and the sleeve length. A jacket saved before the option stays without a collar (file version 30).
+The template **Blazer** (Áo blazer): a notched lapel and a tailored collar, two buttons, two welt pockets, a back with a center seam and a two-piece sleeve, to the hips, in wool suiting. The hem goes round the hips with 3 cm (fitted), 5 cm (regular) or 8 cm (loose) to spare. Women's sizes start with princess seams, men's sizes with a plain front; **Front shape** changes this. **Neckline** gives a notched lapel (the default) or a V neck without a collar. The other options are the fit, the length below the waist, the neck depth and the sleeve length. A jacket saved before the option stays without a collar (file version 30).
 
 **The collar's shape is set, not simulated.** The lapel is cloth: a fold along the roll line, with firm interfacing on the fronts. The collar is held at the neck and then laid as a smooth surface on the draped jacket (`CollarLeaf`, `crates/sim/src/collar.rs`), on a mesh of its own (`refine_laid`, `crates/sim/src/sew.rs`). Facing and under collar are pattern pieces and are not draped.
 
