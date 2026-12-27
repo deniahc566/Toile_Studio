@@ -3,7 +3,7 @@
 // second on layer 1 over the middle of the first (the project made by the engine in node and
 // opened with File > Open file): the GPU solver against the CPU reference with the contacts
 // pushing (difference 0), and the cloth at rest; the layer in the inspector and in the pieces
-// list's menu (one undo step each); the sample bodice with the collision on, the GPU against the
+// list's menu (one undo step each); the sample T-shirt with the collision on, the GPU against the
 // CPU reference across its seams. The cloth worker's check is in browser-test-cpu.mjs.
 import assert from 'node:assert/strict';
 import { collidingSampleFile, layersFile, openProjectFile } from './node-engine.mjs';
@@ -62,15 +62,16 @@ export async function collideChecks(h) {
     await context.close();
   });
 
-  await check('self-collision (ticket 46): the sample bodice with the cloth collision on: the GPU matches the CPU reference across its seams (0 m)', async () => {
+  // The sample T-shirt: the sample bodice does not come near itself while it is sewn (nothing of
+  // it pushes on the body of v2 ticket 40), so it would prove nothing about the contacts.
+  await check('self-collision (ticket 46): the sample T-shirt with the cloth collision on: the GPU matches the CPU reference across its seams (0 m)', async () => {
     const { context, page, problems } = await openDrawing({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1 });
     await waitForCanvasData(page, 'avatar', 'ready', 15_000);
-    await openProjectFile(page, await collidingSampleFile('bodice'), 'bodice.toile');
+    await openProjectFile(page, await collidingSampleFile('t-shirt'), 't-shirt.toile');
     await page.waitForFunction((sel) => Number(document.querySelector(sel)?.dataset.placed) >= 2, CANVAS, { timeout: 30_000 });
     await page.getByRole('button', { name: 'Simulate', exact: true }).click();
     await waitForState(page, 'running');
-    // Sewing, a few contacts push: the seams' neighbours are not contacts.
-    await compareWithContacts(page, 'GPU vs CPU', 0);
+    await compareWithContacts(page, 'GPU vs CPU');
     assert.deepEqual(problems, []);
     await context.close();
   });

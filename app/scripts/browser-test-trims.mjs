@@ -3,7 +3,8 @@
 // center front and a green zipper down one side seam, so their pixels can be found.
 // - Buttons and zippers show on the placed pieces and, after Simulate, on the cloth at rest, on
 //   WebGPU and on WebGL2: 12 separate buttons in one column, which move with the cloth, and from
-//   the side they touch it (no background between a button and the cloth behind it).
+//   the side they touch it (no background between a button and the cloth behind it). A zipper
+//   shows down the side seam in a three-quarter view.
 // - The frame time without trims, with 12 buttons, with topstitched hems, and with all of them and
 //   two zippers.
 // - The design editor: the toolbar's Trims panel puts on the front buttons and the topstitched
@@ -222,6 +223,9 @@ export async function trimChecks(h) {
     await orbit(page, -0.24);
     await closer(page, 1.6);
     await shot(page, `trims-zip-${api}`);
+    // Here the zipper is in full view: from the left the arm and the hand hang in front of the
+    // side seam, and only chance slivers of it show past them.
+    const zip = await canvasPicture(page);
     await view(page, 'Front view');
     await closer(page, 1.0);
     await shot(page, `trims-close-${api}`);
@@ -229,8 +233,13 @@ export async function trimChecks(h) {
     // Near, the two rows of the hem are stitches: many short runs, not one line.
     const dashes = blobs(close, thread, 3);
     assert.ok(dashes.length > 20, `${api}: ${dashes.length} stitches near`);
-    assert.ok(blobs(close, near(ZIP_GREEN), 20).length > 0 || blobs(side, near(ZIP_GREEN), 4).length > 0, `${api}: the green zipper shows`);
-    assert.ok(blobs(side, near(ZIP_GREEN), 4).length > 0, `${api}: the zipper on the side seam`);
+    const green = blobs(zip, near(ZIP_GREEN), 20).flatMap((b) => b.pixels);
+    assert.ok(green.length > 500, `${api}: the green zipper shows (${green.length} px)`);
+    // It runs down the side seam, at the right of this view.
+    const ys = green.map(([, y]) => y);
+    const tall = (Math.max(...ys) - Math.min(...ys)) / zip.height;
+    assert.ok(tall > 0.3, `${api}: the zipper on the side seam (${tall.toFixed(2)} of the view high)`);
+    assert.ok(green.every(([x]) => x > zip.width / 2), `${api}: the zipper on the side seam`);
     const red = blobs(side, near(BUTTON_RED), 2);
     assert.ok(red.length > 0, `${api}: buttons at the silhouette`);
     // The background of the ground gradient and grid is light and neutral; the cloth of a new

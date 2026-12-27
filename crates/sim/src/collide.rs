@@ -1848,6 +1848,45 @@ mod tests {
         assert!((v - 0.5).abs() < 1e-6 && (w - 0.5).abs() < 1e-6);
     }
 
+    /// An edge-edge contact pushes with [`EDGE_SHARE`] of a vertex's stiffness (v2 ticket 41).
+    #[test]
+    fn an_edge_contact_pushes_with_its_share() {
+        let slot = Contact {
+            distance: 0.0,
+            friction: 0.0,
+            stiffness: 100.0,
+            radius: 0.001,
+        };
+        let contacts = [slot; 4];
+        // All four at one point: the depth is the whole contact distance.
+        let x = [Vec3::ZERO; 4];
+        let push = |w: [f32; 4]| {
+            let contact = ClothContact {
+                v: [0, 1, 2, 3],
+                w,
+                n: [0.0, 0.0, 1.0],
+                corner: 0,
+            };
+            let (force, _) = add_cloth_contacts(
+                glam::Vec3::ZERO,
+                glam::Mat3::ZERO,
+                Vec3::ZERO,
+                &[contact],
+                &x,
+                &x,
+                &x,
+                &contacts,
+                0..1,
+                1.0e-4,
+            );
+            force.z / w[0]
+        };
+        let vertex = push([1.0, -0.2, -0.3, -0.5]);
+        let edge = push([0.5, 0.5, -0.5, -0.5]);
+        assert!(vertex > 0.0);
+        assert!((edge - vertex * EDGE_SHARE).abs() < 1e-6 * vertex);
+    }
+
     #[test]
     fn a_list_keeps_the_nearest_contacts_in_order() {
         let mut finder = Finder::default();
