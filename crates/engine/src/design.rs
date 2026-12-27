@@ -316,7 +316,11 @@ impl Project {
             } => self
                 .add_design(&template, size, options, &names, ids)
                 .map(Some),
-            Command::SetDesignSize { design, size } => {
+            Command::SetDesignSize {
+                design,
+                size,
+                names,
+            } => {
                 let index = self.live_design(design)?;
                 let recipe = self.designs[index].recipe.as_mut().expect("a live design");
                 if recipe.size == size {
@@ -326,7 +330,7 @@ impl Project {
                 let previous = recipe.clone();
                 recipe.size = size;
                 self.dress(index, measurements);
-                self.make_design(index, &previous, None, ids)?;
+                self.make_design_named(index, &previous, None, &names, ids)?;
                 Ok(Some("undo.changeDesignSize"))
             }
             Command::SetDesignOption {

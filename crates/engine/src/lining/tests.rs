@@ -107,6 +107,7 @@ fn a_lining_follows_the_size_and_can_go_again() {
             .apply(Command::SetDesignSize {
                 design,
                 size: chart("XL"),
+                names: Default::default(),
             })
             .unwrap();
         assert!(

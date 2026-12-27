@@ -1175,6 +1175,7 @@ fn a_pocket_is_placed_anew_at_another_size() {
                 chart: "vn-women".into(),
                 size: "XL".into(),
             },
+            names: Default::default(),
         })
         .unwrap();
     let (fresh, _) = with_pocket("XL");

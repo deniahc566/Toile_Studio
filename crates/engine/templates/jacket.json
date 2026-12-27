@@ -2075,7 +2075,7 @@
    "key": "tailoredCollar",
    "source": {
     "ref": "assumed",
-    "note": "a one-piece notched collar with its own stand and fall, cut two on the fold at the center back"
+    "note": "the top collar, a notched collar with its own stand and fall, cut one on the fold at the center back"
    },
    "outline": [
     "La",
@@ -2123,7 +2123,6 @@
    ],
    "allowance": 1,
    "interfacing": "medium",
-   "cut": 2,
    "layer": 2,
    "worn": {
     "slope": 165,

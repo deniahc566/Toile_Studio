@@ -397,6 +397,7 @@ fn keeps(chart: &str, size: &str) {
                 chart: chart.into(),
                 size: size.into(),
             },
+            names: Default::default(),
         })
         .unwrap();
     let mut solver = CpuSolver::new(built(&engine, 1.0, false), SimParams::INTERACTIVE);

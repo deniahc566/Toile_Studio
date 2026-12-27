@@ -293,6 +293,7 @@ fn a_change_of_the_recipe_makes_the_pieces_again_in_one_undo_step() {
         .apply(Command::SetDesignSize {
             design: id,
             size: size("XL"),
+            names: Default::default(),
         })
         .unwrap();
     assert_eq!(larger.undo.as_deref(), Some("undo.changeDesignSize"));
@@ -329,6 +330,7 @@ fn a_change_of_the_recipe_makes_the_pieces_again_in_one_undo_step() {
         .apply(Command::SetDesignSize {
             design: id,
             size: size("XL"),
+            names: Default::default(),
         })
         .unwrap();
     assert_eq!(same.revision, redone.revision);
@@ -345,6 +347,7 @@ fn the_body_kind_of_a_design_is_one_undo_step_and_drafts_the_pieces_for_the_man(
                 chart: "vn-men".into(),
                 size: "M".into(),
             },
+            names: Default::default(),
         })
         .unwrap();
     assert_eq!(man.undo.as_deref(), Some("undo.changeDesignSize"));
@@ -365,6 +368,7 @@ fn the_body_kind_of_a_design_is_one_undo_step_and_drafts_the_pieces_for_the_man(
                     ..body
                 },
             },
+            names: Default::default(),
         })
         .unwrap();
     let DesignSize::Body { measurements } = design(&own).size.clone().unwrap() else {
@@ -585,6 +589,7 @@ fn a_remake_keeps_the_print_and_the_logo_of_a_piece() {
         .apply(Command::SetDesignSize {
             design: id,
             size: size("L"),
+            names: Default::default(),
         })
         .unwrap();
     assert!(design(&snapshot).live);
@@ -614,6 +619,7 @@ fn an_edit_that_a_remake_would_undo_detaches_the_design_in_the_same_step() {
         .apply(Command::SetDesignSize {
             design: id,
             size: size("L"),
+            names: Default::default(),
         })
         .unwrap_err();
     assert_eq!(error, CommandError::DesignDetached);
@@ -648,6 +654,7 @@ fn an_edit_that_a_remake_would_undo_detaches_the_design_in_the_same_step() {
             .apply(Command::SetDesignSize {
                 design: DesignId(9999),
                 size: size("L"),
+                names: Default::default(),
             })
             .unwrap_err(),
         CommandError::DesignNotFound(DesignId(9999))
@@ -732,6 +739,7 @@ fn a_design_saves_its_recipe_and_opens_again() {
     let size_l = Command::SetDesignSize {
         design: id,
         size: size("L"),
+        names: Default::default(),
     };
     engine.apply(size_l.clone()).unwrap();
     again.apply(size_l).unwrap();
@@ -918,6 +926,7 @@ fn detaches_design_says_which_commands_leave_the_template() {
         Command::SetDesignSize {
             design: id,
             size: size("L"),
+            names: Default::default(),
         },
         Command::SetDesignDetail {
             design: id,
@@ -1084,6 +1093,7 @@ fn a_version_16_t_shirt_design_is_detached_and_records_its_sleeve_as_a_detail() 
             .apply(Command::SetDesignSize {
                 design: DesignId(12),
                 size: size("S"),
+                names: Default::default(),
             })
             .unwrap_err(),
         CommandError::DesignDetached
@@ -1241,6 +1251,7 @@ fn a_detail_is_applied_changed_and_removed_in_one_undo_step_each() {
         .apply(Command::SetDesignSize {
             design: id,
             size: size("XL"),
+            names: Default::default(),
         })
         .unwrap();
     assert_eq!(detail_number(&big, "armhole", "puffEase"), 7.0);
@@ -1641,6 +1652,7 @@ fn a_skirt_made_again_keeps_the_seams_of_its_darts() {
         .apply(Command::SetDesignSize {
             design: id,
             size: size("XL"),
+            names: Default::default(),
         })
         .unwrap();
     assert_eq!(origins(&engine), before);
@@ -2394,6 +2406,27 @@ fn jacket_with(chart: &str, size: &str, options: BTreeMap<String, OptionValue>) 
     engine
 }
 
+/// v2 ticket 35: a man's size takes the plain front, and its new pieces have the names that the
+/// command gives, not their template keys.
+#[test]
+fn the_pieces_that_a_mans_size_brings_have_their_names() {
+    let mut engine = jacket_with("vn-women", "M", BTreeMap::new());
+    let snapshot = engine.snapshot();
+    let design = snapshot.project.as_ref().unwrap().designs[0].id;
+    let snapshot = engine
+        .apply(Command::SetDesignSize {
+            design,
+            size: DesignSize::Chart {
+                chart: "vn-men".into(),
+                size: "M".into(),
+            },
+            names: BTreeMap::from([("lapelPlainFrontLeft".into(), "Left front".into())]),
+        })
+        .unwrap();
+    let pieces = &snapshot.project.as_ref().unwrap().pieces;
+    assert!(pieces.iter().any(|piece| piece.name == "Left front"));
+}
+
 /// v2 ticket 35, step 2: the jacket's two-piece sleeve fits its armhole and itself at every
 /// size: each straight seam has the same length on both sides, and each part of the cap is at
 /// most 7 mm shorter and 25 mm longer than its part of the armhole.
@@ -2476,6 +2509,7 @@ fn a_version_29_jacket_stays_without_a_collar() {
                 chart: "vn-women".into(),
                 size: "XL".into(),
             },
+            names: Default::default(),
         })
         .unwrap();
     assert_eq!(larger.project.unwrap().pieces.len(), 12);
