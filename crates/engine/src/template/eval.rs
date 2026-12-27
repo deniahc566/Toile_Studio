@@ -291,7 +291,7 @@ impl State<'_> {
 
     /// True if the piece is cut for the chosen options.
     fn cut(&self, piece: &PieceDef) -> bool {
-        piece.when.as_ref().is_none_or(|when| self.holds(when))
+        piece.when.iter().all(|when| self.holds(when))
     }
 
     /// True if the choice option has this choice.

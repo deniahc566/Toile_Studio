@@ -312,6 +312,10 @@ pub enum Command {
     SetDesignSize {
         design: crate::id::DesignId,
         size: crate::design::DesignSize,
+        /// The names of the pieces that the size can bring (v2 ticket 35: a man's size can take
+        /// another choice), by template key, in the language of the user.
+        #[serde(default)]
+        names: std::collections::BTreeMap<String, String>,
     },
     /// Set one option of a design (`value: None`: the template's default): its pieces and seams
     /// are made again. Another option whose value the template no longer takes goes back to its

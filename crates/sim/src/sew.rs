@@ -50,8 +50,10 @@
 //!   seam between two edges of one piece (a dart) does not take the pins off.
 
 use glam::Vec3;
-use toile_engine::{EdgeSpan, Engine, Piece, PieceGeometry, SeamOrigin, SewnSeam, TakenIn};
-use toile_mesher::side_runs;
+use toile_engine::{
+    CollarKind, EdgeSpan, Engine, Piece, PieceGeometry, SeamOrigin, SewnSeam, TakenIn,
+};
+use toile_mesher::{Mesh, side_runs};
 
 use crate::energy::spring_gap;
 use crate::fabric::Fabric;
@@ -317,6 +319,128 @@ pub fn seam_gaps<'a>(setup: &'a ClothSetup, x: &'a [Vec3]) -> impl Iterator<Item
         .springs
         .iter()
         .map(move |s| spring_gap(s, [0, 1, 2].map(|c| x[s.v[c] as usize])).length())
+}
+
+/// The finer mesh of a piece that is laid and not simulated, and its first positions.
+#[derive(Debug)]
+pub struct Refined {
+    pub piece: usize,
+    pub mesh: Mesh,
+    pub positions: Vec<Vec3>,
+}
+
+/// The times a laid piece's mesh is cut finer: edges of 2 cm become 5 mm.
+const REFINES: usize = 2;
+
+/// Gives each tailored collar (v2 ticket 35) a mesh of its own, finer than the drape's: the
+/// solvers hold it where it starts, so it costs them nothing, and it is drawn as it is laid. The
+/// sides that are sewn keep their vertices, so the garment is sewn to it as to the coarse one;
+/// `seams` are moved to the new numbers. Put each mesh and its positions into its piece.
+pub fn refine_laid(
+    engine: &Engine,
+    pieces: &[ClothPiece<'_>],
+    seams: &mut [ClothSeam],
+) -> Vec<Refined> {
+    let mut all = Vec::new();
+    for (index, cloth) in pieces.iter().enumerate() {
+        let worn = engine.worn(cloth.piece);
+        if worn.is_none_or(|w| w.collar != CollarKind::Tailored) {
+            continue;
+        }
+        let mut mesh = cloth.mesh.clone();
+        for _ in 0..REFINES {
+            let mut sewn = std::collections::HashSet::new();
+            for seam in seams.iter() {
+                for side in [&seam.a, &seam.b].into_iter().filter(|s| s.piece == index) {
+                    for w in side.vertices.windows(2) {
+                        sewn.insert((w[0].min(w[1]), w[0].max(w[1])));
+                    }
+                }
+            }
+            let (fine, map) = mesh.refined(|a, b| sewn.contains(&(a.min(b), a.max(b))));
+            for seam in seams.iter_mut() {
+                for side in [&mut seam.a, &mut seam.b] {
+                    if side.piece == index {
+                        side.vertices.iter_mut().for_each(|v| *v = map[*v as usize]);
+                    }
+                }
+            }
+            mesh = fine;
+        }
+        let at = |mesh: &Mesh, v: u32| {
+            let p = mesh.positions[v as usize];
+            glam::DVec2::new(p.x, p.y)
+        };
+        // Each new vertex where the coarse mesh has its place of the pattern.
+        let positions = (0..mesh.vertex_count() as u32)
+            .map(|v| {
+                let p = at(&mesh, v);
+                let mut best = (f64::MAX, Vec3::ZERO);
+                for t in &cloth.mesh.triangles {
+                    let [a, b, c] = t.map(|i| at(cloth.mesh, i));
+                    let den = (b - a).perp_dot(c - a);
+                    let wb = (p - a).perp_dot(c - a) / den;
+                    let wc = (b - a).perp_dot(p - a) / den;
+                    let outside = (-wb).max(-wc).max(wb + wc - 1.0);
+                    if outside < best.0 {
+                        let [a, b, c] = t.map(|i| cloth.positions[i as usize]);
+                        best = (outside, a + (b - a) * wb as f32 + (c - a) * wc as f32);
+                    }
+                }
+                best.1
+            })
+            .collect();
+        all.push(Refined {
+            piece: index,
+            mesh,
+            positions,
+        });
+    }
+    all
+}
+
+/// Takes out of `seams` the gorge of a tailored collar (v2 ticket 35): where it is sewn to the
+/// turned part of a piece with a roll line. The drape holds a collar round the neck, which is not
+/// where a lapel's gorge lies; sewn there, it pulled the lapels up. The collar is laid along the
+/// gorge of the draped lapels instead.
+pub fn free_gorge(engine: &Engine, pieces: &[ClothPiece<'_>], seams: &mut Vec<ClothSeam>) {
+    let tailored = |i: usize| {
+        engine
+            .worn(pieces[i].piece)
+            .is_some_and(|w| w.collar == CollarKind::Tailored)
+    };
+    seams.retain(|seam| {
+        let garment = match (tailored(seam.a.piece), tailored(seam.b.piece)) {
+            (true, false) => &seam.b,
+            (false, true) => &seam.a,
+            _ => return true,
+        };
+        let cloth = &pieces[garment.piece];
+        let Some(piece) = engine.piece(cloth.piece) else {
+            return true;
+        };
+        let geometry = piece.geometry();
+        let Some(roll) = geometry
+            .internal_lines
+            .iter()
+            .find(|l| piece.fold_angle(l.line).abs() >= 180.0)
+        else {
+            return true;
+        };
+        let (a, b) = (roll.path.start, roll.path.segments.last().map(|s| s.end()));
+        let Some(b) = b else {
+            return true;
+        };
+        let side = |x: f64, y: f64| (b.x - a.x) * (y - a.y) - (b.y - a.y) * (x - a.x);
+        let points = &cloth.mesh.positions;
+        let n = points.len() as f64;
+        let middle = side(
+            points.iter().map(|p| p.x).sum::<f64>() / n,
+            points.iter().map(|p| p.y).sum::<f64>() / n,
+        );
+        let at = points[garment.vertices[garment.vertices.len() / 2] as usize];
+        side(at.x, at.y) * middle > 0.0
+    });
 }
 
 #[cfg(test)]

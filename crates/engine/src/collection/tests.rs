@@ -122,6 +122,7 @@ fn undo_and_redo_go_to_the_design_that_the_step_changed() {
         .apply(Command::SetDesignSize {
             design: shirt,
             size: size("L"),
+            names: Default::default(),
         })
         .unwrap();
     show(&mut engine, skirt);
@@ -298,6 +299,7 @@ fn a_duplicated_design_is_a_variant_with_its_own_pieces_seams_and_colorways() {
         .apply(Command::SetDesignSize {
             design: copy.id,
             size: size("L"),
+            names: Default::default(),
         })
         .unwrap();
     assert!(designs(&engine.snapshot()).iter().all(|d| d.live));

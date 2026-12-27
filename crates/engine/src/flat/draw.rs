@@ -750,6 +750,7 @@ impl View<'_> {
                     dash,
                     mirror,
                     fill,
+                    inside,
                     behind: _,
                     with,
                 } => {
@@ -757,7 +758,12 @@ impl View<'_> {
                         .as_ref()
                         .is_none_or(|key| self.drafted_index(key).is_some());
                     if there {
-                        self.free(path, *weight, *dash, *mirror, *fill)?;
+                        let fill = match (*inside, *fill) {
+                            (true, _) => Some("inside"),
+                            (false, true) => Some("paper"),
+                            (false, false) => None,
+                        };
+                        self.free(path, *weight, *dash, *mirror, fill)?;
                     }
                 }
                 Element::Button { at, trim, mirror } => {
@@ -1914,7 +1920,7 @@ impl View<'_> {
         weight: Weight,
         dash: bool,
         mirror: bool,
-        fill: bool,
+        fill: Option<&'static str>,
     ) -> Result<(), String> {
         let mut segs: Vec<Seg> = Vec::new();
         let mut at: Option<Point> = None;
@@ -1969,8 +1975,8 @@ impl View<'_> {
             vec![segs]
         };
         for side in sides {
-            if fill {
-                self.fill(&side, "paper");
+            if let Some(fill) = fill {
+                self.fill(&side, fill);
             }
             self.path(&side, stroke, dash);
         }

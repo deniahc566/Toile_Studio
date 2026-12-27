@@ -2,7 +2,7 @@
  "format": "toile-template",
  "formatVersion": 1,
  "id": "jacket",
- "version": 1,
+ "version": 2,
  "fabric": "wool-suiting",
  "remakeFromPlacement": true,
  "noLining": "design.liningJacket",
@@ -61,6 +61,14 @@
    "default": "regular"
   },
   {
+   "name": "neckline",
+   "choices": [
+    "lapel",
+    "collarless"
+   ],
+   "default": "lapel"
+  },
+  {
    "name": "shaping",
    "choices": [
     "princess",
@@ -80,7 +88,7 @@
   },
   {
    "name": "neckDepth",
-   "min": "bust / 4 - 4",
+   "min": {"by": "neckline", "lapel": "backWaistLevel - 8", "collarless": "bust / 4 - 4"},
    "max": "backWaistLevel + 2",
    "default": "backWaistLevel - 6"
   },
@@ -366,8 +374,8 @@
    "name": "frontArmhole",
    "value": {
     "by": "shaping",
-    "princess": "centreFront.armholeUpper + sideFront.armholeLower",
-    "plain": "front.armholeUpper + front.armholeLower"
+    "princess": "lapelCentreFront.armholeUpper + sideFront.armholeLower",
+    "plain": "lapelFront.armholeUpper + lapelFront.armholeLower"
    },
    "source": {
     "ref": "assumed",
@@ -509,6 +517,226 @@
     "ref": "assumed",
     "note": "the welt's end toward the center"
    }
+  },
+  {
+   "name": "rollX",
+   "value": "neckWidth - 2.6",
+   "source": {
+    "ref": "assumed",
+    "note": "the top of the roll line, on the front's neckline"
+   }
+  },
+  {
+   "name": "rollY",
+   "value": 6,
+   "source": {
+    "ref": "assumed",
+    "note": "the lapel and collar of Toile"
+   }
+  },
+  {
+   "name": "rollLen",
+   "value": "hypot(0 - overlap - rollX, neckDepth - rollY)",
+   "source": {
+    "ref": "assumed",
+    "note": "the roll line, to the break point"
+   }
+  },
+  {
+   "name": "rollDx",
+   "value": "(0 - overlap - rollX) / rollLen",
+   "source": {
+    "ref": "assumed",
+    "note": "the lapel and collar of Toile"
+   }
+  },
+  {
+   "name": "rollDy",
+   "value": "(neckDepth - rollY) / rollLen",
+   "source": {
+    "ref": "assumed",
+    "note": "the lapel and collar of Toile"
+   }
+  },
+  {
+   "name": "ntX",
+   "value": "rollX + 4.3",
+   "source": {
+    "ref": "assumed",
+    "note": "the notch: the end of the gorge seam, as worn"
+   }
+  },
+  {
+   "name": "ntY",
+   "value": "rollY + 4.2",
+   "source": {
+    "ref": "assumed",
+    "note": "the lapel and collar of Toile"
+   }
+  },
+  {
+   "name": "ltX",
+   "value": "rollX + 7.4",
+   "source": {
+    "ref": "assumed",
+    "note": "the point of the lapel, as worn"
+   }
+  },
+  {
+   "name": "ltY",
+   "value": "rollY + 6.6",
+   "source": {
+    "ref": "assumed",
+    "note": "the lapel and collar of Toile"
+   }
+  },
+  {
+   "name": "cpX",
+   "value": "rollX + 7.4",
+   "source": {
+    "ref": "assumed",
+    "note": "the point of the collar, as worn"
+   }
+  },
+  {
+   "name": "cpY",
+   "value": "rollY + 1.4",
+   "source": {
+    "ref": "assumed",
+    "note": "the lapel and collar of Toile"
+   }
+  },
+  {
+   "name": "ntOff",
+   "value": "(ntX - rollX) * rollDy - (ntY - rollY) * rollDx",
+   "source": {
+    "ref": "assumed",
+    "note": "the lapel and collar of Toile"
+   }
+  },
+  {
+   "name": "ltOff",
+   "value": "(ltX - rollX) * rollDy - (ltY - rollY) * rollDx",
+   "source": {
+    "ref": "assumed",
+    "note": "the lapel and collar of Toile"
+   }
+  },
+  {
+   "name": "gorge",
+   "value": "hypot(ntX - rollX, ntY - rollY)",
+   "source": {
+    "ref": "assumed",
+    "note": "the lapel and collar of Toile"
+   }
+  },
+  {
+   "name": "cpAlong",
+   "value": "((cpX - ntX) * (ntX - rollX) + (cpY - ntY) * (ntY - rollY)) / gorge",
+   "source": {
+    "ref": "assumed",
+    "note": "the lapel and collar of Toile"
+   }
+  },
+  {
+   "name": "cpAcross",
+   "value": "((cpX - ntX) * (ntY - rollY) - (cpY - ntY) * (ntX - rollX)) / gorge",
+   "source": {
+    "ref": "assumed",
+    "note": "the lapel and collar of Toile"
+   }
+  },
+  {
+   "name": "collarWidth",
+   "value": 7,
+   "source": {
+    "ref": "assumed",
+    "note": "the collar at the center back: a 2.8 cm stand and a 4.2 cm fall"
+   }
+  },
+  {
+   "name": "frontNeckLength",
+   "value": {
+    "by": "shaping",
+    "princess": "lapelCentreFront.neckline",
+    "plain": "lapelFront.neckline"
+   },
+   "source": {
+    "ref": "assumed",
+    "note": "the front neckline"
+   }
+  },
+  {
+   "name": "neckRun",
+   "value": "back.neckline + frontNeckLength",
+   "source": {
+    "ref": "assumed",
+    "note": "the lapel and collar of Toile"
+   }
+  },
+  {
+   "name": "sideFlare",
+   "value": 0.3,
+   "source": {
+    "ref": "assumed",
+    "note": "the share of the way from the waist to the hip that the side seam takes"
+   }
+  },
+  {
+   "name": "hipRoom",
+   "value": {"by": "fit", "fitted": 3, "regular": 5, "loose": 8},
+   "source": {
+    "ref": "assumed",
+    "note": "the jacket's girth over the hips, more than the body's"
+   }
+  },
+  {
+   "name": "hipNeed",
+   "value": "waist + (hip - waist) * min(1, belowWaist / hipDepth) + hipRoom",
+   "source": {
+    "ref": "assumed",
+    "note": "the girth that the jacket must have at the hip, or at its hem above the hip"
+   }
+  },
+  {
+   "name": "waistGap",
+   "value": {"by": "shaping", "princess": 3.2, "plain": 0},
+   "source": {
+    "ref": "assumed",
+    "note": "what the princess seams take out at the waist"
+   }
+  },
+  {
+   "name": "hemGap",
+   "value": {"by": "shaping", "princess": 1.2, "plain": 0},
+   "source": {
+    "ref": "assumed",
+    "note": "what the princess seams take out at the hem"
+   }
+  },
+  {
+   "name": "waistRound",
+   "value": "4 * waistQuarter + 5.4 - waistGap",
+   "source": {
+    "ref": "assumed",
+    "note": "the jacket's girth at the waist"
+   }
+  },
+  {
+   "name": "hemNeed",
+   "value": "waistRound + (hipNeed - waistRound) * max(1, belowWaist / hipDepth)",
+   "source": {
+    "ref": "assumed",
+    "note": "the side line goes through the girth at the hip and on to the hem"
+   }
+  },
+  {
+   "name": "sideHem",
+   "value": "max(waistQuarter + 1 + sideFlare * max(0, hemQuarter - waistQuarter - 1), (hemNeed + hemGap - 5.4) / 4)",
+   "source": {
+    "ref": "assumed",
+    "note": "the side seam's width at the hem: calm, but never less than the hips need"
+   }
   }
  ],
  "points": [
@@ -640,7 +868,7 @@
   },
   {
    "name": "Hb",
-   "x": "hemQuarter + backSide",
+   "x": "sideHem + backSide",
    "y": "backWaistLevel + belowWaist",
    "source": {
     "ref": "assumed",
@@ -658,7 +886,7 @@
   },
   {
    "name": "Hf",
-   "x": "hemQuarter",
+   "x": "sideHem",
    "y": "frontHemLevel",
    "source": {
     "ref": "assumed",
@@ -889,6 +1117,105 @@
     "ref": "assumed",
     "note": "the under sleeve's hem, its front seam as long as the top's"
    }
+  },
+  {
+   "name": "R",
+   "x": "rollX",
+   "y": "rollY",
+   "source": {
+    "ref": "assumed",
+    "note": "the top of the roll line"
+   }
+  },
+  {
+   "name": "Ntm",
+   "x": "ntX - 2 * ntOff * rollDy",
+   "y": "ntY + 2 * ntOff * rollDx",
+   "source": {
+    "ref": "assumed",
+    "note": "the notch, before the lapel turns"
+   }
+  },
+  {
+   "name": "Ltm",
+   "x": "ltX - 2 * ltOff * rollDy",
+   "y": "ltY + 2 * ltOff * rollDx",
+   "source": {
+    "ref": "assumed",
+    "note": "the lapel's point, before it turns"
+   }
+  },
+  {
+   "name": "La",
+   "x": 0,
+   "y": 0,
+   "source": {
+    "ref": "assumed",
+    "note": "the collar's neck edge at the center back"
+   }
+  },
+  {
+   "name": "Cn",
+   "x": "back.neckline",
+   "y": 0,
+   "source": {
+    "ref": "assumed",
+    "note": "the neck point"
+   }
+  },
+  {
+   "name": "Cr",
+   "x": "neckRun",
+   "y": 0,
+   "source": {
+    "ref": "assumed",
+    "note": "where the gorge begins"
+   }
+  },
+  {
+   "name": "Cg",
+   "x": "neckRun + gorge",
+   "y": 0,
+   "source": {
+    "ref": "assumed",
+    "note": "the notch"
+   }
+  },
+  {
+   "name": "Cp",
+   "x": "neckRun + gorge + cpAlong",
+   "y": "cpAcross",
+   "source": {
+    "ref": "assumed",
+    "note": "the point of the collar"
+   }
+  },
+  {
+   "name": "Cw",
+   "x": 0,
+   "y": "collarWidth",
+   "source": {
+    "ref": "assumed",
+    "note": "the collar's width at the center back"
+   }
+  },
+  {
+   "name": "Fsh",
+   "x": "N.x + 4 * (S.x - N.x) / hypot(S.x - N.x, S.y)",
+   "y": "4 * S.y / hypot(S.x - N.x, S.y)",
+   "source": {
+    "ref": "assumed",
+    "note": "the facing is 4 cm wide on the shoulder"
+   }
+  },
+  {
+   "name": "Fhm",
+   "x": 8,
+   "y": "frontHemLevel",
+   "source": {
+    "ref": "assumed",
+    "note": "the facing at the hem"
+   }
   }
  ],
  "pieces": [
@@ -1012,7 +1339,8 @@
   {
    "key": "centreFront",
    "when": {
-    "shaping": "princess"
+    "shaping": "princess",
+    "neckline": "collarless"
    },
    "source": {
     "ref": "toanTranWaist",
@@ -1125,6 +1453,143 @@
    ]
   },
   {
+   "key": "lapelCentreFront",
+   "when": {
+    "shaping": "princess",
+    "neckline": "lapel"
+   },
+   "source": {
+    "ref": "toanTranWaist",
+    "note": "the center front panel of a princess front"
+   },
+   "outline": [
+    "N",
+    {
+     "point": "S",
+     "curve": {
+      "start": "shoulderAngle + 90",
+      "end": 80,
+      "source": {
+       "ref": "assumed",
+       "note": "drawn smooth for Toile"
+      }
+     }
+    },
+    {
+     "point": "G",
+     "curve": {
+      "start": 135,
+      "end": "90 - turn / 2",
+      "source": {
+       "ref": "assumed",
+       "note": "the princess line over the bust"
+      }
+     }
+    },
+    {
+     "point": "B",
+     "curve": {
+      "start": "90 - turn / 2",
+      "end": "angle(0.5, belowWaist)",
+      "source": {
+       "ref": "assumed",
+       "note": "the princess line"
+      }
+     }
+    },
+    "Wc",
+    "Hc1",
+    {
+     "point": "Hr",
+     "curve": {
+      "start": 180,
+      "end": -90,
+      "source": {
+       "ref": "assumed",
+       "note": "the rounded front corner"
+      }
+     }
+    },
+    "He",
+    "V",
+    "Ltm",
+    "Ntm",
+    "R"
+   ],
+   "edges": {
+    "shoulder": [
+     "N",
+     "S"
+    ],
+    "armholeUpper": [
+     "S",
+     "G"
+    ],
+    "princess": [
+     "G",
+     "Hc1"
+    ],
+    "hem": [
+     "Hc1",
+     "He"
+    ],
+    "opening": [
+     "He",
+     "V"
+    ],
+    "lapelEdge": [
+     "V",
+     "Ltm"
+    ],
+    "lapelTip": [
+     "Ltm",
+     "Ntm"
+    ],
+    "gorge": [
+     "Ntm",
+     "R"
+    ],
+    "neckline": [
+     "R",
+     "N"
+    ]
+   },
+   "allowance": 1.2,
+   "notches": [
+    {
+     "edge": "lapelEdge",
+     "at": "0"
+    }
+   ],
+   "edgeAllowances": {
+    "hem": 4
+   },
+   "interfacing": "firm",
+   "copies": [
+    {
+     "key": "lapelFrontLeft",
+     "placement": {
+      "point": "torso-front",
+      "shift": [
+       "((-overlap) + (G.x)) / 2",
+       "(backLength + 23) / 2 - ((0) + (frontHemLevel)) / 2"
+      ]
+     }
+    },
+    {
+     "key": "lapelFrontRight",
+     "mirror": true,
+     "placement": {
+      "point": "torso-front",
+      "shift": [
+       "0 - ((-overlap) + (G.x)) / 2",
+       "(backLength + 23) / 2 - ((0) + (frontHemLevel)) / 2"
+      ]
+     }
+    }
+   ]
+  },
+  {
    "key": "sideFront",
    "when": {
     "shaping": "princess"
@@ -1222,7 +1687,8 @@
   {
    "key": "front",
    "when": {
-    "shaping": "plain"
+    "shaping": "plain",
+    "neckline": "collarless"
    },
    "source": {
     "ref": "toanTranWaist",
@@ -1317,6 +1783,137 @@
     },
     {
      "key": "plainFrontRight",
+     "mirror": true,
+     "placement": {
+      "point": "torso-front",
+      "shift": [
+       "0 - ((-overlap) + (hemQuarter)) / 2",
+       "(backLength + 23) / 2 - ((0) + (frontHemLevel)) / 2"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "key": "lapelFront",
+   "when": {
+    "shaping": "plain",
+    "neckline": "lapel"
+   },
+   "source": {
+    "ref": "toanTranWaist",
+    "note": "a front without a dart, shaped at the side"
+   },
+   "outline": [
+    "N",
+    {
+     "point": "S",
+     "curve": {
+      "start": "shoulderAngle + 90",
+      "end": 80,
+      "source": {
+       "ref": "assumed",
+       "note": "drawn smooth for Toile"
+      }
+     }
+    },
+    {
+     "point": "G",
+     "curve": {
+      "start": 80,
+      "end": 0,
+      "source": {
+       "ref": "assumed",
+       "note": "drawn smooth"
+      }
+     }
+    },
+    "U",
+    "Wf",
+    "Hf",
+    {
+     "point": "Hr",
+     "curve": {
+      "start": 180,
+      "end": -90,
+      "source": {
+       "ref": "assumed",
+       "note": "the rounded front corner"
+      }
+     }
+    },
+    "He",
+    "V",
+    "Ltm",
+    "Ntm",
+    "R"
+   ],
+   "edges": {
+    "shoulder": [
+     "N",
+     "S"
+    ],
+    "armholeUpper": [
+     "S",
+     "G"
+    ],
+    "armholeLower": [
+     "G",
+     "U"
+    ],
+    "side": [
+     "U",
+     "Hf"
+    ],
+    "hem": [
+     "Hf",
+     "He"
+    ],
+    "opening": [
+     "He",
+     "V"
+    ],
+    "lapelEdge": [
+     "V",
+     "Ltm"
+    ],
+    "lapelTip": [
+     "Ltm",
+     "Ntm"
+    ],
+    "gorge": [
+     "Ntm",
+     "R"
+    ],
+    "neckline": [
+     "R",
+     "N"
+    ]
+   },
+   "allowance": 1.2,
+   "notches": [
+    {
+     "edge": "lapelEdge",
+     "at": "0"
+    }
+   ],
+   "edgeAllowances": {
+    "hem": 4
+   },
+   "interfacing": "firm",
+   "copies": [
+    {
+     "key": "lapelPlainFrontLeft",
+     "placement": {
+      "point": "torso-front",
+      "shift": [
+       "((-overlap) + (hemQuarter)) / 2",
+       "(backLength + 23) / 2 - ((0) + (frontHemLevel)) / 2"
+      ]
+     }
+    },
+    {
+     "key": "lapelPlainFrontRight",
      "mirror": true,
      "placement": {
       "point": "torso-front",
@@ -1530,6 +2127,262 @@
     },
     {
      "key": "weltTwin",
+     "mirror": true
+    }
+   ]
+  },
+  {
+   "key": "tailoredCollar",
+   "source": {
+    "ref": "assumed",
+    "note": "the top collar, a notched collar with its own stand and fall, cut one on the fold at the center back"
+   },
+   "outline": [
+    "La",
+    "Cn",
+    "Cr",
+    "Cg",
+    {
+     "point": "Cp",
+     "curve": {
+      "start": 150,
+      "end": 180,
+      "source": {
+       "ref": "assumed",
+       "note": "the collar's outer edge"
+      }
+     }
+    },
+    "Cw"
+   ],
+   "edges": {
+    "backNeck": [
+     "La",
+     "Cn"
+    ],
+    "frontNeck": [
+     "Cn",
+     "Cr"
+    ],
+    "gorge": [
+     "Cr",
+     "Cg"
+    ],
+    "end": [
+     "Cg",
+     "Cp"
+    ],
+    "outer": [
+     "Cp",
+     "Cw"
+    ]
+   },
+   "fold": [
+    "Cw",
+    "La"
+   ],
+   "allowance": 1,
+   "edgeAllowances": {
+    "backNeck": 1.2,
+    "frontNeck": 1.2,
+    "gorge": 1.2
+   },
+   "notches": [
+    {
+     "edge": "frontNeck",
+     "at": "0"
+    }
+   ],
+   "interfacing": "medium",
+   "layer": 2,
+   "worn": {
+    "slope": 165,
+    "stand": 2.8,
+    "source": {
+     "ref": "assumed",
+     "note": "held round the neck in the drape; then laid with its stand and fall on the jacket"
+    }
+   },
+   "placement": {
+    "point": "torso-back",
+    "offset": 0.5,
+    "shift": [
+     0,
+     0
+    ]
+   },
+   "when": {
+    "neckline": "lapel"
+   }
+  },
+  {
+   "key": "underCollar",
+   "when": {
+    "neckline": "lapel"
+   },
+   "source": {
+    "ref": "assumed",
+    "note": "cut in two on the bias, with a center back seam"
+   },
+   "outline": [
+    "La",
+    "Cn",
+    "Cr",
+    "Cg",
+    {
+     "point": "Cp",
+     "curve": {
+      "start": 150,
+      "end": 180,
+      "source": {
+       "ref": "assumed",
+       "note": "the collar's outer edge"
+      }
+     }
+    },
+    "Cw"
+   ],
+   "edges": {
+    "backNeck": [
+     "La",
+     "Cn"
+    ],
+    "frontNeck": [
+     "Cn",
+     "Cr"
+    ],
+    "gorge": [
+     "Cr",
+     "Cg"
+    ],
+    "end": [
+     "Cg",
+     "Cp"
+    ],
+    "outer": [
+     "Cp",
+     "Cw"
+    ],
+    "centre": [
+     "Cw",
+     "La"
+    ]
+   },
+   "allowance": 1,
+   "edgeAllowances": {
+    "backNeck": 1.2,
+    "frontNeck": 1.2,
+    "gorge": 1.2
+   },
+   "notches": [
+    {
+     "edge": "frontNeck",
+     "at": "0"
+    }
+   ],
+   "interfacing": "medium",
+   "grain": 45,
+   "copies": [
+    {
+     "key": "underCollarLeft"
+    },
+    {
+     "key": "underCollarRight",
+     "mirror": true
+    }
+   ]
+  },
+  {
+   "key": "facing",
+   "when": {
+    "neckline": "lapel"
+   },
+   "source": {
+    "ref": "assumed",
+    "note": "the front's facing: it is the lapel's right side"
+   },
+   "outline": [
+    "N",
+    {
+     "point": "Fsh",
+     "curve": {
+      "start": 100,
+      "end": 90,
+      "source": {
+       "ref": "assumed",
+       "note": "the facing's inner edge"
+      }
+     }
+    },
+    "Fhm",
+    {
+     "point": "Hr",
+     "curve": {
+      "start": 180,
+      "end": -90,
+      "source": {
+       "ref": "assumed",
+       "note": "the rounded front corner"
+      }
+     }
+    },
+    "He",
+    "V",
+    "Ltm",
+    "Ntm",
+    "R"
+   ],
+   "edges": {
+    "shoulder": [
+     "N",
+     "Fsh"
+    ],
+    "inner": [
+     "Fsh",
+     "Fhm"
+    ],
+    "hem": [
+     "Fhm",
+     "He"
+    ],
+    "opening": [
+     "He",
+     "V"
+    ],
+    "lapelEdge": [
+     "V",
+     "Ltm"
+    ],
+    "lapelTip": [
+     "Ltm",
+     "Ntm"
+    ],
+    "gorge": [
+     "Ntm",
+     "R"
+    ],
+    "neckline": [
+     "R",
+     "N"
+    ]
+   },
+   "allowance": 1.2,
+   "notches": [
+    {
+     "edge": "lapelEdge",
+     "at": "0"
+    }
+   ],
+   "edgeAllowances": {
+    "hem": 4
+   },
+   "interfacing": "light",
+   "copies": [
+    {
+     "key": "facingLeft"
+    },
+    {
+     "key": "facingRight",
      "mirror": true
     }
    ]
@@ -1882,6 +2735,285 @@
     "mirrored": true,
     "reverse": true
    }
+  },
+  {
+   "a": "lapelCentreFront.shoulder",
+   "b": {
+    "edge": "back.shoulder",
+    "mirrored": true
+   }
+  },
+  {
+   "a": {
+    "edge": "lapelCentreFront.shoulder",
+    "mirrored": true
+   },
+   "b": "back.shoulder"
+  },
+  {
+   "a": "lapelCentreFront.opening",
+   "b": {
+    "edge": "lapelCentreFront.opening",
+    "mirrored": true
+   },
+   "closure": true
+  },
+  {
+   "a": {
+    "edge": "topSleeveLeft.capFront",
+    "reverse": true
+   },
+   "b": "lapelCentreFront.armholeUpper",
+   "ease": {
+    "min": -0.5,
+    "max": 2.5,
+    "source": {
+     "ref": "assumed",
+     "note": "the cap is eased into the armhole"
+    }
+   }
+  },
+  {
+   "a": {
+    "edge": "topSleeveRight.capFront",
+    "reverse": true
+   },
+   "b": {
+    "edge": "lapelCentreFront.armholeUpper",
+    "mirrored": true
+   },
+   "ease": {
+    "min": -0.5,
+    "max": 2.5,
+    "source": {
+     "ref": "assumed",
+     "note": "the cap is eased into the armhole"
+    }
+   }
+  },
+  {
+   "a": "lapelFront.shoulder",
+   "b": {
+    "edge": "back.shoulder",
+    "mirrored": true
+   }
+  },
+  {
+   "a": {
+    "edge": "lapelFront.shoulder",
+    "mirrored": true
+   },
+   "b": "back.shoulder"
+  },
+  {
+   "a": "lapelFront.side",
+   "b": {
+    "edge": "back.side",
+    "mirrored": true
+   }
+  },
+  {
+   "a": {
+    "edge": "lapelFront.side",
+    "mirrored": true
+   },
+   "b": "back.side"
+  },
+  {
+   "a": "lapelFront.opening",
+   "b": {
+    "edge": "lapelFront.opening",
+    "mirrored": true
+   },
+   "closure": true
+  },
+  {
+   "a": {
+    "edge": "topSleeveLeft.capFront",
+    "reverse": true
+   },
+   "b": "lapelFront.armholeUpper",
+   "ease": {
+    "min": -0.5,
+    "max": 2.5,
+    "source": {
+     "ref": "assumed",
+     "note": "the cap is eased into the armhole"
+    }
+   }
+  },
+  {
+   "a": {
+    "edge": "topSleeveRight.capFront",
+    "reverse": true
+   },
+   "b": {
+    "edge": "lapelFront.armholeUpper",
+    "mirrored": true
+   },
+   "ease": {
+    "min": -0.5,
+    "max": 2.5,
+    "source": {
+     "ref": "assumed",
+     "note": "the cap is eased into the armhole"
+    }
+   }
+  },
+  {
+   "a": {
+    "edge": "underSleeveLeft.capFront",
+    "reverse": true
+   },
+   "b": "lapelFront.armholeLower",
+   "ease": {
+    "min": -0.5,
+    "max": 2.5,
+    "source": {
+     "ref": "assumed",
+     "note": "the cap is eased into the armhole"
+    }
+   }
+  },
+  {
+   "a": {
+    "edge": "underSleeveRight.capFront",
+    "reverse": true
+   },
+   "b": {
+    "edge": "lapelFront.armholeLower",
+    "mirrored": true
+   },
+   "ease": {
+    "min": -0.5,
+    "max": 2.5,
+    "source": {
+     "ref": "assumed",
+     "note": "the cap is eased into the armhole"
+    }
+   }
+  },
+  {
+   "a": "tailoredCollar.backNeck",
+   "b": "back.neckline"
+  },
+  {
+   "a": {
+    "edge": "tailoredCollar.backNeck",
+    "mirrored": true
+   },
+   "b": {
+    "edge": "back.neckline",
+    "mirrored": true
+   }
+  },
+  {
+   "a": {
+    "edge": "tailoredCollar.frontNeck",
+    "reverse": true
+   },
+   "b": {
+    "edge": "lapelCentreFront.neckline",
+    "mirrored": true
+   }
+  },
+  {
+   "a": {
+    "edge": "tailoredCollar.frontNeck",
+    "reverse": true,
+    "mirrored": true
+   },
+   "b": "lapelCentreFront.neckline"
+  },
+  {
+   "a": {
+    "edge": "tailoredCollar.gorge",
+    "reverse": true
+   },
+   "b": {
+    "edge": "lapelCentreFront.gorge",
+    "mirrored": true
+   }
+  },
+  {
+   "a": {
+    "edge": "tailoredCollar.gorge",
+    "reverse": true,
+    "mirrored": true
+   },
+   "b": "lapelCentreFront.gorge"
+  },
+  {
+   "a": {
+    "edge": "tailoredCollar.frontNeck",
+    "reverse": true
+   },
+   "b": {
+    "edge": "lapelFront.neckline",
+    "mirrored": true
+   }
+  },
+  {
+   "a": {
+    "edge": "tailoredCollar.frontNeck",
+    "reverse": true,
+    "mirrored": true
+   },
+   "b": "lapelFront.neckline"
+  },
+  {
+   "a": {
+    "edge": "tailoredCollar.gorge",
+    "reverse": true
+   },
+   "b": {
+    "edge": "lapelFront.gorge",
+    "mirrored": true
+   }
+  },
+  {
+   "a": {
+    "edge": "tailoredCollar.gorge",
+    "reverse": true,
+    "mirrored": true
+   },
+   "b": "lapelFront.gorge"
+  },
+  {
+   "a": "lapelCentreFront.princess",
+   "b": {
+    "edge": "sideFront.princess",
+    "reverse": true
+   }
+  },
+  {
+   "a": {
+    "edge": "lapelCentreFront.princess",
+    "mirrored": true
+   },
+   "b": {
+    "edge": "sideFront.princess",
+    "mirrored": true,
+    "reverse": true
+   }
+  },
+  {
+   "a": "welt.around",
+   "b": {
+    "edge": "lapelFront.pocketLine",
+    "reverse": true
+   }
+  },
+  {
+   "a": {
+    "edge": "welt.around",
+    "mirrored": true
+   },
+   "b": {
+    "edge": "lapelFront.pocketLine",
+    "mirrored": true,
+    "reverse": true
+   }
   }
  ],
  "trims": [
@@ -1890,7 +3022,9 @@
    "kind": "buttons",
    "on": [
     "frontLeft.opening",
-    "plainFrontLeft.opening"
+    "plainFrontLeft.opening",
+    "lapelFrontLeft.opening",
+    "lapelPlainFrontLeft.opening"
    ],
    "start": true,
    "size": 2,
@@ -1967,6 +3101,62 @@
     "PkD",
     "PkE"
    ]
+  },
+  {
+   "on": "lapelPlainFrontLeft",
+   "name": "pocketLine",
+   "through": [
+    "PkA",
+    "PkB",
+    "PkD",
+    "PkE"
+   ]
+  },
+  {
+   "on": "lapelPlainFrontRight",
+   "name": "pocketLine",
+   "through": [
+    "PkA",
+    "PkB",
+    "PkD",
+    "PkE"
+   ]
+  },
+  {
+   "on": "lapelFrontLeft",
+   "name": "rollLine",
+   "through": [
+    "V",
+    "R"
+   ],
+   "fold": 180
+  },
+  {
+   "on": "lapelFrontRight",
+   "name": "rollLine",
+   "through": [
+    "V",
+    "R"
+   ],
+   "fold": 180
+  },
+  {
+   "on": "lapelPlainFrontLeft",
+   "name": "rollLine",
+   "through": [
+    "V",
+    "R"
+   ],
+   "fold": 180
+  },
+  {
+   "on": "lapelPlainFrontRight",
+   "name": "rollLine",
+   "through": [
+    "V",
+    "R"
+   ],
+   "fold": 180
   }
  ]
 }

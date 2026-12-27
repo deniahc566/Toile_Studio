@@ -240,6 +240,34 @@ fn the_waistcoats_welts_lie_at_the_same_height() {
     assert!((tops[0] - tops[1]).abs() < 0.05, "{tops:?}");
 }
 
+/// v2 ticket 35: the front neck drop of the blazer goes to the break point of its lapels, as far
+/// down as the neck depth, not to the top of the roll line.
+#[test]
+fn the_blazers_front_neck_drop_goes_to_the_break_point() {
+    let base = template("jacket").unwrap();
+    for neckline in ["lapel", "collarless"] {
+        for size in ["S", "XL"] {
+            let case = combinations(base, size)
+                .into_iter()
+                .find(|c| {
+                    let name = c.name();
+                    name.contains("fit=regular") && name.contains(&format!("neckline={neckline}"))
+                })
+                .unwrap();
+            let (_, _, measures) = draw(&case).unwrap();
+            let drop = measures.iter().find(|m| m.name == "frontNeckDrop").unwrap();
+            // Regular: 6 cm less than the back waist level (the back length + 2 cm).
+            let body = size_chart("vn-women").unwrap().measurements(size).unwrap();
+            let depth = body.back_length + 2.0 - 6.0;
+            assert!(
+                (drop.value - depth).abs() < 0.05,
+                "{neckline} {size}: {} of {depth}",
+                drop.value
+            );
+        }
+    }
+}
+
 #[test]
 fn every_built_in_flat_parses() {
     for (id, _) in BUILT_IN {

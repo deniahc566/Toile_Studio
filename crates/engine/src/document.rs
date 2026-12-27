@@ -160,7 +160,8 @@
 //! `interfacedEdges` and `lining` of a piece; its fixture test is in `interfacing/tests.rs`), 27 (v2 ticket 37: `stretchLimit` of a fabric, its test is in
 //! `fabric.rs`; the `elastic` of outline segments and internal lines, its test is in
 //! `elastic.rs`), 28 (v2 ticket 34: the outfit),
-//! 29 (v2 ticket 25: `fold` of a seam, default 0, and `turned` of an internal line).
+//! 29 (v2 ticket 25: `fold` of a seam, default 0, and `turned` of an internal line), 30
+//! (v2 ticket 35: the option `neckline` of the jacket; an older jacket keeps no collar).
 //!
 //! Later, the bytes can also be compressed: `load` can look at the first bytes (`{` is JSON).
 
@@ -180,7 +181,7 @@ use crate::{Engine, Snapshot};
 /// The `format` field of every project file.
 pub const FILE_FORMAT: &str = "toile";
 /// The version of the project file that this engine writes. It opens this version and older ones.
-pub const FILE_VERSION: u32 = 29;
+pub const FILE_VERSION: u32 = 30;
 /// The largest project file that the engine opens, in bytes.
 pub const MAX_FILE_BYTES: usize = 64 * 1024 * 1024;
 /// The largest ID in a file: IDs are numbers in JavaScript too (`Number.MAX_SAFE_INTEGER`).
@@ -270,6 +271,7 @@ const MIGRATIONS: &[Migration] = &[
     no_change,
     // 28 → 29 (v2 ticket 25): a seam's `fold` and a line's `turned`, default none.
     no_change,
+    jacket_neckline,
 ];
 const _: () = assert!(
     MIGRATIONS.len() + 1 == FILE_VERSION as usize,
@@ -278,6 +280,35 @@ const _: () = assert!(
 
 /// The step for a version that only adds fields with serde defaults.
 fn no_change(_: &mut Map<String, Value>) -> Result<(), String> {
+    Ok(())
+}
+
+/// Version 29 → 30: the jacket got the option `neckline`, and its default is a lapel and a collar
+/// (v2 ticket 35). A jacket of an older file was drafted without them: it records that, so that a
+/// change of its size or of an option keeps it so.
+fn jacket_neckline(document: &mut Map<String, Value>) -> Result<(), String> {
+    let Some(Value::Object(project)) = document.get_mut("project") else {
+        return Err("no \"project\" object".into());
+    };
+    let Some(Value::Array(designs)) = project.get_mut("designs") else {
+        return Ok(());
+    };
+    for design in designs {
+        let Some(Value::Object(recipe)) = design.get_mut("recipe") else {
+            continue;
+        };
+        if recipe.get("template").and_then(Value::as_str) != Some("jacket") {
+            continue;
+        }
+        let options = recipe
+            .entry("options")
+            .or_insert_with(|| Value::Object(Map::new()));
+        if let Value::Object(options) = options {
+            options
+                .entry("neckline")
+                .or_insert_with(|| Value::from("collarless"));
+        }
+    }
     Ok(())
 }
 
