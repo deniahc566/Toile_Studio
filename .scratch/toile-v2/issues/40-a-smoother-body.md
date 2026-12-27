@@ -16,7 +16,7 @@
 - [ ] The first load stays within its limit; assets are not larger.
 - [ ] README and the Result with pictures before and after.
 
-## Result (in work)
+## Result
 
 **Done.** The torso, legs and arms are natural cubic splines through their cross-sections, with no ball at the elbow or wrist and no band across the hips. The seat is rounder. A man's hip has more of its girth in depth and his waist is a little wider, so the side line runs almost straight. Two soft folds run from the chest and the back onto the arm. The sampled distance field's grid is mirrored. The person is fitted again. The leggings' knee and calf follow a very full thigh. Pictures: `pictures/40/mannequin-before-after.jpg`.
 
@@ -44,7 +44,7 @@ Pictures beside the old body: `pictures/40/three-over-a-limit.jpg` and `pictures
 
 **The torso's outline.** A guard test (`crates/avatar/tests/outline.rs`): from the hip to under the armpit the side and the back turn by at most 10 /m on seven bodies (before the ticket up to 14, now up to 8.3).
 
-**Other checks.** Avatar, engine and web tests 700 passed; app 644 passed; clippy and svelte-check clean; first load 3 197 077 of 3 309 000 bytes. Browser checks passed: the person (6), the avatar's measurements (3), leggings (2), the collarless jacket (2), the outfit (2), the shirt on the CPU and in Vietnamese and its PDF (3).
+**Other checks.** Avatar, engine and web tests 700 passed; app 644 passed; clippy and svelte-check clean; first load 3 197 077 of 3 309 000 bytes. Browser checks passed: the person (6), the avatar's measurements (3), leggings (2), the collarless jacket (2), the outfit (2), the shirt (4; the first run of its WebGPU check ended with a browser storage error, the second passed).
 
 **The dressed person** (`pictures/40/dressed-before-after.jpg`, women and men M: T-shirt and skirt, T-shirt, jacket). Better: a rounder seat with no flat or edge, smoother knees. Not better:
 
