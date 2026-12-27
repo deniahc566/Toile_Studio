@@ -166,7 +166,7 @@ fn the_shoulder_has_no_shelf() {
     }
 }
 
-/// v2 ticket 43: with the arms at 25° the hands and the forearms stay clear of the hips, the
+/// v2 ticket 43: with the arms at 30° the hands and the forearms stay clear of the hips, the
 /// thighs and the waist, on wide hips too.
 #[test]
 fn the_hands_are_clear_of_the_hips() {
@@ -180,7 +180,7 @@ fn the_hands_are_clear_of_the_hips() {
         };
         let shape = Shape::new(body);
         let mesh = shape.generate();
-        let elbow = shape.shoulder_joint().y - shape.upper_arm() * 25f64.to_radians().cos();
+        let elbow = shape.shoulder_joint().y - shape.upper_arm() * 30f64.to_radians().cos();
         let least = mesh
             .positions
             .iter()

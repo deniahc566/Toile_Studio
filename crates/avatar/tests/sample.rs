@@ -27,8 +27,8 @@ fn the_sample_is_a_1_75_m_person_standing_on_the_floor_facing_plus_z() {
     let size = bounds.size();
     assert!((size.y - 1.75).abs() < 0.01, "height {}", size.y);
     assert!(bounds.min.y.abs() < 0.002, "feet at y = {}", bounds.min.y);
-    // The arms hang at 25° (v2 ticket 43): the hands are about 1 m apart. Symmetric about x = 0.
-    assert!(size.x > 0.9 && size.x < 1.05, "width {}", size.x);
+    // The arms hang at 30° (v2 ticket 43): the hands are about 1.05 m apart. Symmetric about x = 0.
+    assert!(size.x > 0.95 && size.x < 1.15, "width {}", size.x);
     assert!((bounds.min.x + bounds.max.x).abs() < 0.005);
     assert!(size.z > 0.25 && size.z < 0.4, "depth {}", size.z);
 }
