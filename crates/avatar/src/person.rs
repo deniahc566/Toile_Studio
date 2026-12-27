@@ -983,13 +983,8 @@ impl Person {
                         && p.z > 0.0
                         && p.x.abs() < 0.035
                         && (levels[3] - 0.02..levels[3] + 0.045).contains(&p.y);
-                    // Where the shorts close between the thighs: no hole in the lighter mesh.
-                    let closed =
-                        torso && p.x.abs() < 0.02 && (levels[3] - 0.14..levels[3]).contains(&p.y);
                     if edge {
                         40.0
-                    } else if closed {
-                        30.0
                     } else if fold {
                         8.0
                     } else if !torso && !body.covered[i] {

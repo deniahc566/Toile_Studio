@@ -215,14 +215,14 @@ fn eyes_fs(in: PersonOut, @builtin(front_facing) front: bool) -> @location(0) ve
     return vec4<f32>(tone(color), 1.0);
 }
 
-// Brows and lashes: cards over the skin, blended.
+// Brows and lashes: cards over the skin, blended over it only (premultiplied).
 @fragment
 fn card_fs(in: PersonOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
     let detail = textureSample(image, image_sampler, in.uv);
     let n = facing_normal(in.normal, front);
     sample_light(in.world, n);
     let light = key_color() * key_visibility() * max((dot(n, key_dir()) + 0.5) / 1.5, 0.0) + hemisphere(n) * in.ao;
-    return vec4<f32>(tone(detail.rgb * light), detail.a);
+    return vec4<f32>(tone(detail.rgb * light) * detail.a, detail.a);
 }
 
 // Hair: Kajiya-Kay along the strands (the texture's v direction, per vertex), cut out through the
