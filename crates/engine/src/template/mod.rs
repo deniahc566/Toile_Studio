@@ -487,7 +487,7 @@ pub struct PieceDef {
     pub pleats: Vec<PleatDef>,
     /// The piece is cut only if the choice option has this choice (v2 ticket 06: a zip or an
     /// elastic waist): the option and the choice. A seam goes with its pieces.
-    pub when: Option<(String, String)>,
+    pub when: Vec<(String, String)>,
     /// How many of each cut piece the garment needs (v2 ticket 07: a collar stand is cut two
     /// times, the outer one and its facing). The solver and the 3D view have one.
     pub cut: u32,
@@ -631,6 +631,16 @@ pub(crate) enum Node {
 }
 
 impl Template {
+    /// The "worn" object of the piece `key` if it is worn round the neck (v2 ticket 35).
+    pub(crate) fn worn(&self, key: &str) -> Option<&Value> {
+        self.json
+            .get("pieces")?
+            .as_array()?
+            .iter()
+            .find(|piece| piece.get("key").and_then(Value::as_str) == Some(key))?
+            .get("worn")
+    }
+
     /// Reads and checks a template file.
     pub fn parse(text: &str) -> Result<Template, TemplateError> {
         let value: Value = serde_json::from_str(text)
@@ -1264,9 +1274,22 @@ impl Builder<'_> {
                     pressed,
                 });
             }
+            // Cut only when every one of these options has this choice (v2 ticket 35).
             let when = match fields.optional("when") {
-                None => None,
-                Some(value) => Some(self.when(value, &format!("{at}.when"))?),
+                None => Vec::new(),
+                Some(value) => {
+                    let at = format!("{at}.when");
+                    match value.as_object().filter(|map| map.len() > 1) {
+                        None => vec![self.when(value, &at)?],
+                        Some(map) => map
+                            .iter()
+                            .map(|(option, choice)| {
+                                let one = serde_json::json!({ option: choice });
+                                self.when(&one, &at)
+                            })
+                            .collect::<Result<_, _>>()?,
+                    }
+                }
             };
             let cut = match fields.optional("cut") {
                 None => 1,
@@ -1294,7 +1317,12 @@ impl Builder<'_> {
                     .filter(|s| (0.0..=180.0).contains(s))
                     .ok_or_else(|| format_error(format!("{at}.slope"), "degrees from 0 to 180"))?;
                 self.source(worn.optional("source"), &format!("{at}.source"))?;
-                worn.no_other(&["slope", "source"])?;
+                if let Some(v) = worn.optional("stand") {
+                    v.as_f64()
+                        .filter(|h| (0.0..=6.0).contains(h))
+                        .ok_or_else(|| format_error(format!("{at}.stand"), "0 to 6 (cm)"))?;
+                }
+                worn.no_other(&["slope", "stand", "source"])?;
             }
             let mesh_edge = match fields.optional("meshEdge") {
                 None => None,

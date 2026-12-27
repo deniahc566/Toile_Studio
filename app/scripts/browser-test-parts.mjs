@@ -54,7 +54,7 @@ const SLOW = [
   // Not measured on a CI runner: times on a shared machine (2026-12-26).
   ['v2 ticket 34: an outfit', 210],
   ['v2 ticket 34, WebGPU', 320],
-  ['v2 ticket 35, the collarless jacket on the CPU', 150],
+  ['v2 ticket 35, the blazer on the CPU', 200],
 ];
 /** The mean of the others. */
 const USUAL = 17;

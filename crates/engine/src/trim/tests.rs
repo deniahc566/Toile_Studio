@@ -445,6 +445,7 @@ fn a_remake_keeps_the_trims_and_their_values_on_the_new_pieces() {
                 chart: "vn-women".into(),
                 size: "XL".into(),
             },
+            names: Default::default(),
         },
         Command::SetDesignOption {
             design,
@@ -505,6 +506,7 @@ fn a_remake_keeps_the_trims_and_their_values_on_the_new_pieces() {
                 chart: "vn-women".into(),
                 size: "S".into(),
             },
+            names: Default::default(),
         })
         .unwrap();
     let project = snapshot.project.unwrap();

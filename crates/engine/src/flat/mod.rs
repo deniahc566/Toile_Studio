@@ -304,6 +304,8 @@ pub(crate) enum Element {
         /// The same on the other side of the center line.
         mirror: bool,
         fill: bool,
+        /// The fill is the cloth seen from inside (v2 ticket 35: the neck between two lapels).
+        inside: bool,
         /// Under the body: the back of a collar, seen from the front.
         behind: bool,
         /// Drawn only if the garment has this cut piece.

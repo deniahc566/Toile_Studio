@@ -13,7 +13,7 @@ detached: the panel says so and has no fields. Ticket v2 03 moves it into the ne
   import type { EngineStore } from '../engine.svelte.js';
   import { sizeCharts, type DesignOption, type DesignSnapshot } from '../generated/toile_web.js';
   import { t, type MessageKey } from '../i18n/i18n.svelte.js';
-  import { attachName, chartSize, detailName, detailOptions, setDetail, setDetailOption, setLining, maxLining, NEW_LINING, setOption, shownDesign, softForPleats, templateName, templateText } from './design.js';
+  import { attachName, chartSize, detailName, detailOptions, setDetail, setDetailOption, setLining, maxLining, NEW_LINING, setOption, setSize, shownDesign, softForPleats, templateName, templateText } from './design.js';
 
   let { editor, engine }: { editor: Editor; engine: EngineStore } = $props();
 
@@ -25,10 +25,10 @@ detached: the panel says so and has no fields. Ticket v2 03 moves it into the ne
     return current?.type === 'chart' ? (sizeCharts().find((c) => c.id === current.chart) ?? null) : null;
   });
 
-  function setSize(target: DesignSnapshot, next: string) {
+  function chooseSize(target: DesignSnapshot, next: string) {
     const current = target.size;
     if (current?.type !== 'chart' || current.size === next) return;
-    engine.dispatch({ type: 'setDesignSize', design: target.id, size: { ...current, size: next } });
+    engine.dispatch(setSize(target, { ...current, size: next }));
   }
 
   function setChoice(target: DesignSnapshot, option: DesignOption, value: string) {
@@ -69,7 +69,7 @@ detached: the panel says so and has no fields. Ticket v2 03 moves it into the ne
             label={t('design.size')}
             items={chart.sizes.map((s) => ({ value: s, label: s }))}
             value={size}
-            onchange={(next) => setSize(design, next)}
+            onchange={(next) => chooseSize(design, next)}
           />
         </Prop>
       {/if}

@@ -167,9 +167,9 @@ const ENERGY_SHARE: f32 = 0.2;
 const FAR: f32 = 1.0e9;
 // The cloth's contacts with itself (ticket 46): collide.rs `MAX_CONTACTS`, `LIST`,
 // `MAX_CANDIDATES`, `CANDIDATES`, `BOUNDS`, `REACH`, `REST_SLACK`, `SEAM_SLACK`, `ON_BODY`,
-// `PARALLEL`, `EDGE_END`, `TINY`, `CORNER_BITS`, `NEAR_SEAMS`, `NO_SEAM`.
-const MAX_CONTACTS: u32 = 8u;
-const LIST: u32 = 25u;
+// `PARALLEL`, `EDGE_END`, `TINY`, `CORNER_BITS`, `NEAR_SEAMS`, `NO_SEAM`, `EDGE_SHARE`.
+const MAX_CONTACTS: u32 = 16u;
+const LIST: u32 = 49u;
 const MAX_CANDIDATES: u32 = 28u;
 const CANDIDATES: u32 = 8u;
 const BOUNDS: u32 = 4u;
@@ -183,6 +183,7 @@ const TINY: f32 = 1.0e-12;
 const CORNER_BITS: u32 = 3u;
 const NEAR_SEAMS: u32 = 4u;
 const NO_SEAM: u32 = 0xffffffffu;
+const EDGE_SHARE: f32 = 0.25;
 // The cloth collides with itself (ticket 46): `predict`, `solve` and `update` run the code of the
 // cloth's contacts. gpu.rs `ClothPipelines` makes them twice, with true and false: without it,
 // the contact code was in the pipelines of a cloth that does not collide, and SwiftShader ran it.
@@ -194,6 +195,10 @@ override FOLDS: bool = false;
 const FOLD_REACH: f32 = 0.5;
 // fold.rs `SLIDE`: how far beside its point a layer contact still acts, m.
 const FOLD_SLIDE: f32 = 0.015;
+// fold.rs `SLIDE_BETWEEN`, `AREA_BETWEEN` and `BETWEEN`: a contact of a piece's free edge.
+const FOLD_SLIDE_BETWEEN: f32 = 0.025;
+const FOLD_AREA_BETWEEN: f32 = 3.0;
+const FOLD_BETWEEN: f32 = 2.0;
 // fold.rs `HOLD` and `HOLD_REACH`: the soft pull that keeps pressed layers together.
 const FOLD_HOLD: f32 = 5.0e-5;
 const FOLD_HOLD_REACH: f32 = 0.003;
@@ -552,6 +557,15 @@ struct Depth {
     area: f32,
 }
 
+// fold.rs `weights`.
+fn layer_weights(hinge: Hinge) -> vec2<f32> {
+    var first = hinge.w.x;
+    if first >= FOLD_BETWEEN - 0.5 {
+        first -= FOLD_BETWEEN;
+    }
+    return vec2<f32>(first, hinge.w.y);
+}
+
 // fold.rs `contact_depth`.
 fn contact_depth(hinge: Hinge, x0: vec3<f32>, x1: vec3<f32>, x2: vec3<f32>, x3: vec3<f32>) -> Depth {
     var out: Depth;
@@ -561,7 +575,8 @@ fn contact_depth(hinge: Hinge, x0: vec3<f32>, x1: vec3<f32>, x2: vec3<f32>, x3: 
         return out;
     }
     n = n * (1.0 / area);
-    let q = x1 + (x2 - x1) * hinge.w.x + (x3 - x1) * hinge.w.y;
+    let w = layer_weights(hinge);
+    let q = x1 + (x2 - x1) * w.x + (x3 - x1) * w.y;
     var side = 1.0;
     if hinge.w.z < 0.0 {
         side = -1.0;
@@ -569,7 +584,13 @@ fn contact_depth(hinge: Hinge, x0: vec3<f32>, x1: vec3<f32>, x2: vec3<f32>, x3: 
     let apart = x0 - q;
     let along = dot(n, apart);
     let beside = apart - n * along;
-    if dot(beside, beside) > min(FOLD_SLIDE * FOLD_SLIDE, area) {
+    var slide = FOLD_SLIDE;
+    var wide = 1.0;
+    if hinge.w.x >= FOLD_BETWEEN - 0.5 {
+        slide = FOLD_SLIDE_BETWEEN;
+        wide = FOLD_AREA_BETWEEN;
+    }
+    if dot(beside, beside) > min(slide * slide, area * wide) {
         return out;
     }
     let depth = abs(hinge.w.z) - along * side;
@@ -633,9 +654,10 @@ fn fold_block(hinge: Hinge, corner: u32) -> Block {
         }
         let t = c.beside * (side / c.area);
         let s0 = c.normal;
-        let s1 = cross3(x2 - x3, t) - c.normal * (1.0 - hinge.w.x - hinge.w.y);
-        let s2 = cross3(x3 - x1, t) - c.normal * hinge.w.x;
-        let s3 = cross3(x1 - x2, t) - c.normal * hinge.w.y;
+        let w = layer_weights(hinge);
+        let s1 = cross3(x2 - x3, t) - c.normal * (1.0 - w.x - w.y);
+        let s2 = cross3(x3 - x1, t) - c.normal * w.x;
+        let s3 = cross3(x1 - x2, t) - c.normal * w.y;
         let sizes = vec4<f32>(sqrt(dot(s0, s0)), sqrt(dot(s1, s1)), sqrt(dot(s2, s2)), sqrt(dot(s3, s3)));
         var g = s3;
         var size = sizes.w;
@@ -879,7 +901,11 @@ fn solve(@builtin(global_invocation_id) id: vec3<u32>) {
                     }
                 }
                 let share = 1.0 / f32(max(moving, 1u));
-                let kc = pair.stiffness;
+                // collide.rs `EDGE_SHARE`.
+                var kc = pair.stiffness;
+                if cw.x != 1.0 {
+                    kc = pair.stiffness * EDGE_SHARE;
+                }
                 let depth = r - d;
                 force += n * (kc * depth * wi * share);
                 hessian += outer(n, n * (kc * wi * wi));

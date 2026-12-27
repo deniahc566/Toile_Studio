@@ -6,7 +6,7 @@
 
 **Blocked by:** 23, 25, 26, 27, 30
 
-**Status:** in progress: step 1 (the waistcoat) and step 2, stage A (a collarless jacket) are built; stage B (the lapel and the collar) is not started
+**Status:** in progress: step 1 (the waistcoat) and step 2, stage A (a collarless jacket) are built; stage B (the lapel and the collar) is built
 
 - [ ] Drafted from a named method for women and men, S to XL, with sources and assumed values listed; a person who has sewn a jacket should check it.
 - [ ] The lapel rolls, the collar lies on the neck, the shoulder keeps its form with a pad or interfacing, the sleeve hangs without a twist: pictures from four sides.
@@ -84,3 +84,47 @@ Pictures in `.scratch/toile-v2/pictures/35/`: `jacket-women-S-M-XL.jpg`, `jacket
 
 **Not met (stage B and later).** No lapel, no collar, no facing, no lining, no shoulder pad, no vent, no elbow shaping, no sleeve buttons, no pocket bags, no patch pockets. Outfit (over a shirt) was not looked at. Not checked by a person who sews jackets; the Vietnamese words need the user's review. Not tried on an iPad or in Safari.
 
+
+## Result, step 2, stage B: the lapel and the collar (2026-12-27)
+
+The jacket is now a blazer: a notched lapel and a tailored collar, on a new option **Neckline** (Notched lapel, the default, or V neck without collar). The card says Blazer / Áo blazer. Pictures: `.scratch/toile-v2/pictures/35/jacket-lapel-M.jpg`.
+
+**Chosen.**
+- **Saved projects open unchanged.** File version 30: a jacket saved before the option gets `neckline: collarless`, so a change of its size or of an option does not give it a lapel. It keeps its stored pieces. If it is drafted again, it has the new side seam (less flare) and its light interfacing.
+- The front folds along a straight roll line, from the first button to the neck (180 degrees, 4 mm between the layers). Contacts hold the lapel off the front.
+- The fronts of the lapel jacket have **firm** interfacing (a tailored front has canvas). With light or medium the turned lapel chattered and some sizes did not come to rest. The collarless fronts stay light.
+- A neckline with a lapel is at most 8 cm higher than the back waist depth. Higher, the lapel turned inside the jacket.
+- **The collar's shape is set, not simulated.** It is one piece with a 2.8 cm stand and a 4.2 cm fall, held at the neck in the drape and then laid as a smooth surface from smoothed curves, on a mesh of its own (about 5 mm). It does not sag and the fabric does not change its fall. The card of the garment says this.
+- The gorge is a seam of the pattern but is not sewn in the drape: sewn, it pulled the lapels up to the held collar and the jacket did not come to rest.
+- Pattern pieces: top collar, under collar (two halves, bias), facing, lapel fronts. The facing and the under collar are not draped; the back of the lapel is drawn as a right side.
+- The side seam takes 0.3 of the flare from the waist to the hip (before, all of it stood out as two triangles).
+- The solvers did not change. The new mesh, the free gorge and the smooth lay act only on a tailored collar.
+- The flat of the lapel jacket shows the lapels, the collar and the inside of the neck (a flat line can now have the fill "inside").
+- A change of size can bring other pieces (a man's body takes the plain front): `setDesignSize` now takes their names, as `setDesignOption` does. Before, such pieces were named by their keys.
+
+**Measured.**
+- Native drape: women and men S, M, L and XL, three own bodies, both ends of the sliders, both front shapes: all at rest (frames 143 to 602), seams under 1 mm, nothing inside the body.
+- The laid collar moves 1 to 4 mm between two lays while the cloth is nearly still; the app takes a quarter of each step, and no flicker showed in frames of the live view.
+
+- GPU and CPU: 0 m over 30 frames (the blazer and the waistcoat). First load 3 226 631 of 3 309 000 bytes.
+
+**How it looks.** On the person model at women M, men S and men M it reads as a blazer from the front, the side and the back.
+
+**Checks.** fmt and clippy; Rust tests in release: engine 575 (1 ignored), web 68, mesher 28, and every `toile-sim` file (jacket 7, waistcoat 6, shirts 38, fold, pressed, outfit and the rest). The `toile-sim` files ran before the last changes to the flat, to the names of new pieces and to the cut count of the top collar; the engine, app and browser checks ran after them (the last engine test was added and run alone). App: svelte-check, 644 tests, build. Browser checks `ticket 35`, `21`, `25`, `13`, `03` pass. `check:all` was not run.
+
+**Not met.**
+- The edges of lapel and collar have no thickness and no topstitch.
+- The collar's edge stands up to 6 mm off the shoulder; in the women's back view one end has a small notch at the shoulder seam. At men's M the edge has a small jog where one roll line meets the collar (men's S is clean).
+- On a very small woman (bust 78) a fold of the shoulder comes through the collar on one side.
+- No shoulder pad, no lining, no vent, a straight sleeve, pockets without a bag.
+- The tech pack lists the seams that the drape knows: the seams of the facing and the under collar are not in its construction table.
+- No published jacket method was read: all lapel and collar values are assumed. A person who sews has not checked the draft.
+
+**Review fixes of stage B.**
+- **The hem goes round the hips.** Before, women S, M and XL (fitted) had a hem 1.5 to 1.7 cm narrower than the hips, and a pear-shaped body 70/122 had 101 cm for 122. The jacket is now at least the hip girth plus 3 cm (fitted), 5 cm (regular) or 8 cm (loose), assumed, at hip level, or at its hem if it ends above the hips. Past hip level it keeps that line. The side seam still takes only 0.3 of the flare where that is wide enough. Tested for both charts S to XL, five own bodies, three fits, both front shapes and three lengths. On the pear body the hem does not ride or flare back; above the waist the cloth has folds, as the jacket's waist there is about 18 cm wider than the body's.
+- **One proud vertex broke one side of the collar.** With the new hem, the drape of women M left a vertex 9 mm proud at one shoulder point, and the collar on that side lay 64 mm from its mirror image. The fall now steers by the body under it, and a face of the cloth that turns more than 60 degrees from the body takes the body's direction. All six chart drapes and the pear body: left and right within 8.4 mm, the fold line turns at most 15 degrees from one centimetre to the next, the edge stands at most 10.4 mm off the garment (tests, with limits 15 mm, 22 degrees, 15 mm).
+- **One lay of the collar** (without WebGPU, median in the browser; the lay runs on the main thread every 20 steps): before 18.3 ms, and 85 ms with the CPU slowed 4 times; after 13.9 ms, and 38 ms slowed (11 and 32 ms in an earlier run without the last change; the machine was loaded, and single lays reached 37 ms, 70 ms slowed). Native: 10.4 ms before, 6.0 ms after. A lay now asks only the cloth near each point, in clusters.
+- The tech pack's front neck drop goes to the break point of the lapels (before, 6 cm in every size). The collar's neck and gorge edges have the 1.2 cm allowance of the edges they are sewn to. Notches: the shoulder point on the collar, the break point on the lapel fronts and the facing. Every note of every template has its Vietnamese text (a test).
+- Checks after the review fixes: fmt and clippy; Rust in release: engine lib 577 (1 ignored), web 68, mesher 28, sim unit 63, `jacket` 9, `shirts` 38; app svelte-check, 645 tests (with a 60 s test timeout: two timed out at 5 s on the loaded machine), build; first load 3 232 009 of 3 309 000 bytes; browser check `ticket 35` (5 passed). The other `toile-sim` files and browser checks were not run again.
+
+**The shirt's collars** did not change. This way of laying (smooth sections along the sewn edge, on a finer mesh) could give the shirt collar a clean leaf too; it would need its own sections for a stand with a separate leaf, and it was not tried.

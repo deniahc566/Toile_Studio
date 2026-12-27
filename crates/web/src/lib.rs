@@ -288,7 +288,7 @@ export type Command =
   /** Which two designs are worn together, from inside to outside, or none. One undo step. */
   | { type: "setOutfit"; designs: DesignId[] }
   /** Draft a design for another size: its pieces and seams are made again; the mannequin gets the size. One undo step. */
-  | { type: "setDesignSize"; design: DesignId; size: DesignSize }
+  | { type: "setDesignSize"; design: DesignId; size: DesignSize; names?: Record<string, string> }
   /** Set one option of a design (value null: the default): its pieces and seams are made again. One undo step. */
   | { type: "setDesignOption"; design: DesignId; option: string; value?: OptionValue | null; names?: Record<string, string> }
   /** Put a detail on an attach point of a design (v2 ticket 05; designDetails()): `detail` (an id) goes to `attach` (a kind: "neckline", "armhole") instead of the one there; null takes the detail off. The new detail has its options' defaults. The design's pieces and seams are made again; new pieces are named by `names` (a template key to a name in the language of the user). One undo step. */

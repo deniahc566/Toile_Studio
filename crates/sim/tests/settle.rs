@@ -222,6 +222,7 @@ fn set_size(design: DesignId, size: &str) -> Command {
     Command::SetDesignSize {
         design,
         size: chart(size),
+        names: Default::default(),
     }
 }
 

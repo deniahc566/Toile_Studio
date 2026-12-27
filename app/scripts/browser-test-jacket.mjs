@@ -1,5 +1,5 @@
-// Browser check of v2 ticket 35, step 2 (the collarless jacket), run by browser-test.mjs with its
-// helpers. Without WebGPU (the cloth on the CPU): the card makes the design, the cloth comes to
+// Browser check of v2 ticket 35, step 2 (the blazer: notched lapel and tailored collar), run by
+// browser-test.mjs with its helpers. Without WebGPU (the cloth on the CPU): the card makes the design, the cloth comes to
 // rest with every seam closed and nothing inside the body; the largest size's final picture holds
 // together; a man's size takes the plain front; no lining, and why; the tech pack and the pattern
 // PDF are made. With WebGPU: the GPU gives the cloth of the CPU reference (0 m).
@@ -84,28 +84,35 @@ export async function jacketChecks(h) {
     }, Buffer.from(front.bytes).toString('base64'));
   }
 
-  await check('v2 ticket 35, the collarless jacket on the CPU: at rest with every seam closed, women M and XL, men; the XL final picture; no lining, and why; tech pack and pattern PDF; axe', async () => {
+  await check('v2 ticket 35, the blazer on the CPU: at rest with every seam closed, women M and XL, men; the XL final picture; no lining, and why; tech pack and pattern PDF; axe', async () => {
     const { context, page, problems } = await openPlain(() => delete Navigator.prototype.gpu, { viewport: LAPTOP, deviceScaleFactor: 1 });
     try {
       await open(page);
-      await rest(page, 12);
+      await rest(page, 13);
       await closed(page, 'women M');
       await axe(page, 'the jacket in the design editor');
       await shot(page, 'jacket-studio');
 
       // The largest size: its final picture, whose finer cloth once flew apart.
       await rebuilt(page, () => page.getByRole('radio', { name: 'XL', exact: true }).first().click());
-      await rest(page, 12);
+      await rest(page, 13);
       await closed(page, 'women XL');
       const left = await clothLeft(page);
       console.log(`      women XL, final picture: the cloth begins at column ${left} of 1024`);
       // The sleeve ends at the hand, at about column 220; flown apart, the cloth reached 110.
       assert.ok(left > 170, `cloth at column ${left} of the picture: the finer cloth flew apart`);
 
+      // Without a collar (the option), and back.
+      await rebuilt(page, () => page.getByRole('radio', { name: 'V neck without collar', exact: true }).click());
+      await rest(page, 12);
+      await closed(page, 'women XL without a collar');
+      await rebuilt(page, () => page.getByRole('radio', { name: 'Notched lapel', exact: true }).click());
+      await rest(page, 13);
+
       // A man's body takes the plain front.
       await page.locator('.library-rail').getByText('Avatar', { exact: true }).click();
       await rebuilt(page, () => page.getByRole('radio', { name: 'Male', exact: true }).click());
-      await rest(page, 10);
+      await rest(page, 11);
       await closed(page, 'men XL');
       assert.equal(await page.getByRole('radio', { name: 'Plain front', exact: true }).getAttribute('aria-checked'), 'true');
 
@@ -127,11 +134,11 @@ export async function jacketChecks(h) {
     }
   });
 
-  await check('v2 ticket 35, the collarless jacket: the GPU gives the cloth of the CPU reference (0 m)', async () => {
+  await check('v2 ticket 35, the blazer: the GPU gives the cloth of the CPU reference (0 m)', async () => {
     const { context, page, problems } = await openPlain(null, { viewport: LAPTOP, deviceScaleFactor: 1 });
     try {
       await open(page);
-      await page.waitForFunction(() => window.__toileSimulation?.info().pieces === 12, null, { timeout: 120_000 });
+      await page.waitForFunction(() => window.__toileSimulation?.info().pieces === 13, null, { timeout: 120_000 });
       await page.evaluate(() => window.__toileSimulation.fromStart());
       const result = await page.evaluate(() => window.__toileSimulation.compare(30));
       console.log(`      GPU vs CPU: ${result.vertices} vertices, ${result.frames} frames: max difference ${result.maxDifference} m, max move ${(result.maxMove * 1000).toFixed(1)} mm`);

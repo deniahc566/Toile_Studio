@@ -1,7 +1,11 @@
+import { readdirSync, readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it, vi as vitest } from 'vitest';
 import { render, screen, within } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { addDesign, setDetail, setOption, shownDesign } from '../design/design.js';
+import { NOTES_EN, NOTES_VI } from '../drafting/notes.js';
 import DraftingPanelHarness from './DraftingPanelHarness.svelte';
 import { formulaContext, formulaText, FUNCTIONS, noteText, stepName, stepValue, unchecked } from '../drafting/formula.js';
 import { EngineStore } from '../engine.svelte.js';
@@ -51,6 +55,27 @@ describe('the names of "How it is drafted" (v2 ticket 14)', () => {
       expect(en).toHaveProperty([key]);
       expect(vi).toHaveProperty([key]);
     }
+  });
+
+  it('every note of every template and detail has a Vietnamese text (v2 ticket 35)', () => {
+    const notes = new Set<string>();
+    const walk = (value: unknown) => {
+      if (!value || typeof value !== 'object') return;
+      for (const [key, inner] of Object.entries(value)) {
+        if (key === 'note' && typeof inner === 'string') notes.add(inner);
+        else walk(inner);
+      }
+    };
+    const engine = join(dirname(fileURLToPath(import.meta.url)), '../../../crates/engine');
+    for (const folder of ['templates', 'details']) {
+      for (const file of readdirSync(join(engine, folder))) {
+        // The size charts' notes are not on the screen.
+        if (file.endsWith('.json') && !file.startsWith('size-chart')) walk(JSON.parse(readFileSync(join(engine, folder, file), 'utf8')));
+      }
+    }
+    expect(notes.size).toBeGreaterThan(300);
+    // A note with Vietnamese words has its entry in the English table and reads as it is.
+    expect([...notes].filter((note) => !Object.hasOwn(NOTES_VI, note) && !Object.hasOwn(NOTES_EN, note))).toEqual([]);
   });
 
   it('every step of every template with every detail shows with names, not with code names', async () => {

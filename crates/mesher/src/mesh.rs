@@ -1,6 +1,8 @@
 //! The triangle mesh of a piece, its quality measures, and its bytes (the mesh worker sends a
 //! mesh to the main thread as one transferable buffer).
 
+use std::collections::HashMap;
+
 use toile_engine::geometry::Point;
 
 /// The triangle mesh of one piece, in the pattern plane.
@@ -53,6 +55,105 @@ impl Mesh {
             constraints,
             boundary_len,
         }
+    }
+
+    /// Every triangle cut in four at the middles of its sides, but for the sides of the outline
+    /// that `keep` picks (a seam's: its vertices stay those of the other side), which cut their
+    /// triangle in two or three. For a piece that is laid and not simulated (v2 ticket 35).
+    /// Returns the mesh and where each vertex of this one went; the new outline is the old one
+    /// with the middles of its cut sides.
+    pub fn refined(&self, keep: impl Fn(u32, u32) -> bool) -> (Mesh, Vec<u32>) {
+        let n = self.boundary_len;
+        let middle = |a: u32, b: u32| {
+            let (p, q) = (self.positions[a as usize], self.positions[b as usize]);
+            Point::new((p.x + q.x) / 2.0, (p.y + q.y) / 2.0)
+        };
+        let mut positions = Vec::new();
+        let mut map = vec![0; self.positions.len()];
+        let mut middles: HashMap<(u32, u32), u32> = HashMap::new();
+        let key = |a: u32, b: u32| (a.min(b), a.max(b));
+        // The outline first, in order.
+        let mut starts = vec![0; self.segment_starts.len()];
+        for a in 0..n {
+            for (start, &old) in starts.iter_mut().zip(&self.segment_starts) {
+                if old == a {
+                    *start = positions.len() as u32;
+                }
+            }
+            map[a as usize] = positions.len() as u32;
+            positions.push(self.positions[a as usize]);
+            let b = (a + 1) % n;
+            if !keep(a, b) {
+                middles.insert(key(a, b), positions.len() as u32);
+                positions.push(middle(a, b));
+            }
+        }
+        let boundary_len = positions.len() as u32;
+        for (to, &p) in map.iter_mut().zip(&self.positions).skip(n as usize) {
+            *to = positions.len() as u32;
+            positions.push(p);
+        }
+        let outline = |a: u32, b: u32| a < n && b < n && ((a + 1) % n == b || (b + 1) % n == a);
+        for &[a, b, c] in &self.triangles {
+            for (a, b) in [(a, b), (b, c), (c, a)] {
+                if !outline(a, b) {
+                    middles.entry(key(a, b)).or_insert_with(|| {
+                        positions.push(middle(a, b));
+                        positions.len() as u32 - 1
+                    });
+                }
+            }
+        }
+        let mut triangles = Vec::with_capacity(4 * self.triangles.len());
+        for &t in &self.triangles {
+            // The corners and the middles round the triangle, the same way round.
+            let mid = [0, 1, 2].map(|i| middles.get(&key(t[i], t[(i + 1) % 3])).copied());
+            let t = t.map(|v| map[v as usize]);
+            match mid {
+                [Some(ab), Some(bc), Some(ca)] => {
+                    triangles.extend([
+                        [t[0], ab, ca],
+                        [ab, t[1], bc],
+                        [ca, bc, t[2]],
+                        [ab, bc, ca],
+                    ]);
+                }
+                _ => {
+                    let mut round = Vec::with_capacity(6);
+                    for i in 0..3 {
+                        round.push(t[i]);
+                        round.extend(mid[i]);
+                    }
+                    // A fan from the middle of a cut side (from a corner if none is cut).
+                    let from = mid
+                        .iter()
+                        .flatten()
+                        .next()
+                        .and_then(|m| round.iter().position(|v| v == m))
+                        .unwrap_or(0);
+                    round.rotate_left(from);
+                    triangles.extend(round.windows(2).skip(1).map(|w| [round[0], w[0], w[1]]));
+                }
+            }
+        }
+        let constraints = self
+            .constraints
+            .iter()
+            .map(|line| {
+                let mut out: Vec<u32> = Vec::with_capacity(2 * line.len());
+                for (i, &v) in line.iter().enumerate() {
+                    if i > 0
+                        && let Some(&m) = middles.get(&key(line[i - 1], v))
+                    {
+                        out.push(m);
+                    }
+                    out.push(map[v as usize]);
+                }
+                out
+            })
+            .collect();
+        let mesh = Mesh::new(positions, triangles, boundary_len, starts, constraints);
+        (mesh, map)
     }
 
     pub fn vertex_count(&self) -> usize {
@@ -399,5 +500,28 @@ mod tests {
         let mut longer = bytes.clone();
         longer.push(0);
         assert!(Mesh::from_bytes(&longer).is_err());
+    }
+}
+
+#[cfg(test)]
+mod refined_tests {
+    use super::*;
+
+    #[test]
+    fn a_refined_mesh_keeps_its_area_and_its_kept_side() {
+        let p = |x: f64, y: f64| Point::new(x, y);
+        let square = Mesh::new(
+            vec![p(0.0, 0.0), p(10.0, 0.0), p(10.0, 10.0), p(0.0, 10.0)],
+            vec![[0, 2, 1], [0, 3, 2]],
+            4,
+            vec![0, 1, 2, 3],
+            vec![],
+        );
+        let (fine, map) = square.refined(|a, b| (a, b) == (0, 1));
+        assert_eq!(fine.boundary_len(), 7);
+        assert_eq!(fine.vertex_count(), 8);
+        assert!((fine.area() - square.area()).abs() < 1.0e-9);
+        assert_eq!(fine.segment_vertices(0), vec![map[0], map[1]]);
+        assert_eq!(fine.segment_vertices(1).len(), 3);
     }
 }

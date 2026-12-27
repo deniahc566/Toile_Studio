@@ -203,6 +203,7 @@ fn the_shirt_names_its_placket_stand_and_cuffs_and_a_change_of_size_keeps_the_us
         .apply(Command::SetDesignSize {
             design,
             size: size("XL"),
+            names: Default::default(),
         })
         .unwrap();
     let after = find(&engine, "frontLeft");
@@ -740,6 +741,7 @@ fn a_remake_keeps_the_templates_elastic_and_the_users_strip_on_the_waist() {
                 chart: "vn-women".into(),
                 size: "L".into(),
             },
+            names: Default::default(),
         })
         .unwrap();
     check(&engine);
