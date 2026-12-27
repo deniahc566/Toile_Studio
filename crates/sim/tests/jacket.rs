@@ -50,6 +50,13 @@ fn dump(engine: &Engine, solver: &CpuSolver, label: &str) {
         return;
     };
     let setup = solver.setup();
+    // The collar, laid as the app lays it.
+    let mut x = solver.x.clone();
+    if let Some(leaf) = toile_sim::CollarLeaf::new(setup, |p| engine.worn(p)) {
+        for (&slot, p) in leaf.slots().iter().zip(leaf.lay(&solver.x)) {
+            x[slot as usize] = p;
+        }
+    }
     let mut of_slot = vec![0; solver.x.len()];
     let mut names = Vec::new();
     for (i, piece) in setup.pieces.iter().enumerate() {
@@ -58,8 +65,7 @@ fn dump(engine: &Engine, solver: &CpuSolver, label: &str) {
         }
         names.push(format!("{:?}", engine.piece(piece.piece).unwrap().name()));
     }
-    let vertices: Vec<String> = solver
-        .x
+    let vertices: Vec<String> = x
         .iter()
         .zip(&of_slot)
         .map(|(p, i)| format!("[{},{},{},{i}]", p.x, p.y, p.z))
@@ -191,7 +197,8 @@ fn rests(
         pieces_wanted,
         "{label}: the pieces are placed"
     );
-    let seams = cloth_seams(engine, &pieces);
+    let mut seams = cloth_seams(engine, &pieces);
+    toile_sim::sew::free_gorge(engine, &pieces, &mut seams);
     unpin_sewn(&mut pieces, &seams);
     // As the app: the folds of the pressed pleats (v2 ticket 24), a pocket lies on its piece,
     // and a collar (the shirt's) is held where it starts.
@@ -313,7 +320,7 @@ fn jacket(chart: &str, size: &str, shaping: &str) {
         },
         &[("shaping", OptionValue::Choice(shaping.into()))],
     );
-    let count = if shaping == "princess" { 12 } else { 10 };
+    let count = if shaping == "princess" { 13 } else { 11 };
     rests(
         &engine,
         engine.mannequin(),

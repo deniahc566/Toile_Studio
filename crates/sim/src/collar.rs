@@ -38,6 +38,24 @@ use crate::setup::{ClothSetup, PieceSlots, Spring, close_seams};
 /// The columns from the center back to the center front, and one more.
 const COLUMNS: usize = 61;
 
+/// A tailored collar: how far apart its rows start on its sewn edge and how long one step out
+/// along a row is, m.
+const ROW: f32 = 0.006;
+const STEP_OUT: f32 = 0.005;
+/// How far over the cloth a row goes, m.
+const OVER: f32 = 0.006;
+/// Half the length of the sewn edge that a row is square to, m.
+const SQUARE: f32 = 0.03;
+/// How often the sewn edge and the rows are evened, and the way each row sets out.
+const SMOOTH_ROWS: usize = 8;
+const SMOOTH_WAYS: usize = 60;
+/// The share of half the sewn edge (from the center back) where the stand is whole, and where it
+/// has gone to nothing: it goes down round the side of the neck into the gorge.
+const STAND_TO: f32 = 0.25;
+const STAND_END: f32 = 0.7;
+/// How far out from the neck the roll of the collar stands, m.
+const ROLL: f32 = 0.007;
+
 /// The step of a column, m.
 const STEP: f32 = 0.003;
 
@@ -140,6 +158,9 @@ struct Straight {
     part: f32,
 }
 
+/// Slots along a line, each with its length along it from a middle, m.
+type Line = Vec<(f32, u32)>;
+
 /// The hanging part of the collar of a cloth.
 #[derive(Debug, Clone)]
 pub struct CollarLeaf {
@@ -172,6 +193,11 @@ pub struct CollarLeaf {
     /// The leaf's vertex of each of the cloth's slots, or `u32::MAX`.
     index: Vec<u32>,
     kind: CollarKind,
+    /// A tailored collar: its sewn edge from one end to the other, each slot with its length
+    /// along the line from the center back, m.
+    line: Line,
+    /// A tailored collar: the height of its stand at the center back, m.
+    stand: f32,
 }
 
 impl CollarLeaf {
@@ -179,7 +205,8 @@ impl CollarLeaf {
     pub fn new(setup: &ClothSetup, worn: impl Fn(PieceId) -> Option<Worn>) -> Option<CollarLeaf> {
         // Asked once for each piece.
         let worn: Vec<Option<Worn>> = setup.pieces.iter().map(|p| worn(p.piece)).collect();
-        let kind = worn.iter().flatten().find(|w| w.hangs)?.collar;
+        let first = worn.iter().flatten().find(|w| w.hangs)?;
+        let (kind, stood) = (first.collar, first.stand as f32);
         let worn: Vec<Option<bool>> = worn.iter().map(|w| w.map(|w| w.hangs)).collect();
         let hangs: Vec<_> = setup
             .pieces
@@ -323,6 +350,21 @@ impl CollarLeaf {
             return None;
         }
 
+        // A tailored collar is measured from the middle of its sewn edge.
+        let mut line = Vec::new();
+        let mut stand = 0.0;
+        if kind == CollarKind::Tailored {
+            let on_neck = neck_line(setup, &hangs, &sewn)?;
+            for (slot, v) in slots.iter().zip(&mut vertices) {
+                (v.along, v.across) = from_line(setup, &on_neck, *slot);
+            }
+            // Past the sewn edge the collar goes on along the gorge, the top of each lapel.
+            let longest = vertices.iter().map(|v| v.along.abs()).fold(0.0, f32::max);
+            let past = longest - on_neck[on_neck.len() - 1].0;
+            line = with_garment_edges(setup, on_neck, past, &sewn, |s| collar(s).is_none());
+            stand = stood;
+        }
+
         // Each column is as long as the leaf is where it lies on it.
         let folded = kind == CollarKind::Folded;
         let deepest = vertices.iter().map(|v| v.across).fold(1e-6, f32::max);
@@ -405,6 +447,8 @@ impl CollarLeaf {
             joins,
             index,
             kind,
+            line,
+            stand,
         })
     }
 
@@ -434,6 +478,9 @@ impl CollarLeaf {
     /// Where the leaf's vertices go on the cloth at `x` (one position for each of the cloth's
     /// slots), in the order of [`CollarLeaf::slots`].
     pub fn lay(&self, x: &[Vec3]) -> Vec<Vec3> {
+        if self.kind == CollarKind::Tailored {
+            return self.tailored(x);
+        }
         let longest = self.lengths.iter().copied().fold(0.0, f32::max);
         let deepest = self.vertices.iter().map(|v| v.across).fold(0.0, f32::max);
         let steps = (deepest / STEP) as usize + 2;
@@ -544,6 +591,161 @@ impl CollarLeaf {
         self.close(x, laid)
     }
 
+    /// [`CollarLeaf::lay`] for a tailored collar. From each place of its sewn edge a row goes out
+    /// over the cloth, square to the edge (the way of the fall). Where the collar has a stand, it
+    /// first goes up the neck from the edge, rolls over and comes down to its row, so that its
+    /// outer edge covers the seam. The rows are those of the avatar's left side, over the cloth
+    /// of both sides, and the right side mirrors them.
+    fn tailored(&self, x: &[Vec3]) -> Vec<Vec3> {
+        let mirror = Vec3::new(-1.0, 1.0, 1.0);
+        let cloth: Vec<[Vec3; 3]> = self
+            .under
+            .iter()
+            .map(|t| t.map(|s| x[s as usize]))
+            .collect();
+        let both: Vec<[Vec3; 3]> = cloth
+            .iter()
+            .flat_map(|at| [*at, at.map(|p| p * mirror)])
+            .collect();
+        // The sewn edge, both sides onto one.
+        let folded: Vec<(f32, Vec3)> = self
+            .line
+            .iter()
+            .map(|&(s, i)| (s, x[i as usize]))
+            .collect();
+        let at_length = |line: &[(f32, Vec3)], s: f32| {
+            let k = line.partition_point(|p| p.0 < s).clamp(1, line.len() - 1);
+            let ((a, p), (b, q)) = (line[k - 1], line[k]);
+            p.lerp(q, (s - a) / (b - a).max(1e-6))
+        };
+        let half = self.line.last().map_or(0.0, |p| p.0);
+        let widest = self
+            .vertices
+            .iter()
+            .map(|v| v.along.abs())
+            .fold(0.0, f32::max)
+            + ROW;
+        let deepest = self.vertices.iter().map(|v| v.across).fold(0.0, f32::max);
+        let steps = (deepest / STEP_OUT) as usize + 2;
+        // The rows from a little past the center back (on the other side) to the widest.
+        let first = -((SQUARE / ROW) as i32);
+        let rows = (widest / ROW).ceil() as usize + 1 + (-first) as usize;
+        let station = |k: usize| (first + k as i32) as f32 * ROW;
+        let mut around: Vec<Vec3> = (0..rows)
+            .map(|k| {
+                let s = station(k);
+                (at_length(&folded, s) + at_length(&folded, -s) * mirror) / 2.0
+            })
+            .collect();
+        for _ in 0..SMOOTH_ROWS {
+            let was = around.clone();
+            for k in 1..rows - 1 {
+                around[k] = (was[k - 1] + was[k] * 2.0 + was[k + 1]) / 4.0;
+            }
+        }
+        let near = NearCloth::around(&both, &around).grown(&both, &around, deepest + 0.03);
+        // Out from a line down the middle of the neck.
+        let out = |p: Vec3| (p - Vec3::new(0.0, p.y - 0.06, self.axis)).normalize_or(Vec3::Y);
+        let surface = |p: Vec3| {
+            near.surface(p, 0.04)
+                .map(|(q, n)| (q, if n.dot(out(q)) < 0.0 { -n } else { n }))
+        };
+        let normals: Vec<Vec3> = around
+            .iter()
+            .map(|&p| surface(p).map_or_else(|| out(p), |(_, n)| n))
+            .collect();
+        let reach = (SQUARE / ROW) as usize;
+        let on_line = |k: f32| {
+            let k = k.clamp(0.0, (rows - 1) as f32 - 1e-3);
+            around[k as usize].lerp(around[k as usize + 1], k - k.floor())
+        };
+        let mut ways: Vec<Vec3> = (0..rows)
+            .map(|k| {
+                let along = (on_line(k as f32 + SQUARE / ROW) - on_line(k as f32 - SQUARE / ROW))
+                    .normalize_or(Vec3::X);
+                let normal: Vec3 = normals[k.saturating_sub(reach)..(k + reach + 1).min(rows)]
+                    .iter()
+                    .sum();
+                normal.cross(along).normalize_or(Vec3::NEG_Y)
+            })
+            .collect();
+        for _ in 0..SMOOTH_WAYS {
+            let was = ways.clone();
+            for k in 1..rows - 1 {
+                ways[k] = (was[k - 1] + was[k] * 2.0 + was[k + 1]).normalize_or(was[k]);
+            }
+        }
+        let mut laid_rows: Vec<Vec<Vec3>> = (0..rows)
+            .map(|k| {
+                let mut dir = ways[k];
+                let mut at = around[k];
+                std::iter::once(at)
+                    .chain((0..steps).map(|_| {
+                        let mut to = at + dir * STEP_OUT;
+                        if let Some((q, n)) = surface(to) {
+                            to += n * (q + n * OVER - to).dot(n);
+                            let level = (dir - n * dir.dot(n)).normalize_or(dir);
+                            dir = dir.lerp(level, 0.4).normalize_or(dir);
+                        }
+                        at = to;
+                        to
+                    }))
+                    .collect()
+            })
+            .collect();
+        for _ in 0..SMOOTH_ROWS {
+            let was = laid_rows.clone();
+            for k in 1..rows - 1 {
+                for j in 1..=steps {
+                    laid_rows[k][j] = (was[k - 1][j] + was[k][j] * 2.0 + was[k + 1][j]) / 4.0;
+                }
+            }
+        }
+        for row in &mut laid_rows {
+            for p in row.iter_mut().skip(1) {
+                if let Some((q, n)) = surface(*p) {
+                    *p += n * (OVER - (*p - q).dot(n)).max(0.0);
+                }
+            }
+        }
+        let smoothstep = |t: f32| {
+            let t = t.clamp(0.0, 1.0);
+            t * t * (3.0 - 2.0 * t)
+        };
+        let laid = self
+            .vertices
+            .iter()
+            .map(|v| {
+                let k = (v.along.abs() / ROW - first as f32).clamp(0.0, (rows - 1) as f32 - 1e-3);
+                let k0 = k as usize;
+                let on_rows = |d: f32| {
+                    let j = (d / STEP_OUT).clamp(0.0, steps as f32 - 1e-3);
+                    let j0 = j as usize;
+                    let row = |k: usize| laid_rows[k][j0].lerp(laid_rows[k][j0 + 1], j - j0 as f32);
+                    row(k0).lerp(row(k0 + 1), k - k0 as f32)
+                };
+                let part = v.along.abs() / half.max(1e-6);
+                let stand = self.stand
+                    * (1.0 - smoothstep((part - STAND_TO) / (STAND_END - STAND_TO)));
+                let seam = on_rows(0.0);
+                let radial = Vec3::new(seam.x, 0.0, seam.z - self.axis).normalize_or(Vec3::NEG_Z);
+                let whole = stand / self.stand.max(1e-6);
+                let mut p = if v.across <= stand {
+                    seam + Vec3::Y * v.across
+                } else {
+                    let u = (v.across - stand) / (deepest - stand).max(1e-6);
+                    let high = stand * 0.5 * (1.0 + (PI * u.min(1.0)).cos());
+                    let round = ROLL * whole * smoothstep((v.across - stand) / 0.012);
+                    on_rows(v.across - stand) + Vec3::Y * high + radial * round
+                };
+                p.x = p.x.abs().copysign(v.along);
+                p
+            })
+            .collect();
+        let laid = self.lift(x, &cloth, laid);
+        self.close(x, laid)
+    }
+
     /// Closes the seams between the hanging pieces: the columns lay each piece's vertices by
     /// themselves, so the two sides of a seam end a few millimetres apart, and the garment would
     /// show through the slit.
@@ -590,7 +792,8 @@ impl CollarLeaf {
                     if from_neck < SEAM {
                         continue;
                     }
-                    let Some(far) = near.over(p, out, 0.009) else {
+                    let reach = if self.line.is_empty() { 0.009 } else { 0.02 };
+                    let Some(far) = near.over(p, out, reach) else {
                         continue;
                     };
                     for &s in face {
@@ -784,7 +987,7 @@ impl CollarLeaf {
     fn column(&self, from: Vec2, below: &[Vec2], length: f32, steps: usize) -> Vec<f32> {
         let fall = match self.kind {
             CollarKind::Folded => FOLDED,
-            CollarKind::Flat => FLAT,
+            CollarKind::Flat | CollarKind::Tailored => FLAT,
         };
         // The cloth that can stop the column, each place with the gap kept from it: not at the
         // neck edge, not above the fold, and not farther than the column is long.
@@ -945,6 +1148,43 @@ impl NearCloth {
             }
         }
         over
+    }
+
+    /// With the triangles of `cloth` within `by` of the box of `places` too.
+    fn grown(mut self, cloth: &[[Vec3; 3]], places: &[Vec3], by: f32) -> NearCloth {
+        let low = places.iter().fold(Vec3::MAX, |a, &b| a.min(b)) - Vec3::splat(by);
+        let high = places.iter().fold(Vec3::MIN, |a, &b| a.max(b)) + Vec3::splat(by);
+        self.0 = cloth
+            .iter()
+            .filter(|[a, b, c]| {
+                a.min(*b).min(*c).cmple(high).all() && a.max(*b).max(*c).cmpge(low).all()
+            })
+            .map(|&[a, b, c]| {
+                let middle = (a + b + c) / 3.0;
+                let radius = [a, b, c].map(|p| p.distance(middle));
+                ([a, b, c], middle, radius.into_iter().fold(0.0, f32::max))
+            })
+            .collect();
+        self
+    }
+
+    /// The nearest point of the cloth to `p` that is nearer than `within`, and the normal of its
+    /// triangle there.
+    fn surface(&self, p: Vec3, within: f32) -> Option<(Vec3, Vec3)> {
+        let mut near = (within, None);
+        for &([a, b, c], middle, radius) in &self.0 {
+            let reach = near.0 + radius;
+            if p.distance_squared(middle) >= reach * reach {
+                continue;
+            }
+            let (_, wb, wc) = nearest_on_triangle(p, a, b, c);
+            let q = a + (b - a) * wb + (c - a) * wc;
+            let far = p.distance(q);
+            if far < near.0 {
+                near = (far, Some((q, (b - a).cross(c - a).normalize_or(Vec3::Y))));
+            }
+        }
+        near.1
     }
 
     /// The nearest point of the cloth to `p` that is nearer than `within`, and its distance.
@@ -1132,6 +1372,132 @@ fn boundary_lines(setup: &ClothSetup, range: std::ops::Range<u32>, of: &[bool]) 
         }
     }
     lines
+}
+
+/// The sewn edge of a tailored collar, from one side of the avatar to the other: its slots with
+/// their lengths from its middle in the pattern, m.
+fn neck_line(setup: &ClothSetup, hangs: &[&PieceSlots], sewn: &[bool]) -> Option<Line> {
+    let mut slots = hangs
+        .iter()
+        .flat_map(|piece| boundary_lines(setup, piece.triangles.clone(), sewn))
+        .max_by_key(Vec::len)?;
+    if setup.positions[slots[0] as usize].x > setup.positions[*slots.last()? as usize].x {
+        slots.reverse();
+    }
+    let mut length = 0.0;
+    let mut line = vec![(0.0, slots[0])];
+    for w in slots.windows(2) {
+        length += pattern_of(setup, w[0]).distance(pattern_of(setup, w[1]));
+        line.push((length, w[1]));
+    }
+    line.iter_mut().for_each(|p| p.0 -= length / 2.0);
+    Some(line)
+}
+
+/// `line` (a sewn neck edge) with the edge of the garment past each of its ends, `past` m of
+/// it: the gorge along the top of a lapel. `garment`: true for a slot of the garment.
+fn with_garment_edges(
+    setup: &ClothSetup,
+    line: Line,
+    past: f32,
+    sewn: &[bool],
+    garment: impl Fn(u32) -> bool,
+) -> Vec<(f32, u32)> {
+    // The garment's slots that are sewn to the collar, and the one at each end.
+    let mut to_collar = vec![false; setup.vertex_count()];
+    let ends = [line[0].1, line[line.len() - 1].1];
+    let mut beside = [None; 2];
+    for spring in &setup.springs {
+        let corners = spring.slots();
+        for (end, &slot) in ends.iter().enumerate() {
+            if corners.contains(&slot) {
+                beside[end] = beside[end].or(corners.iter().copied().find(|&s| garment(s)));
+            }
+        }
+        if corners.iter().any(|&s| sewn[s as usize]) {
+            for &s in corners.iter().filter(|&&s| garment(s)) {
+                to_collar[s as usize] = true;
+            }
+        }
+    }
+    let edge = |end: usize| -> Vec<(f32, u32)> {
+        let Some(from) = beside[end] else {
+            return Vec::new();
+        };
+        let Some(piece) = setup.pieces.iter().find(|p| p.slots.contains(&from)) else {
+            return Vec::new();
+        };
+        let mut all = vec![false; setup.vertex_count()];
+        piece.slots.iter().for_each(|&s| all[s as usize] = true);
+        let outline = boundary_lines(setup, piece.triangles.clone(), &all);
+        let Some((outline, at)) = outline.into_iter().find_map(|line| {
+            let at = line.iter().position(|&s| s == from)?;
+            Some((line, at))
+        }) else {
+            return Vec::new();
+        };
+        let n = outline.len();
+        // The way round the outline that leaves the sewn part: the one with fewer of its slots
+        // in the next few.
+        let way = |step: usize| (1..n).map(move |i| (at + i * step) % n);
+        let sewn_ahead = |step: usize| {
+            way(step)
+                .take(6)
+                .filter(|&i| to_collar[outline[i] as usize])
+                .count()
+        };
+        let step = if sewn_ahead(1) <= sewn_ahead(n - 1) {
+            1
+        } else {
+            n - 1
+        };
+        let mut length = 0.0;
+        let mut last = from;
+        let mut out = Vec::new();
+        for i in way(step) {
+            let slot = outline[i];
+            if to_collar[slot as usize] {
+                continue;
+            }
+            length += pattern_of(setup, last).distance(pattern_of(setup, slot));
+            last = slot;
+            out.push((length, slot));
+            if length >= past {
+                break;
+            }
+        }
+        out
+    };
+    let (start, finish) = (line[0].0, line[line.len() - 1].0);
+    let mut whole: Vec<(f32, u32)> = edge(0).iter().rev().map(|&(s, i)| (start - s, i)).collect();
+    whole.extend_from_slice(&line);
+    whole.extend(edge(1).iter().map(|&(s, i)| (finish + s, i)));
+    whole
+}
+
+/// The place of a slot in its piece's pattern, m.
+fn pattern_of(setup: &ClothSetup, slot: u32) -> Vec2 {
+    Vec2::from_array(setup.pattern[slot as usize]) * 1e-3
+}
+
+/// Where a vertex of the leaf is from the sewn edge `line` in the pattern: its length along it
+/// from the middle and its distance from it. Past its ends the end segments go on.
+fn from_line(setup: &ClothSetup, line: &[(f32, u32)], slot: u32) -> (f32, f32) {
+    let p = pattern_of(setup, slot);
+    let mut best = (f32::MAX, 0.0, 0.0);
+    for (i, w) in line.windows(2).enumerate() {
+        let (a, b) = (pattern_of(setup, w[0].1), pattern_of(setup, w[1].1));
+        let d = b - a;
+        let free = (p - a).dot(d) / d.length_squared().max(1e-12);
+        let near = p.distance(a + d * free.clamp(0.0, 1.0));
+        if near < best.0 {
+            let low = if i == 0 { f32::MIN } else { 0.0 };
+            let high = if i + 2 == line.len() { f32::MAX } else { 1.0 };
+            let t = free.clamp(low, high);
+            best = (near, w[0].0 + (w[1].0 - w[0].0) * t, p.distance(a + d * t));
+        }
+    }
+    (best.1, best.2)
 }
 
 /// The length of the neck edge from the center back to the angle `a`.

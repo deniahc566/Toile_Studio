@@ -439,7 +439,8 @@ impl ViewportCanvas {
         mut pieces: Vec<ClothPiece<'_>>,
         inner: Option<&Drape>,
     ) -> (ClothSetup, usize, Option<(Under, Arc<Body>)>) {
-        let seams = cloth_seams(core, &pieces);
+        let mut seams = cloth_seams(core, &pieces);
+        toile_sim::sew::free_gorge(core, &pieces, &mut seams);
         unpin_sewn(&mut pieces, &seams);
         let mut folds = add_folds(core, &self.avatar, &mut pieces);
         // A pocket or a facing lies on the piece it is sewn to (v2 ticket 26).

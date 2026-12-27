@@ -631,6 +631,16 @@ pub(crate) enum Node {
 }
 
 impl Template {
+    /// The "worn" object of the piece `key` if it is worn round the neck (v2 ticket 35).
+    pub(crate) fn worn(&self, key: &str) -> Option<&Value> {
+        self.json
+            .get("pieces")?
+            .as_array()?
+            .iter()
+            .find(|piece| piece.get("key").and_then(Value::as_str) == Some(key))?
+            .get("worn")
+    }
+
     /// Reads and checks a template file.
     pub fn parse(text: &str) -> Result<Template, TemplateError> {
         let value: Value = serde_json::from_str(text)
@@ -1294,7 +1304,12 @@ impl Builder<'_> {
                     .filter(|s| (0.0..=180.0).contains(s))
                     .ok_or_else(|| format_error(format!("{at}.slope"), "degrees from 0 to 180"))?;
                 self.source(worn.optional("source"), &format!("{at}.source"))?;
-                worn.no_other(&["slope", "source"])?;
+                if let Some(v) = worn.optional("stand") {
+                    v.as_f64()
+                        .filter(|h| (0.0..=6.0).contains(h))
+                        .ok_or_else(|| format_error(format!("{at}.stand"), "0 to 6 (cm)"))?;
+                }
+                worn.no_other(&["slope", "stand", "source"])?;
             }
             let mesh_edge = match fields.optional("meshEdge") {
                 None => None,

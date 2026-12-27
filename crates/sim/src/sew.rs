@@ -50,7 +50,7 @@
 //!   seam between two edges of one piece (a dart) does not take the pins off.
 
 use glam::Vec3;
-use toile_engine::{EdgeSpan, Engine, Piece, PieceGeometry, SeamOrigin, SewnSeam, TakenIn};
+use toile_engine::{CollarKind, EdgeSpan, Engine, Piece, PieceGeometry, SeamOrigin, SewnSeam, TakenIn};
 use toile_mesher::side_runs;
 
 use crate::energy::spring_gap;
@@ -382,4 +382,48 @@ mod tests {
         assert_eq!(pairs[4].vertices, [12, 1, 2]);
         assert!((pairs[4].t - 1.0 / 3.0).abs() < 1e-12);
     }
+}
+
+/// Takes out of `seams` the gorge of a tailored collar (v2 ticket 35): where it is sewn to the
+/// turned part of a piece with a roll line. The drape holds a collar round the neck, which is not
+/// where a lapel's gorge lies; sewn there, it pulled the lapels up. The collar is laid along the
+/// gorge of the draped lapels instead.
+pub fn free_gorge(engine: &Engine, pieces: &[ClothPiece<'_>], seams: &mut Vec<ClothSeam>) {
+    let tailored = |i: usize| {
+        engine
+            .worn(pieces[i].piece)
+            .is_some_and(|w| w.collar == CollarKind::Tailored)
+    };
+    seams.retain(|seam| {
+        let garment = match (tailored(seam.a.piece), tailored(seam.b.piece)) {
+            (true, false) => &seam.b,
+            (false, true) => &seam.a,
+            _ => return true,
+        };
+        let cloth = &pieces[garment.piece];
+        let Some(piece) = engine.piece(cloth.piece) else {
+            return true;
+        };
+        let geometry = piece.geometry();
+        let Some(roll) = geometry
+            .internal_lines
+            .iter()
+            .find(|l| piece.fold_angle(l.line).abs() >= 180.0)
+        else {
+            return true;
+        };
+        let (a, b) = (roll.path.start, roll.path.segments.last().map(|s| s.end()));
+        let Some(b) = b else {
+            return true;
+        };
+        let side = |x: f64, y: f64| (b.x - a.x) * (y - a.y) - (b.y - a.y) * (x - a.x);
+        let points = &cloth.mesh.positions;
+        let n = points.len() as f64;
+        let middle = side(
+            points.iter().map(|p| p.x).sum::<f64>() / n,
+            points.iter().map(|p| p.y).sum::<f64>() / n,
+        );
+        let at = points[garment.vertices[garment.vertices.len() / 2] as usize];
+        side(at.x, at.y) * middle > 0.0
+    });
 }
