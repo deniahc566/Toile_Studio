@@ -114,7 +114,7 @@ The jacket is now a blazer: a notched lapel and a tailored collar, on a new opti
 
 **Not met.**
 - The edges of lapel and collar have no thickness and no topstitch.
-- The collar's edge stands up to 6 mm off the shoulder; in the women's back view one end has a small notch at the shoulder seam. A small dark nick can show at the top of a man's roll line.
+- The collar's edge stands up to 6 mm off the shoulder; in the women's back view one end has a small notch at the shoulder seam. At men's M the edge has a small jog where one roll line meets the collar (men's S is clean).
 - On a very small woman (bust 78) a fold of the shoulder comes through the collar on one side.
 - No shoulder pad, no lining, no vent, a straight sleeve, pockets without a bag.
 - The tech pack lists the seams that the drape knows: the seams of the facing and the under collar are not in its construction table.
