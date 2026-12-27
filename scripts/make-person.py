@@ -56,14 +56,17 @@ FACE_FEMALE = {
     "mouth/mouth-upperlip-volume-decr": 0.15,
     "mouth/mouth-lowerlip-volume-decr": 0.25,
     "mouth/mouth-angles-up": 0.38,
-    "expression/units/asian/eye-left-opened-up": 0.3,
-    "expression/units/asian/eye-right-opened-up": 0.3,
+    # The upper lids rest a little over the iris: wide open eyes read as a stare.
+    "expression/units/asian/eye-left-closure": 0.08,
+    "expression/units/asian/eye-right-closure": 0.08,
     **both_sides("ears/*-ear-wing-decr", 0.3),
-    **both_sides("eyes/*-eye-scale-incr", 0.25),
+    **both_sides("eyes/*-eye-scale-incr", 0.22),
     **both_sides("cheek/*-cheek-volume-decr", 0.25),
     **both_sides("cheek/*-cheek-bones-incr", 0.2),
     "chin/chin-width-decr": 0.25,
-    "head/head-oval": 0.3,
+    "chin/chin-bones-decr": 0.3,
+    "head/head-oval": 0.55,
+    "head/head-invertedtriangular": 0.12,
     "neck/neck-scale-horiz-incr": 0.2,
 }
 
@@ -88,8 +91,8 @@ FACE_MALE = {
     "expression/units/asian/mouth-compression": 0.08,
     "mouth/mouth-lowerlip-volume-decr": 0.2,
     "mouth/mouth-upperlip-volume-decr": 0.15,
-    "expression/units/asian/eye-left-opened-up": 0.15,
-    "expression/units/asian/eye-right-opened-up": 0.15,
+    "expression/units/asian/eye-left-opened-up": 0.04,
+    "expression/units/asian/eye-right-opened-up": 0.04,
     "neck/neck-scale-horiz-incr": 0.45,
     "neck/neck-scale-depth-incr": 0.2,
     **both_sides("ears/*-ear-wing-decr", 0.7),
@@ -115,10 +118,10 @@ PEOPLE = {
         },
         "skin": "skin_young_asian_female_bare.jpg",
         "eyes": "eyes_darkbrown.png",
-        "brows": ("eyebrows_eyebrow008", (42, 28, 20), 1.9),
-        # Straight and soft, the inner ends a little under the arch.
-        "brow_line": ((0.0155, 0.0198, 0.85), (0.023, 0.0207, 1.2), (0.031, 0.0216, 1.38), (0.044, 0.0221, 1.3), (0.059, 0.0188, 1.0)),
-        "lashes": ("eyelashes_eyelashes03", 1.25),
+        "brows": ("eyebrows_eyebrow004", (60, 43, 33), 1.35),
+        # Long, nearly straight and soft, the inner ends low: a calm look.
+        "brow_line": ((0.0125, 0.0174, 1.2), (0.022, 0.0181, 1.7), (0.033, 0.0190, 1.85), (0.047, 0.0196, 1.75), (0.063, 0.0172, 1.1)),
+        "lashes": ("eyelashes_eyelashes03", 0.95),
         # The first one is the default. They share one texture.
         "hair": ["bun", "ponytail"],
         # Ballet flats, made from the foot.
@@ -149,8 +152,9 @@ PEOPLE = {
         },
         "skin": "skin_young_asian_male_bare.jpg",
         "eyes": "eyes_darkbrown.png",
-        "brows": ("eyebrows_eyebrow012", (34, 24, 20), 1.35),
-        "brow_line": None,
+        "brows": ("eyebrows_eyebrow012", (44, 32, 26), 1.25),
+        # Nearly level: relaxed, not drawn down to the nose.
+        "brow_line": ((0.0135, 0.0172, 1.05), (0.025, 0.0181, 1.2), (0.037, 0.0187, 1.2), (0.049, 0.0189, 1.05), (0.061, 0.0171, 0.8)),
         "lashes": ("eyelashes_eyelashes01", 1.1),
         "hair": ["short"],
         "shoes": "shoes_shoes04",
@@ -960,11 +964,11 @@ def skin_color(source, uvs, quads, uvt, island_of_tri, islands, body, normals, m
     # Warm and ruddy where the skin is thin over a joint.
     warm = color * [1.0, 0.86, 0.84]
     for places, radius, side, amount in (
-        ([marks["knee"] + [0, 0.012, 0.04]], 0.034, (0, 0, 1), 0.55),
-        ([marks["knee"] + [-0.012, -0.045, 0.035]], 0.024, (0, 0, 1), 0.28),
-        ([marks["elbow"] + [0, -0.008, -0.03]], 0.028, (0, 0, -1), 0.65),
-        (marks["knuckles"], 0.0095, -marks["palm"], 0.85),
-        (marks["middle joints"], 0.0075, -marks["palm"], 0.6),
+        ([marks["knee"] + [0, 0.012, 0.04]], 0.034, (0, 0, 1), 0.27),
+        ([marks["knee"] + [-0.012, -0.045, 0.035]], 0.024, (0, 0, 1), 0.14),
+        ([marks["elbow"] + [0, -0.008, -0.03]], 0.028, (0, 0, -1), 0.35),
+        (marks["knuckles"], 0.0095, -marks["palm"], 0.42),
+        (marks["middle joints"], 0.0075, -marks["palm"], 0.3),
         (marks["tips"], 0.012, None, 0.45),
         ([marks["ankle"] + [0.03, 0, 0], marks["ankle"] + [-0.03, 0.01, 0]], 0.018, None, 0.5),
     ):
@@ -1055,13 +1059,21 @@ def face_paint(source, uvs, quads, uvt, head_faces, body, weights, eye, lid, hea
     line = np.concatenate([lid, flick[None]])
     distance, along = segment_distance(edge, line)
     liner = np.zeros(known.shape)
-    liner[face] = (1 - smoothstep(0.0004, 0.0017, distance - 0.0009 * along)) * (0.35 + 0.65 * smoothstep(0.1, 0.6, along))
+    liner[face] = (1 - smoothstep(0.0003, 0.0014, distance - 0.0007 * along)) * (0.35 + 0.65 * smoothstep(0.1, 0.6, along))
     # And a soft shade above it, in the fold of the lid.
     shade = np.zeros(known.shape)
     above = segment_distance(edge, lid + [0.0006, 0.0042, 0.0012])[0]
     shade[face] = np.exp(-((above / 0.0042) ** 2))
 
     grain = blur(np.random.default_rng(4).uniform(-1, 1, known.shape), 1.2) * 2.5
+    # The skin of the cheeks: what the face's color is evened toward.
+    cheek = known & (x > 0.028) & (x < 0.05) & (y < eye[1] - 0.025) & (y > eye[1] - 0.06) & (z > eye[2] - 0.045)
+    even = np.median(pixels[cheek], axis=0)
+    soft_of = lambda radius: np.asarray(source.filter(ImageFilter.GaussianBlur(radius)), float)
+    # No dark ring round the eyes: it reads as a night without sleep.
+    ring = np.exp(-((((x - eye[0]) / 0.027) ** 2 + ((y - eye[1] - 0.001) / 0.019) ** 2) ** 2))
+    ring *= known * smoothstep(eye[2] - 0.035, eye[2] - 0.015, z)
+    pixels = pixels + np.clip(even - soft_of(9), 0, None) * ((0.8 if spec["make_up"] else 0.45) * ring)[:, :, None]
     if spec["make_up"]:
         # The freckles and blotches of the nose and the cheeks, softened; not the lips.
         soft = np.asarray(source.filter(ImageFilter.GaussianBlur(4))).astype(float)
@@ -1081,31 +1093,56 @@ def face_paint(source, uvs, quads, uvt, head_faces, body, weights, eye, lid, hea
         pixels = toward((214, 116, 108), 0.06 * blob(0.044, eye[1] - 0.032, 0.022, 0.016))
         pixels = toward((244, 206, 184), 0.1 * blob(0.046, eye[1] - 0.026, 0.017, 0.008))
         pixels = toward((244, 206, 184), 0.08 * blob(0.0, eye[1] - 0.012, 0.005, 0.024, 0.02))
-        pixels = toward((142, 94, 82), 0.17 * shade)
-        pixels = toward((34, 22, 20), 0.82 * liner)
+        pixels = toward((150, 102, 88), 0.05 * shade)
+        pixels = toward((58, 38, 32), 0.6 * liner)
     else:
+        # Even skin: the red of the nose and the cheeks and the blotches are taken out, the
+        # pores stay.
+        whole = known & (z > eye[2] - 0.075) & (y > eye[1] - 0.13) & (y < eye[1] + 0.07)
+        eyes = np.exp(-((((x - eye[0]) / 0.019) ** 2 + ((y - eye[1]) / 0.01) ** 2) ** 2))
+        keep = whole * (1 - np.clip(2 * lip, 0, 1)) * (1 - eyes)
+        pixels = pixels + (soft_of(6) - soft_of(1)) * (0.7 * keep)[:, :, None]
+        excess = np.maximum(pixels[:, :, 0] - pixels[:, :, 1] * (even[0] / even[1]), 0)
+        pixels[:, :, 0] -= excess * 0.85 * keep
+        slow = soft_of(18) @ [0.3, 0.55, 0.15]
+        pixels = pixels + (np.clip(even @ [0.3, 0.55, 0.15] - slow, -14, 14) * 0.6 * keep)[:, :, None]
         grey = pixels.mean(2, keepdims=True)
         natural = (grey + (pixels - grey) * 0.9) * 0.98
         pixels = pixels * (1 - lip[:, :, None]) + natural * lip[:, :, None]
-        # Only less red: greying it makes a smudge.
-        nose = blob(0.0, eye[1] - 0.035, 0.02, 0.022, 0.0)
-        pixels[:, :, 0] -= np.maximum(pixels[:, :, 0] - pixels[:, :, 1] * 1.34, 0) * nose * 0.6
-        pixels = toward((140, 100, 86), 0.08 * shade)
-        pixels = toward((40, 28, 24), 0.55 * liner)
+        pixels = toward((140, 100, 86), 0.05 * shade)
+        pixels = toward((52, 36, 30), 0.45 * liner)
         # A close shave: a faint cool shade on the jaw, the chin and over the lip.
         jaw = smoothstep(eye[1] - 0.038, eye[1] - 0.062, y) * smoothstep(center[2] - 0.085, center[2] - 0.05, z) * known
         jaw = blur(jaw * (1 - lip), 3) * (1 - 0.8 * blob(0.0, eye[1] - 0.038, 0.022, 0.014, 0.0))
-        pixels = toward((112, 98, 94), jaw * np.clip(0.17 + 0.12 * grain, 0, 0.4))
+        hairs = np.zeros(known.shape)
+        hairs[known] = smoothstep(0.0, 0.7, noise(place[known], 0.0008, 21))
+        pixels = toward((116, 98, 90), jaw * (0.17 + 0.07 * hairs))
     # Warmth where the blood is near: the tip of the nose and the ears.
-    pixels = toward((206, 112, 100), 0.11 * blob(0.0, eye[1] - 0.033, 0.011, 0.01, 0.0))
+    pixels = toward((206, 112, 100), (0.09 if spec["make_up"] else 0.04) * blob(0.0, eye[1] - 0.033, 0.011, 0.01, 0.0))
     ears = known * smoothstep(0.066, 0.078, x)
     pixels = toward((200, 106, 96), 0.16 * ears)
+    # A soft shade under the brows' hairs: a full brow with soft ends, not single strokes.
+    along, over, thick = (np.array(v) for v in zip(*spec["brow_line"]))
+    at = np.clip(x, along[0], along[-1])
+    off = (y - eye[1] - np.interp(at, along, over)) / (0.0019 * np.interp(at, along, thick))
+    brow = np.exp(-(off**2)) * known * (z > eye[2] - 0.02)
+    brow *= smoothstep(along[0] - 0.003, along[0] + 0.009, x) * (1 - smoothstep(along[-1] - 0.013, along[-1] + 0.002, x))
+    pixels = toward(np.asarray(spec["brows"][1], float) * 1.9, (0.36 + 0.08 * grain) * brow)
     # The scalp under the hair.
     hair = person_hair.scalp(head, spec["hair"], place, known)
     # Thin toward the hairline: a warm brown, not a dark band.
     deep = smoothstep(0.45, 0.9, hair)[:, :, None]
     pixels = toward(np.array([96, 66, 50]) * (1 - deep) + np.array([27, 19, 16]) * deep, 0.95 * hair)
-    gloss = np.clip(lip * (0.85 if spec["make_up"] else 0.35), 0, 1)
+    # Where skin shines a little: the forehead, the bridge and the tip of the nose, the bone
+    # under the eyes and the chin.
+    zones = (
+        0.3 * blob(0.0, eye[1] + 0.043, 0.024, 0.017)
+        + 0.34 * blob(0.0, eye[1] - 0.012, 0.0055, 0.022, 0.02)
+        + 0.42 * blob(0.0, eye[1] - 0.031, 0.0085, 0.008, 0.0)
+        + 0.22 * blob(0.045, eye[1] - 0.023, 0.014, 0.007)
+        + 0.18 * blob(0.0, eye[1] - 0.092, 0.011, 0.008)
+    )
+    gloss = np.clip(np.maximum(lip * (0.85 if spec["make_up"] else 0.35), zones * (1 - hair)), 0, 1)
     out = Image.fromarray(np.clip(pixels + 0.5, 0, 255).astype(np.uint8), "RGB")
     return out, Image.fromarray((gloss * 255 + 0.5).astype(np.uint8), "L")
 
@@ -1145,11 +1182,11 @@ def paint_eye(texture, box):
     size = right - left
     r = np.hypot(xs - cx, ys - cy) / size
     angle = np.arctan2(ys - cy, xs - cx)
-    iris = 1 - smoothstep(0.198, 0.212, r)
+    iris = 1 - smoothstep(0.222, 0.238, r)
     rgb = shade[:, :, :3]
     # The white: warm, a little pink toward the corners, darker far from the iris.
     corner = smoothstep(0.24, 0.46, np.abs(xs - cx) / size)
-    white = np.array([222, 214, 208]) + corner[:, :, None] * (np.array([196, 150, 142]) - [222, 214, 208])
+    white = np.array([204, 196, 191]) + corner[:, :, None] * (np.array([182, 142, 134]) - [204, 196, 191])
     white = white + (rgb - rgb[r > 0.3].mean(0)) * 0.35
     rgb = rgb + (white - rgb) * (0.75 * (1 - iris))[:, :, None]
     # Rays from the pupil.
@@ -1161,11 +1198,11 @@ def paint_eye(texture, box):
     brown = np.array([70, 40, 26]) * (0.65 + 0.6 * ray + 0.5 * lower)[:, :, None]
     # A lighter ring round the pupil, a dark rim round the iris.
     brown += (np.exp(-(((r - 0.085) / 0.022) ** 2)) * (0.5 + ray))[:, :, None] * [30, 18, 8]
-    brown *= (1 - 0.75 * smoothstep(0.14, 0.2, r))[:, :, None]
-    brown += smoothstep(0.08, 0.064, r)[:, :, None] * (np.array([12, 8, 8]) - brown)
+    brown *= (1 - 0.7 * smoothstep(0.165, 0.228, r))[:, :, None]
+    brown += smoothstep(0.09, 0.072, r)[:, :, None] * (np.array([12, 8, 8]) - brown)
     rgb = rgb + (brown - rgb) * iris[:, :, None]
     # The upper lid shades the top of the eye.
-    rgb *= (0.76 + 0.24 * smoothstep(cy - 0.22 * size, cy - 0.02 * size, ys))[:, :, None]
+    rgb *= (0.68 + 0.32 * smoothstep(cy - 0.22 * size, cy + 0.02 * size, ys))[:, :, None]
     glint = 1 - smoothstep(0.024, 0.038, np.hypot(xs - (cx - 0.07 * size), ys - (cy - 0.03 * size)) / size)
     rgb = rgb + (np.array([255, 255, 255]) - rgb) * glint[:, :, None]
     shade[:, :, :3] = rgb
@@ -1224,7 +1261,7 @@ def shape_brows(brows, body, tris, eye_y, line):
     new_x = along[0] + (x - low) / (high - low) * (along[-1] - along[0])
     new_y = eye_y + np.interp(new_x, along, over) + (p[:, 1] - np.interp(x, at, middle)) * np.interp(new_x, along, thick)
     brows["p"] = np.stack([new_x * side, new_y, p[:, 2]], 1)
-    brows["p"][:, 2] = skin_z(brows["p"][:, :2]) + np.clip(off, 0.0009, 0.0018)
+    brows["p"][:, 2] = skin_z(brows["p"][:, :2]) + np.clip(off, 0.0019, 0.0027)
 
 
 # ---- One person ------------------------------------------------------------------------------
@@ -1343,7 +1380,9 @@ def person(base, kind, spec, out):
     eyes = fitted("eyes_high-poly", warp=False)
     for side in (eyes["p"][:, 0] > 0, eyes["p"][:, 0] < 0):
         middle = eyes["p"][side].mean(0)
-        eyes["p"][side] += face_warp(middle, eye_y, spec, pivot_z) - middle
+        # And lie a little deeper: where an eyeball and a lid nearly touch, the edge of the
+        # eye is jagged.
+        eyes["p"][side] += face_warp(middle, eye_y, spec, pivot_z) - middle - [0, 0, 0.0007]
     labels = components(eyes["tris"], len(eyes["p"]))
     ball = np.zeros(len(eyes["p"]), bool)
     for label in np.unique(labels):
@@ -1525,9 +1564,14 @@ def person(base, kind, spec, out):
             x = np.abs(mesh["p"][:, :1])
             where, known = rasterize(rgba.shape[0], mesh["uv"], list(zip(mesh["uvt"], mesh["tris"])), x)
             where, known = spread(where, known, 4)
-            full = np.where(known, smoothstep(x.min(), x.min() + 0.02, where[:, :, 0]), 1.0)
-            flat[:, :, 3] *= 0.05 + 0.95 * full
+            full = np.where(known, smoothstep(x.min(), x.min() + 0.022, where[:, :, 0]), 1.0)
+            flat[:, :, 3] *= 0.15 + 0.85 * full
             flat[:, :, :3] += (1 - full)[:, :, None] * [58, 42, 34]
+        if mesh is brows:
+            # The card's own outline cuts hairs off in straight lines: fade to it.
+            _, known = rasterize(rgba.shape[0], mesh["uv"], list(zip(mesh["uvt"], mesh["tris"])), np.ones(len(mesh["p"])))
+            inner = Image.fromarray(known.astype(np.uint8) * 255).filter(ImageFilter.MinFilter(7))
+            flat[:, :, 3] *= np.asarray(inner.filter(ImageFilter.GaussianBlur(4)), float) / 255
         texture = Image.fromarray(np.clip(flat, 0, 255).astype(np.uint8), "RGBA")
         b = bounds(mesh["uv"])
         remap = detail.put(texture, b, 4, y, 504, 120, margin=2)

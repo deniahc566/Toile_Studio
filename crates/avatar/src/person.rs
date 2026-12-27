@@ -946,19 +946,24 @@ impl Person {
                     let lips = p.x.abs() < 0.032
                         && (0.05..0.09).contains(&below)
                         && p.z > eye_front - 0.02;
+                    let lids = (p.x.abs() - 0.032).hypot(p.y - eye_height) < 0.022
+                        && p.z > eye_front - 0.03;
                     if nose || lips {
                         // The nostrils and the lips: small forms that a lighter mesh tears.
                         1000.0
+                    } else if lids {
+                        // The lids' edges: a lighter mesh cuts the eyes with straight lines.
+                        400.0
                     } else if p.x.abs() < 0.047
                         && (-0.02..0.09).contains(&below)
                         && p.z > eye_front - 0.03
                     {
                         60.0
                     } else if (-0.05..0.13).contains(&below) && p.z > eye_front - 0.05 {
-                        20.0
+                        30.0
                     } else if p.x.abs() > 0.062 && (-0.03..0.08).contains(&below) {
-                        // The ears.
-                        10.0
+                        // The ears: their thin rim and folds turn jagged when lightened.
+                        60.0
                     } else {
                         3.0
                     }
@@ -975,8 +980,13 @@ impl Person {
                         && p.z > 0.0
                         && p.x.abs() < 0.035
                         && (levels[3] - 0.02..levels[3] + 0.045).contains(&p.y);
+                    // Where the shorts close between the thighs: no hole in the lighter mesh.
+                    let closed =
+                        torso && p.x.abs() < 0.02 && (levels[3] - 0.14..levels[3]).contains(&p.y);
                     if edge {
                         40.0
+                    } else if closed {
+                        30.0
                     } else if fold {
                         8.0
                     } else if !torso && !body.covered[i] {
