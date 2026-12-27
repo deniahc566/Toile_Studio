@@ -19,15 +19,9 @@ use crate::person_mesh::VERTEX_FLOATS;
 
 /// Splits the head's triangles of one surface in four, adding vertices to `vertices`
 /// ([`VERTEX_FLOATS`] floats each). `point`: for each of the old vertices, the point of the body
-/// that it is. `fine`: whether each point is of the head. Returns the triangles of `indices` and
-/// of `live` (other triangles over the same vertices).
-pub fn refine(
-    vertices: &mut Vec<f32>,
-    point: &[u32],
-    fine: &[bool],
-    indices: &[u32],
-    live: &[u32],
-) -> (Vec<u32>, Vec<u32>) {
+/// that it is. `fine`: whether each point is of the head. Returns the finer triangles. Other
+/// lists over the old vertices (the live view's) need no change: they use the moved places.
+pub fn refine(vertices: &mut Vec<f32>, point: &[u32], fine: &[bool], indices: &[u32]) -> Vec<u32> {
     let old = vertices.len() / VERTEX_FLOATS;
     let mut places = vec![Vec3::ZERO; fine.len()];
     for i in 0..old {
@@ -84,7 +78,6 @@ pub fn refine(
         points: fine.len(),
     };
     let full = split.triangles(indices);
-    let light = split.triangles(live);
     let (point, points) = (split.point, split.points);
 
     // The smooth normals of the finer surface, where it is finer.
@@ -100,7 +93,7 @@ pub fn refine(
             normals[p as usize].write_to_slice(&mut vertices[i * VERTEX_FLOATS + 3..][..3]);
         }
     }
-    (full, light)
+    full
 }
 
 fn read(vertices: &[f32], i: usize, at: usize) -> Vec3 {
@@ -181,7 +174,7 @@ impl Split<'_> {
             Some(&[c, d]) => {
                 (p + q) * 0.375 + (self.places[c as usize] + self.places[d as usize]) * 0.125
             }
-            // A rim, or an edge of the lighter triangles only.
+            // A rim.
             _ => (p + q) / 2.0,
         };
         let middle: [f32; VERTEX_FLOATS] = std::array::from_fn(|k| {
