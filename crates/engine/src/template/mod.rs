@@ -487,7 +487,7 @@ pub struct PieceDef {
     pub pleats: Vec<PleatDef>,
     /// The piece is cut only if the choice option has this choice (v2 ticket 06: a zip or an
     /// elastic waist): the option and the choice. A seam goes with its pieces.
-    pub when: Option<(String, String)>,
+    pub when: Vec<(String, String)>,
     /// How many of each cut piece the garment needs (v2 ticket 07: a collar stand is cut two
     /// times, the outer one and its facing). The solver and the 3D view have one.
     pub cut: u32,
@@ -1274,9 +1274,22 @@ impl Builder<'_> {
                     pressed,
                 });
             }
+            // Cut only when every one of these options has this choice (v2 ticket 35).
             let when = match fields.optional("when") {
-                None => None,
-                Some(value) => Some(self.when(value, &format!("{at}.when"))?),
+                None => Vec::new(),
+                Some(value) => {
+                    let at = format!("{at}.when");
+                    match value.as_object().filter(|map| map.len() > 1) {
+                        None => vec![self.when(value, &at)?],
+                        Some(map) => map
+                            .iter()
+                            .map(|(option, choice)| {
+                                let one = serde_json::json!({ option: choice });
+                                self.when(&one, &at)
+                            })
+                            .collect::<Result<_, _>>()?,
+                    }
+                }
             };
             let cut = match fields.optional("cut") {
                 None => 1,

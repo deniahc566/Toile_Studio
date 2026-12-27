@@ -2,7 +2,7 @@
  "format": "toile-template",
  "formatVersion": 1,
  "id": "jacket",
- "version": 1,
+ "version": 2,
  "fabric": "wool-suiting",
  "remakeFromPlacement": true,
  "noLining": "design.liningJacket",
@@ -59,6 +59,14 @@
     "loose"
    ],
    "default": "regular"
+  },
+  {
+   "name": "neckline",
+   "choices": [
+    "lapel",
+    "collarless"
+   ],
+   "default": "lapel"
   },
   {
    "name": "shaping",
@@ -366,8 +374,8 @@
    "name": "frontArmhole",
    "value": {
     "by": "shaping",
-    "princess": "centreFront.armholeUpper + sideFront.armholeLower",
-    "plain": "front.armholeUpper + front.armholeLower"
+    "princess": "lapelCentreFront.armholeUpper + sideFront.armholeLower",
+    "plain": "lapelFront.armholeUpper + lapelFront.armholeLower"
    },
    "source": {
     "ref": "assumed",
@@ -650,8 +658,8 @@
    "name": "frontNeckLength",
    "value": {
     "by": "shaping",
-    "princess": "centreFront.neckline",
-    "plain": "front.neckline"
+    "princess": "lapelCentreFront.neckline",
+    "plain": "lapelFront.neckline"
    },
    "source": {
     "ref": "assumed",
@@ -1142,6 +1150,24 @@
     "ref": "assumed",
     "note": "the collar's width at the center back"
    }
+  },
+  {
+   "name": "Fsh",
+   "x": "N.x + 4 * (S.x - N.x) / hypot(S.x - N.x, S.y)",
+   "y": "4 * S.y / hypot(S.x - N.x, S.y)",
+   "source": {
+    "ref": "assumed",
+    "note": "the facing is 4 cm wide on the shoulder"
+   }
+  },
+  {
+   "name": "Fhm",
+   "x": 8,
+   "y": "frontHemLevel",
+   "source": {
+    "ref": "assumed",
+    "note": "the facing at the hem"
+   }
   }
  ],
  "pieces": [
@@ -1265,7 +1291,124 @@
   {
    "key": "centreFront",
    "when": {
-    "shaping": "princess"
+    "shaping": "princess",
+    "neckline": "collarless"
+   },
+   "source": {
+    "ref": "toanTranWaist",
+    "note": "the center front panel of a princess front"
+   },
+   "outline": [
+    "N",
+    {
+     "point": "S",
+     "curve": {
+      "start": "shoulderAngle + 90",
+      "end": 80,
+      "source": {
+       "ref": "assumed",
+       "note": "drawn smooth for Toile"
+      }
+     }
+    },
+    {
+     "point": "G",
+     "curve": {
+      "start": 135,
+      "end": "90 - turn / 2",
+      "source": {
+       "ref": "assumed",
+       "note": "the princess line over the bust"
+      }
+     }
+    },
+    {
+     "point": "B",
+     "curve": {
+      "start": "90 - turn / 2",
+      "end": "angle(0.5, belowWaist)",
+      "source": {
+       "ref": "assumed",
+       "note": "the princess line"
+      }
+     }
+    },
+    "Wc",
+    "Hc1",
+    {
+     "point": "Hr",
+     "curve": {
+      "start": 180,
+      "end": -90,
+      "source": {
+       "ref": "assumed",
+       "note": "the rounded front corner"
+      }
+     }
+    },
+    "He",
+    "V"
+   ],
+   "edges": {
+    "shoulder": [
+     "N",
+     "S"
+    ],
+    "armholeUpper": [
+     "S",
+     "G"
+    ],
+    "princess": [
+     "G",
+     "Hc1"
+    ],
+    "hem": [
+     "Hc1",
+     "He"
+    ],
+    "opening": [
+     "He",
+     "V"
+    ],
+    "neckline": [
+     "V",
+     "N"
+    ]
+   },
+   "allowance": 1.2,
+   "edgeAllowances": {
+    "hem": 4
+   },
+   "interfacing": "light",
+   "copies": [
+    {
+     "key": "frontLeft",
+     "placement": {
+      "point": "torso-front",
+      "shift": [
+       "((-overlap) + (G.x)) / 2",
+       "(backLength + 23) / 2 - ((0) + (frontHemLevel)) / 2"
+      ]
+     }
+    },
+    {
+     "key": "frontRight",
+     "mirror": true,
+     "placement": {
+      "point": "torso-front",
+      "shift": [
+       "0 - ((-overlap) + (G.x)) / 2",
+       "(backLength + 23) / 2 - ((0) + (frontHemLevel)) / 2"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "key": "lapelCentreFront",
+   "when": {
+    "shaping": "princess",
+    "neckline": "lapel"
    },
    "source": {
     "ref": "toanTranWaist",
@@ -1370,7 +1513,7 @@
    "interfacing": "firm",
    "copies": [
     {
-     "key": "frontLeft",
+     "key": "lapelFrontLeft",
      "placement": {
       "point": "torso-front",
       "shift": [
@@ -1380,7 +1523,7 @@
      }
     },
     {
-     "key": "frontRight",
+     "key": "lapelFrontRight",
      "mirror": true,
      "placement": {
       "point": "torso-front",
@@ -1490,7 +1633,118 @@
   {
    "key": "front",
    "when": {
-    "shaping": "plain"
+    "shaping": "plain",
+    "neckline": "collarless"
+   },
+   "source": {
+    "ref": "toanTranWaist",
+    "note": "a front without a dart, shaped at the side"
+   },
+   "outline": [
+    "N",
+    {
+     "point": "S",
+     "curve": {
+      "start": "shoulderAngle + 90",
+      "end": 80,
+      "source": {
+       "ref": "assumed",
+       "note": "drawn smooth for Toile"
+      }
+     }
+    },
+    {
+     "point": "G",
+     "curve": {
+      "start": 80,
+      "end": 0,
+      "source": {
+       "ref": "assumed",
+       "note": "drawn smooth"
+      }
+     }
+    },
+    "U",
+    "Wf",
+    "Hf",
+    {
+     "point": "Hr",
+     "curve": {
+      "start": 180,
+      "end": -90,
+      "source": {
+       "ref": "assumed",
+       "note": "the rounded front corner"
+      }
+     }
+    },
+    "He",
+    "V"
+   ],
+   "edges": {
+    "shoulder": [
+     "N",
+     "S"
+    ],
+    "armholeUpper": [
+     "S",
+     "G"
+    ],
+    "armholeLower": [
+     "G",
+     "U"
+    ],
+    "side": [
+     "U",
+     "Hf"
+    ],
+    "hem": [
+     "Hf",
+     "He"
+    ],
+    "opening": [
+     "He",
+     "V"
+    ],
+    "neckline": [
+     "V",
+     "N"
+    ]
+   },
+   "allowance": 1.2,
+   "edgeAllowances": {
+    "hem": 4
+   },
+   "interfacing": "light",
+   "copies": [
+    {
+     "key": "plainFrontLeft",
+     "placement": {
+      "point": "torso-front",
+      "shift": [
+       "((-overlap) + (hemQuarter)) / 2",
+       "(backLength + 23) / 2 - ((0) + (frontHemLevel)) / 2"
+      ]
+     }
+    },
+    {
+     "key": "plainFrontRight",
+     "mirror": true,
+     "placement": {
+      "point": "torso-front",
+      "shift": [
+       "0 - ((-overlap) + (hemQuarter)) / 2",
+       "(backLength + 23) / 2 - ((0) + (frontHemLevel)) / 2"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "key": "lapelFront",
+   "when": {
+    "shaping": "plain",
+    "neckline": "lapel"
    },
    "source": {
     "ref": "toanTranWaist",
@@ -1589,7 +1843,7 @@
    "interfacing": "firm",
    "copies": [
     {
-     "key": "plainFrontLeft",
+     "key": "lapelPlainFrontLeft",
      "placement": {
       "point": "torso-front",
       "shift": [
@@ -1599,7 +1853,7 @@
      }
     },
     {
-     "key": "plainFrontRight",
+     "key": "lapelPlainFrontRight",
      "mirror": true,
      "placement": {
       "point": "torso-front",
@@ -1886,7 +2140,165 @@
      0,
      0
     ]
+   },
+   "when": {
+    "neckline": "lapel"
    }
+  },
+  {
+   "key": "underCollar",
+   "when": {
+    "neckline": "lapel"
+   },
+   "source": {
+    "ref": "assumed",
+    "note": "cut in two on the bias, with a center back seam"
+   },
+   "outline": [
+    "La",
+    "Cn",
+    "Cr",
+    "Cg",
+    {
+     "point": "Cp",
+     "curve": {
+      "start": 150,
+      "end": 180,
+      "source": {
+       "ref": "assumed",
+       "note": "the collar's outer edge"
+      }
+     }
+    },
+    "Cw"
+   ],
+   "edges": {
+    "backNeck": [
+     "La",
+     "Cn"
+    ],
+    "frontNeck": [
+     "Cn",
+     "Cr"
+    ],
+    "gorge": [
+     "Cr",
+     "Cg"
+    ],
+    "end": [
+     "Cg",
+     "Cp"
+    ],
+    "outer": [
+     "Cp",
+     "Cw"
+    ],
+    "centre": [
+     "Cw",
+     "La"
+    ]
+   },
+   "allowance": 1,
+   "interfacing": "medium",
+   "grain": 45,
+   "copies": [
+    {
+     "key": "underCollarLeft"
+    },
+    {
+     "key": "underCollarRight",
+     "mirror": true
+    }
+   ]
+  },
+  {
+   "key": "facing",
+   "when": {
+    "neckline": "lapel"
+   },
+   "source": {
+    "ref": "assumed",
+    "note": "the front's facing: it is the lapel's right side"
+   },
+   "outline": [
+    "N",
+    {
+     "point": "Fsh",
+     "curve": {
+      "start": 100,
+      "end": 90,
+      "source": {
+       "ref": "assumed",
+       "note": "the facing's inner edge"
+      }
+     }
+    },
+    "Fhm",
+    {
+     "point": "Hr",
+     "curve": {
+      "start": 180,
+      "end": -90,
+      "source": {
+       "ref": "assumed",
+       "note": "the rounded front corner"
+      }
+     }
+    },
+    "He",
+    "V",
+    "Ltm",
+    "Ntm",
+    "R"
+   ],
+   "edges": {
+    "shoulder": [
+     "N",
+     "Fsh"
+    ],
+    "inner": [
+     "Fsh",
+     "Fhm"
+    ],
+    "hem": [
+     "Fhm",
+     "He"
+    ],
+    "opening": [
+     "He",
+     "V"
+    ],
+    "lapelEdge": [
+     "V",
+     "Ltm"
+    ],
+    "lapelTip": [
+     "Ltm",
+     "Ntm"
+    ],
+    "gorge": [
+     "Ntm",
+     "R"
+    ],
+    "neckline": [
+     "R",
+     "N"
+    ]
+   },
+   "allowance": 1.2,
+   "edgeAllowances": {
+    "hem": 4
+   },
+   "interfacing": "light",
+   "copies": [
+    {
+     "key": "facingLeft"
+    },
+    {
+     "key": "facingRight",
+     "mirror": true
+    }
+   ]
   }
  ],
  "seams": [
@@ -2102,92 +2514,6 @@
    }
   },
   {
-   "a": "tailoredCollar.backNeck",
-   "b": "back.neckline"
-  },
-  {
-   "a": {
-    "edge": "tailoredCollar.backNeck",
-    "mirrored": true
-   },
-   "b": {
-    "edge": "back.neckline",
-    "mirrored": true
-   }
-  },
-  {
-   "a": {
-    "edge": "tailoredCollar.frontNeck",
-    "reverse": true
-   },
-   "b": {
-    "edge": "centreFront.neckline",
-    "mirrored": true
-   }
-  },
-  {
-   "a": {
-    "edge": "tailoredCollar.frontNeck",
-    "reverse": true,
-    "mirrored": true
-   },
-   "b": "centreFront.neckline"
-  },
-  {
-   "a": {
-    "edge": "tailoredCollar.gorge",
-    "reverse": true
-   },
-   "b": {
-    "edge": "centreFront.gorge",
-    "mirrored": true
-   }
-  },
-  {
-   "a": {
-    "edge": "tailoredCollar.gorge",
-    "reverse": true,
-    "mirrored": true
-   },
-   "b": "centreFront.gorge"
-  },
-  {
-   "a": {
-    "edge": "tailoredCollar.frontNeck",
-    "reverse": true
-   },
-   "b": {
-    "edge": "front.neckline",
-    "mirrored": true
-   }
-  },
-  {
-   "a": {
-    "edge": "tailoredCollar.frontNeck",
-    "reverse": true,
-    "mirrored": true
-   },
-   "b": "front.neckline"
-  },
-  {
-   "a": {
-    "edge": "tailoredCollar.gorge",
-    "reverse": true
-   },
-   "b": {
-    "edge": "front.gorge",
-    "mirrored": true
-   }
-  },
-  {
-   "a": {
-    "edge": "tailoredCollar.gorge",
-    "reverse": true,
-    "mirrored": true
-   },
-   "b": "front.gorge"
-  },
-  {
    "a": "topSleeveLeft.capBack",
    "b": {
     "edge": "back.armholeUpper",
@@ -2322,6 +2648,285 @@
     "mirrored": true,
     "reverse": true
    }
+  },
+  {
+   "a": "lapelCentreFront.shoulder",
+   "b": {
+    "edge": "back.shoulder",
+    "mirrored": true
+   }
+  },
+  {
+   "a": {
+    "edge": "lapelCentreFront.shoulder",
+    "mirrored": true
+   },
+   "b": "back.shoulder"
+  },
+  {
+   "a": "lapelCentreFront.opening",
+   "b": {
+    "edge": "lapelCentreFront.opening",
+    "mirrored": true
+   },
+   "closure": true
+  },
+  {
+   "a": {
+    "edge": "topSleeveLeft.capFront",
+    "reverse": true
+   },
+   "b": "lapelCentreFront.armholeUpper",
+   "ease": {
+    "min": -0.5,
+    "max": 2.5,
+    "source": {
+     "ref": "assumed",
+     "note": "the cap is eased into the armhole"
+    }
+   }
+  },
+  {
+   "a": {
+    "edge": "topSleeveRight.capFront",
+    "reverse": true
+   },
+   "b": {
+    "edge": "lapelCentreFront.armholeUpper",
+    "mirrored": true
+   },
+   "ease": {
+    "min": -0.5,
+    "max": 2.5,
+    "source": {
+     "ref": "assumed",
+     "note": "the cap is eased into the armhole"
+    }
+   }
+  },
+  {
+   "a": "lapelFront.shoulder",
+   "b": {
+    "edge": "back.shoulder",
+    "mirrored": true
+   }
+  },
+  {
+   "a": {
+    "edge": "lapelFront.shoulder",
+    "mirrored": true
+   },
+   "b": "back.shoulder"
+  },
+  {
+   "a": "lapelFront.side",
+   "b": {
+    "edge": "back.side",
+    "mirrored": true
+   }
+  },
+  {
+   "a": {
+    "edge": "lapelFront.side",
+    "mirrored": true
+   },
+   "b": "back.side"
+  },
+  {
+   "a": "lapelFront.opening",
+   "b": {
+    "edge": "lapelFront.opening",
+    "mirrored": true
+   },
+   "closure": true
+  },
+  {
+   "a": {
+    "edge": "topSleeveLeft.capFront",
+    "reverse": true
+   },
+   "b": "lapelFront.armholeUpper",
+   "ease": {
+    "min": -0.5,
+    "max": 2.5,
+    "source": {
+     "ref": "assumed",
+     "note": "the cap is eased into the armhole"
+    }
+   }
+  },
+  {
+   "a": {
+    "edge": "topSleeveRight.capFront",
+    "reverse": true
+   },
+   "b": {
+    "edge": "lapelFront.armholeUpper",
+    "mirrored": true
+   },
+   "ease": {
+    "min": -0.5,
+    "max": 2.5,
+    "source": {
+     "ref": "assumed",
+     "note": "the cap is eased into the armhole"
+    }
+   }
+  },
+  {
+   "a": {
+    "edge": "underSleeveLeft.capFront",
+    "reverse": true
+   },
+   "b": "lapelFront.armholeLower",
+   "ease": {
+    "min": -0.5,
+    "max": 2.5,
+    "source": {
+     "ref": "assumed",
+     "note": "the cap is eased into the armhole"
+    }
+   }
+  },
+  {
+   "a": {
+    "edge": "underSleeveRight.capFront",
+    "reverse": true
+   },
+   "b": {
+    "edge": "lapelFront.armholeLower",
+    "mirrored": true
+   },
+   "ease": {
+    "min": -0.5,
+    "max": 2.5,
+    "source": {
+     "ref": "assumed",
+     "note": "the cap is eased into the armhole"
+    }
+   }
+  },
+  {
+   "a": "tailoredCollar.backNeck",
+   "b": "back.neckline"
+  },
+  {
+   "a": {
+    "edge": "tailoredCollar.backNeck",
+    "mirrored": true
+   },
+   "b": {
+    "edge": "back.neckline",
+    "mirrored": true
+   }
+  },
+  {
+   "a": {
+    "edge": "tailoredCollar.frontNeck",
+    "reverse": true
+   },
+   "b": {
+    "edge": "lapelCentreFront.neckline",
+    "mirrored": true
+   }
+  },
+  {
+   "a": {
+    "edge": "tailoredCollar.frontNeck",
+    "reverse": true,
+    "mirrored": true
+   },
+   "b": "lapelCentreFront.neckline"
+  },
+  {
+   "a": {
+    "edge": "tailoredCollar.gorge",
+    "reverse": true
+   },
+   "b": {
+    "edge": "lapelCentreFront.gorge",
+    "mirrored": true
+   }
+  },
+  {
+   "a": {
+    "edge": "tailoredCollar.gorge",
+    "reverse": true,
+    "mirrored": true
+   },
+   "b": "lapelCentreFront.gorge"
+  },
+  {
+   "a": {
+    "edge": "tailoredCollar.frontNeck",
+    "reverse": true
+   },
+   "b": {
+    "edge": "lapelFront.neckline",
+    "mirrored": true
+   }
+  },
+  {
+   "a": {
+    "edge": "tailoredCollar.frontNeck",
+    "reverse": true,
+    "mirrored": true
+   },
+   "b": "lapelFront.neckline"
+  },
+  {
+   "a": {
+    "edge": "tailoredCollar.gorge",
+    "reverse": true
+   },
+   "b": {
+    "edge": "lapelFront.gorge",
+    "mirrored": true
+   }
+  },
+  {
+   "a": {
+    "edge": "tailoredCollar.gorge",
+    "reverse": true,
+    "mirrored": true
+   },
+   "b": "lapelFront.gorge"
+  },
+  {
+   "a": "lapelCentreFront.princess",
+   "b": {
+    "edge": "sideFront.princess",
+    "reverse": true
+   }
+  },
+  {
+   "a": {
+    "edge": "lapelCentreFront.princess",
+    "mirrored": true
+   },
+   "b": {
+    "edge": "sideFront.princess",
+    "mirrored": true,
+    "reverse": true
+   }
+  },
+  {
+   "a": "welt.around",
+   "b": {
+    "edge": "lapelFront.pocketLine",
+    "reverse": true
+   }
+  },
+  {
+   "a": {
+    "edge": "welt.around",
+    "mirrored": true
+   },
+   "b": {
+    "edge": "lapelFront.pocketLine",
+    "mirrored": true,
+    "reverse": true
+   }
   }
  ],
  "trims": [
@@ -2330,7 +2935,9 @@
    "kind": "buttons",
    "on": [
     "frontLeft.opening",
-    "plainFrontLeft.opening"
+    "plainFrontLeft.opening",
+    "lapelFrontLeft.opening",
+    "lapelPlainFrontLeft.opening"
    ],
    "start": true,
    "size": 2,
@@ -2409,7 +3016,27 @@
    ]
   },
   {
-   "on": "frontLeft",
+   "on": "lapelPlainFrontLeft",
+   "name": "pocketLine",
+   "through": [
+    "PkA",
+    "PkB",
+    "PkD",
+    "PkE"
+   ]
+  },
+  {
+   "on": "lapelPlainFrontRight",
+   "name": "pocketLine",
+   "through": [
+    "PkA",
+    "PkB",
+    "PkD",
+    "PkE"
+   ]
+  },
+  {
+   "on": "lapelFrontLeft",
    "name": "rollLine",
    "through": [
     "V",
@@ -2418,7 +3045,7 @@
    "fold": 180
   },
   {
-   "on": "frontRight",
+   "on": "lapelFrontRight",
    "name": "rollLine",
    "through": [
     "V",
@@ -2427,7 +3054,7 @@
    "fold": 180
   },
   {
-   "on": "plainFrontLeft",
+   "on": "lapelPlainFrontLeft",
    "name": "rollLine",
    "through": [
     "V",
@@ -2436,7 +3063,7 @@
    "fold": 180
   },
   {
-   "on": "plainFrontRight",
+   "on": "lapelPlainFrontRight",
    "name": "rollLine",
    "through": [
     "V",

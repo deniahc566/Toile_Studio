@@ -776,15 +776,16 @@ impl CollarLeaf {
                 // The most of its neighbours, so that smoothing leaves nothing under.
                 let mut most: Vec<Vec3> = (0..rows)
                     .map(|k| {
-                        need[k.saturating_sub(2)..(k + 3).min(rows)]
-                            .iter()
-                            .fold(Vec3::ZERO, |a, &b| {
+                        need[k.saturating_sub(2)..(k + 3).min(rows)].iter().fold(
+                            Vec3::ZERO,
+                            |a, &b| {
                                 if b.length_squared() > a.length_squared() {
                                     b
                                 } else {
                                     a
                                 }
-                            })
+                            },
+                        )
                     })
                     .collect();
                 smooth_curve(&mut most, BEND_EDGE);

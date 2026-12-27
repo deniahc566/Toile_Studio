@@ -2372,6 +2372,10 @@ fn the_waistcoats_back_is_cut_from_its_own_cloth() {
 }
 
 fn jacket(chart: &str, size: &str) -> Snapshot {
+    jacket_with(chart, size, Default::default()).snapshot()
+}
+
+fn jacket_with(chart: &str, size: &str, options: BTreeMap<String, OptionValue>) -> Engine {
     let mut engine = Engine::new();
     engine
         .apply(Command::NewProject { name: "P".into() })
@@ -2383,11 +2387,11 @@ fn jacket(chart: &str, size: &str) -> Snapshot {
                 chart: chart.into(),
                 size: size.into(),
             },
-            options: Default::default(),
+            options,
             names: names(),
         })
         .unwrap();
-    engine.snapshot()
+    engine
 }
 
 /// v2 ticket 35, step 2: the jacket's two-piece sleeve fits its armhole and itself at every
@@ -2395,9 +2399,18 @@ fn jacket(chart: &str, size: &str) -> Snapshot {
 /// most 7 mm shorter and 25 mm longer than its part of the armhole.
 #[test]
 fn the_jackets_sleeve_fits_its_armhole() {
-    for (chart, pieces) in [("vn-women", 12), ("vn-men", 10)] {
+    let collarless = BTreeMap::from([(
+        "neckline".to_owned(),
+        OptionValue::Choice("collarless".to_owned()),
+    )]);
+    for (chart, options, pieces) in [
+        ("vn-women", BTreeMap::new(), 17),
+        ("vn-men", BTreeMap::new(), 15),
+        ("vn-women", collarless.clone(), 12),
+        ("vn-men", collarless, 10),
+    ] {
         for size in ["S", "M", "L", "XL"] {
-            let snapshot = jacket(chart, size);
+            let snapshot = jacket_with(chart, size, options.clone()).snapshot();
             let project = snapshot.project.as_ref().unwrap();
             assert_eq!(project.pieces.len(), pieces, "{chart} {size}");
             // The pieces are named by their template keys.
@@ -2436,6 +2449,36 @@ fn the_jackets_sleeve_fits_its_armhole() {
             }
         }
     }
+}
+
+/// v2 ticket 35: a jacket saved before the option `neckline` (file version 29) keeps no collar
+/// when its size changes.
+#[test]
+fn a_version_29_jacket_stays_without_a_collar() {
+    let collarless = BTreeMap::from([(
+        "neckline".to_owned(),
+        OptionValue::Choice("collarless".to_owned()),
+    )]);
+    let engine = jacket_with("vn-women", "M", collarless);
+    let mut file: Value = serde_json::from_slice(&engine.save().unwrap()).unwrap();
+    file["version"] = json!(29);
+    file["project"]["designs"][0]["recipe"]
+        .as_object_mut()
+        .unwrap()
+        .remove("options");
+    let mut old = Engine::new();
+    let opened = old.load(&serde_json::to_vec(&file).unwrap()).unwrap();
+    let id = design(&opened).id;
+    let larger = old
+        .apply(Command::SetDesignSize {
+            design: id,
+            size: DesignSize::Chart {
+                chart: "vn-women".into(),
+                size: "XL".into(),
+            },
+        })
+        .unwrap();
+    assert_eq!(larger.project.unwrap().pieces.len(), 12);
 }
 
 /// v2 ticket 35, step 2: the jacket has no lining yet, and says so.

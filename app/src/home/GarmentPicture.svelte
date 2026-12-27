@@ -38,6 +38,8 @@ name says what it is. A rendered 3D picture of each template comes with the mock
   {:else if kind === 'jacket'}
     <path class="outline" d="M46 16 L60 64 L74 16 L86 20 L98 32 L113 96 L101 101 L88 58 L86 86 L90 120 L65 122 Q61 122 60 118 Q59 122 55 122 L30 120 L34 86 L32 58 L19 101 L7 96 L22 32 L34 20 Z" />
     <path class="seam" d="M34 20 Q38 42 32 58 M86 20 Q82 42 88 58 M60 64 L60 118 M36 98 L48 98 M72 98 L84 98" />
+    <!-- The collar and the notched lapels (v2 ticket 35). -->
+    <path class="seam" d="M46 16 L42 26 L48 29 L42 34 L60 64 L78 34 L72 29 L78 26 L74 16 M48 29 L52 20 M72 29 L68 20" />
     {#each [70, 84] as y (y)}<circle class="seam" cx="60" cy={y} r="1.8" />{/each}
   {:else if kind === 'bodice'}
     <path class="outline" d="M44 14 Q60 32 76 14 L94 20 Q88 38 97 54 L91 126 L29 126 L23 54 Q32 38 26 20 Z" />

@@ -8,7 +8,9 @@
    "from": "backRight.neckline",
    "to": [
     "centreFront.neckline",
-    "front.neckline"
+    "front.neckline",
+    "lapelCentreFront.neckline",
+    "lapelFront.neckline"
    ]
   },
   {
@@ -23,6 +25,14 @@
     [
      "front.armholeUpper",
      "front.armholeLower"
+    ],
+    [
+     "lapelCentreFront.armholeUpper",
+     "sideFront.armholeLower"
+    ],
+    [
+     "lapelFront.armholeUpper",
+     "lapelFront.armholeLower"
     ]
    ]
   },
@@ -52,14 +62,17 @@
    "type": "piece",
    "piece": [
     "frontRight",
-    "plainFrontRight"
+    "plainFrontRight",
+    "lapelFrontRight",
+    "lapelPlainFrontRight"
    ]
   },
   {
    "type": "pocket",
    "piece": [
     "sideFrontRight",
-    "plainFrontRight"
+    "plainFrontRight",
+    "lapelPlainFrontRight"
    ]
   },
   {
@@ -88,14 +101,273 @@
    "type": "piece",
    "piece": [
     "frontLeft",
-    "plainFrontLeft"
+    "plainFrontLeft",
+    "lapelFrontLeft",
+    "lapelPlainFrontLeft"
    ]
   },
   {
    "type": "pocket",
    "piece": [
     "sideFrontLeft",
-    "plainFrontLeft"
+    "plainFrontLeft",
+    "lapelPlainFrontLeft"
+   ]
+  },
+  {
+   "type": "line",
+   "fill": true,
+   "mirror": true,
+   "with": "lapelFrontRight",
+   "path": [
+    [
+     "rollX",
+     "rollY"
+    ],
+    [
+     "ntX",
+     "ntY"
+    ],
+    [
+     "ltX",
+     "ltY"
+    ],
+    [
+     "-overlap",
+     "neckDepth"
+    ],
+    {
+     "c": [
+      [
+       "-overlap",
+       "neckDepth"
+      ],
+      [
+       "rollX",
+       "rollY"
+      ],
+      [
+       "rollX",
+       "rollY"
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "type": "line",
+   "fill": true,
+   "mirror": true,
+   "with": "lapelFrontRight",
+   "path": [
+    [
+     "rollX",
+     "rollY"
+    ],
+    [
+     "ntX",
+     "ntY"
+    ],
+    [
+     "cpX",
+     "cpY"
+    ],
+    {
+     "c": [
+      [
+       "cpX - 0.5",
+       "cpY - 3"
+      ],
+      [
+       "N.x + 1",
+       "0.5"
+      ],
+      [
+       "N.x - 0.3",
+       "-2"
+      ]
+     ]
+    },
+    {
+     "c": [
+      [
+       "N.x - 0.8",
+       "0"
+      ],
+      [
+       "rollX",
+       "rollY - 2"
+      ],
+      [
+       "rollX",
+       "rollY"
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "type": "line",
+   "fill": true,
+   "mirror": true,
+   "behind": true,
+   "with": "lapelFrontRight",
+   "path": [
+    [
+     0,
+     "backNeckDepth"
+    ],
+    {
+     "edge": "back.neckline"
+    },
+    [
+     "N.x - 0.3",
+     "-2"
+    ],
+    {
+     "c": [
+      [
+       "N.x * 0.6",
+       "-2.5"
+      ],
+      [
+       "N.x * 0.3",
+       "backNeckDepth - 2.8"
+      ],
+      [
+       0,
+       "backNeckDepth - 2.8"
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "type": "line",
+   "fill": true,
+   "mirror": true,
+   "with": "lapelPlainFrontRight",
+   "path": [
+    [
+     "rollX",
+     "rollY"
+    ],
+    [
+     "ntX",
+     "ntY"
+    ],
+    [
+     "ltX",
+     "ltY"
+    ],
+    [
+     "-overlap",
+     "neckDepth"
+    ],
+    {
+     "c": [
+      [
+       "-overlap",
+       "neckDepth"
+      ],
+      [
+       "rollX",
+       "rollY"
+      ],
+      [
+       "rollX",
+       "rollY"
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "type": "line",
+   "fill": true,
+   "mirror": true,
+   "with": "lapelPlainFrontRight",
+   "path": [
+    [
+     "rollX",
+     "rollY"
+    ],
+    [
+     "ntX",
+     "ntY"
+    ],
+    [
+     "cpX",
+     "cpY"
+    ],
+    {
+     "c": [
+      [
+       "cpX - 0.5",
+       "cpY - 3"
+      ],
+      [
+       "N.x + 1",
+       "0.5"
+      ],
+      [
+       "N.x - 0.3",
+       "-2"
+      ]
+     ]
+    },
+    {
+     "c": [
+      [
+       "N.x - 0.8",
+       "0"
+      ],
+      [
+       "rollX",
+       "rollY - 2"
+      ],
+      [
+       "rollX",
+       "rollY"
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "type": "line",
+   "fill": true,
+   "mirror": true,
+   "behind": true,
+   "with": "lapelPlainFrontRight",
+   "path": [
+    [
+     0,
+     "backNeckDepth"
+    ],
+    {
+     "edge": "back.neckline"
+    },
+    [
+     "N.x - 0.3",
+     "-2"
+    ],
+    {
+     "c": [
+      [
+       "N.x * 0.6",
+       "-2.5"
+      ],
+      [
+       "N.x * 0.3",
+       "backNeckDepth - 2.8"
+      ],
+      [
+       0,
+       "backNeckDepth - 2.8"
+      ]
+     ]
+    }
    ]
   }
  ],
@@ -148,6 +420,102 @@
      "Bh.y"
     ]
    }
+  },
+  {
+   "type": "line",
+   "fill": true,
+   "mirror": true,
+   "with": "lapelFrontRight",
+   "path": [
+    [
+     0,
+     "backNeckDepth - 2.8"
+    ],
+    {
+     "c": [
+      [
+       "N.x * 0.4",
+       "backNeckDepth - 2.8"
+      ],
+      [
+       "N.x * 0.7",
+       "-2.2"
+      ],
+      [
+       "N.x",
+       "-1.2"
+      ]
+     ]
+    },
+    [
+     "N.x + 1.6",
+     "0.8"
+    ],
+    {
+     "c": [
+      [
+       "N.x * 0.8",
+       "backNeckDepth + 1.4"
+      ],
+      [
+       "N.x * 0.4",
+       "backNeckDepth + 1.4"
+      ],
+      [
+       0,
+       "backNeckDepth + 1.4"
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "type": "line",
+   "fill": true,
+   "mirror": true,
+   "with": "lapelPlainFrontRight",
+   "path": [
+    [
+     0,
+     "backNeckDepth - 2.8"
+    ],
+    {
+     "c": [
+      [
+       "N.x * 0.4",
+       "backNeckDepth - 2.8"
+      ],
+      [
+       "N.x * 0.7",
+       "-2.2"
+      ],
+      [
+       "N.x",
+       "-1.2"
+      ]
+     ]
+    },
+    [
+     "N.x + 1.6",
+     "0.8"
+    ],
+    {
+     "c": [
+      [
+       "N.x * 0.8",
+       "backNeckDepth + 1.4"
+      ],
+      [
+       "N.x * 0.4",
+       "backNeckDepth + 1.4"
+      ],
+      [
+       0,
+       "backNeckDepth + 1.4"
+      ]
+     ]
+    }
+   ]
   }
  ],
  "shows": [
@@ -155,7 +523,8 @@
   "welt",
   "weltTwin",
   "topSleeveRight",
-  "underSleeveRight"
+  "underSleeveRight",
+  "tailoredCollar"
  ],
  "measures": [
   {
@@ -164,7 +533,8 @@
    "kind": "width",
    "at": [
     "sideFront.armholeLower.end",
-    "front.armholeLower.end"
+    "front.armholeLower.end",
+    "lapelFront.armholeLower.end"
    ]
   },
   {
@@ -189,11 +559,15 @@
    "kind": "height",
    "from": [
     "centreFront.shoulder.start",
-    "front.shoulder.start"
+    "front.shoulder.start",
+    "lapelCentreFront.shoulder.start",
+    "lapelFront.shoulder.start"
    ],
    "to": [
     "centreFront.neckline.start",
-    "front.neckline.start"
+    "front.neckline.start",
+    "lapelCentreFront.neckline.start",
+    "lapelFront.neckline.start"
    ],
    "shift": [
     "-N.x",
@@ -206,11 +580,14 @@
    "kind": "straight",
    "from": [
     "centreFront.armholeUpper.start",
-    "front.armholeUpper.start"
+    "front.armholeUpper.start",
+    "lapelCentreFront.armholeUpper.start",
+    "lapelFront.armholeUpper.start"
    ],
    "to": [
     "sideFront.armholeLower.end",
-    "front.armholeLower.end"
+    "front.armholeLower.end",
+    "lapelFront.armholeLower.end"
    ],
    "line": [
     [
@@ -262,5 +639,11 @@
    "kind": "sleeve",
    "part": "opening"
   }
+ ],
+ "hidden": [
+  "underCollarLeft",
+  "underCollarRight",
+  "facingLeft",
+  "facingRight"
  ]
 }
