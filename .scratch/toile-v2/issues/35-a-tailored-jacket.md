@@ -98,19 +98,26 @@ The jacket is now a blazer: a notched lapel and a tailored collar, on a new opti
 - The gorge is a seam of the pattern but is not sewn in the drape: sewn, it pulled the lapels up to the held collar and the jacket did not come to rest.
 - Pattern pieces: top collar, under collar (two halves, bias), facing, lapel fronts. The facing and the under collar are not draped; the back of the lapel is drawn as a right side.
 - The side seam takes 0.3 of the flare from the waist to the hip (before, all of it stood out as two triangles).
-- The solvers did not change.
+- The solvers did not change. The new mesh, the free gorge and the smooth lay act only on a tailored collar.
+- The flat of the lapel jacket shows the lapels, the collar and the inside of the neck (a flat line can now have the fill "inside").
+- A change of size can bring other pieces (a man's body takes the plain front): `setDesignSize` now takes their names, as `setDesignOption` does. Before, such pieces were named by their keys.
 
 **Measured.**
 - Native drape: women and men S, M, L and XL, three own bodies, both ends of the sliders, both front shapes: all at rest (frames 143 to 602), seams under 1 mm, nothing inside the body.
 - The laid collar moves 1 to 4 mm between two lays while the cloth is nearly still; the app takes a quarter of each step, and no flicker showed in frames of the live view.
 
-**How it looks.** On the person model at M and men S it reads as a blazer from the front, the side and the back.
+- GPU and CPU: 0 m over 30 frames (the blazer and the waistcoat). First load 3 226 631 of 3 309 000 bytes.
+
+**How it looks.** On the person model at women M, men S and men M it reads as a blazer from the front, the side and the back.
+
+**Checks.** fmt and clippy; Rust tests in release: engine 575 (1 ignored), web 68, mesher 28, and every `toile-sim` file (jacket 7, waistcoat 6, shirts 38, fold, pressed, outfit and the rest). The `toile-sim` files ran before the last changes to the flat, to the names of new pieces and to the cut count of the top collar; the engine, app and browser checks ran after them (the last engine test was added and run alone). App: svelte-check, 644 tests, build. Browser checks `ticket 35`, `21`, `25`, `13`, `03` pass. `check:all` was not run.
 
 **Not met.**
 - The edges of lapel and collar have no thickness and no topstitch.
 - The collar's edge stands up to 6 mm off the shoulder; in the women's back view one end has a small notch at the shoulder seam. A small dark nick can show at the top of a man's roll line.
 - On a very small woman (bust 78) a fold of the shoulder comes through the collar on one side.
 - No shoulder pad, no lining, no vent, a straight sleeve, pockets without a bag.
+- The tech pack lists the seams that the drape knows: the seams of the facing and the under collar are not in its construction table.
 - No published jacket method was read: all lapel and collar values are assumed. A person who sews has not checked the draft.
 
 **The shirt's collars** did not change. This way of laying (smooth sections along the sewn edge, on a finer mesh) could give the shirt collar a clean leaf too; it would need its own sections for a stand with a separate leaf, and it was not tried.
