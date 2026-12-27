@@ -771,9 +771,24 @@ impl CollarLeaf {
         // Where the cloth stands out through the fall, the fall goes round it, gently.
         let mut lifts: Vec<Vec<Vec3>> = (0..=SECTION)
             .map(|j| {
-                let mut need: Vec<Vec3> = (0..rows).map(|k| short(fall[k][j], SEAT)).collect();
-                smooth_curve(&mut need, BEND_EDGE);
-                need
+                let gap = SEAT + (OVER - SEAT) * smoothstep(j as f32 / 6.0);
+                let need: Vec<Vec3> = (0..rows).map(|k| short(fall[k][j], gap)).collect();
+                // The most of its neighbours, so that smoothing leaves nothing under.
+                let mut most: Vec<Vec3> = (0..rows)
+                    .map(|k| {
+                        need[k.saturating_sub(2)..(k + 3).min(rows)]
+                            .iter()
+                            .fold(Vec3::ZERO, |a, &b| {
+                                if b.length_squared() > a.length_squared() {
+                                    b
+                                } else {
+                                    a
+                                }
+                            })
+                    })
+                    .collect();
+                smooth_curve(&mut most, BEND_EDGE);
+                most
             })
             .collect();
         for _ in 0..3 {
