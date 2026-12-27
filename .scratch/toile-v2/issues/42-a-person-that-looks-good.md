@@ -8,15 +8,15 @@
 
 **Blocked by:** 40
 
-**Status:** in progress (1 to 3 done; 4 to 6 open)
+**Status:** in progress (1 to 5 done; 6 waits for a choice of light)
 
 - [x] Hands at rest: fingers together and a little curled.
 - [x] A head and a neck that fit the shoulders.
 - [x] The source of the shoulder's square corner is known, with pictures.
 - [x] The source of the streaks down the legs is known.
 - [x] A little color variation at knees, elbows and knuckles.
-- [ ] No arch under the crotch of the shorts.
-- [ ] Faces: lids, gaze, lips, brows.
+- [x] No arch under the crotch of the shorts.
+- [x] Faces: lids, gaze, lips, brows.
 - [ ] Light and floor of the final picture.
 
 ## Result (items 1 to 3)
@@ -47,3 +47,38 @@
 - The skin has no depth of its own: no normal map, little shine.
 
 **Checks.** `cargo fmt --check` and clippy pass; `cargo test --release -p toile-avatar` passes (the person's 148 bodies included: no covered skin outside the field, no folded triangle); app tests 644 of 644 (one test timed out once in each of two earlier runs, with other work on the machine); `npm run check` 0 errors; the person's browser checks 6 of 6. Not run: the other crates' tests (their code did not change), other browser checks, a real GPU, XL and plus bodies by eye.
+
+## Result (items 4 to 6)
+
+Pictures (final pictures at 64 samples; "before" is the state after items 1 to 3): `pictures/42/faces-before-after.jpg`, `full-before-after.jpg`, `light-choices.jpg`, `sizes-face-hand.jpg` (S, XL and a plus body of each sex, live view).
+
+**Done.**
+
+- **Shorts.** `close_shorts` in `make-person` brings the inner thighs together under the place where they part and spreads the walls of the groove that is left into a soft fold, front and back. It changes the person only, not the collision body.
+- **Eyes.** Calmer shapes, the upper lid over the top of the iris, no dark ring, a soft edge of color at the lower lid, a repainted iris and white, the eyeballs 0.7 mm deeper.
+- **Brows.** Other brow cards of the same CC0 data: hers fuller and straighter, his level and relaxed; soft ends; nearer the skin.
+- **Hairline.** Fine hairs and a gradual scalp color in place of the hard edge. The short cut's locks end inside the hairline, so the saw teeth are gone.
+- **Skin and light.** His nose and cheeks are even, with soft stubble. A finer shine on forehead, nose and lips (in the texture). The person's shader wraps the light further and warms the edge of the shadow (`skin_light` in `person.wgsl`): a few more sums per pixel; the frame time was not measured.
+- **Knees and knuckles.** The warm color is about half.
+
+**Light and floor: two choices beside today's, not applied** (the light is also the garments' and the mannequin's). Picture: `light-choices.jpg`.
+
+| | key light (turn, height) | key cone | floor shadow | fill |
+|---|---|---|---|---|
+| today | -42°, 34° | 14 | 0.24 | 68°, 8°, 0.13 |
+| A: higher | -32°, 52° | 24 | 0.16 | 68°, 8°, 0.16 |
+| B: from the front | -20°, 40° | 30 | 0.09 | 55°, 6°, 0.30, a lighter sky |
+
+A is the recommendation: a shorter, weaker floor shadow and the form stays. B flattens the face and the cloth. The difference on the figure is small; most of it is on the floor. To apply one: `LIGHTS[0]` in `studio.rs`, and for the floor shadow the 0.24 in `viewport_studio.wgsl`.
+
+**Sizes.** The first load: 3 198 177 bytes before the ticket, 3 198 351 after (limit 3 309 000). The files of one body, not compressed: woman 1 020 842 bytes before, 1 026 705 after; man 973 473 before, 974 693 after. No new assets: all from the same CC0 data.
+
+**Still ugly** (judged from the pictures).
+
+- The faces are calmer, but they still read as a mannequin: the two sexes share much of one face; the skin has little depth up close; a pale line at the lower lid.
+- The jaw, the ears and the hands show their triangles in outline, more in the live view (it draws fewer). Her chin is a narrow V and the jaw's corners are wide.
+- The hairline is better but still drawn: a row of short strokes on him, a small fan of light strokes at her parting. In a side view, the thin tips of lashes and brows past the outline look pale.
+- A small dent stays where the shorts close (women), a short seam (men), seen from three quarters.
+- At full length the arms stand far out and look thin, and the shoulders under garments are square (another ticket; the collision body).
+
+**Checks.** `cargo fmt --check` and clippy (`-D warnings`) pass; `cargo test --release -p toile-avatar -p toile-render` passes; `npm run check` 0 errors; app tests: 642 of 644 in the last full run, the other two over the 5 s limit on a loaded machine (`Drafting.test.ts`; that file alone passes, 11 of 11); the person's browser checks 6 of 6; the size check passes. Not run: the other crates' tests (their code did not change), other browser checks, a real GPU.
