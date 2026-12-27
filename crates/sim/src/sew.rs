@@ -50,7 +50,9 @@
 //!   seam between two edges of one piece (a dart) does not take the pins off.
 
 use glam::Vec3;
-use toile_engine::{CollarKind, EdgeSpan, Engine, Piece, PieceGeometry, SeamOrigin, SewnSeam, TakenIn};
+use toile_engine::{
+    CollarKind, EdgeSpan, Engine, Piece, PieceGeometry, SeamOrigin, SewnSeam, TakenIn,
+};
 use toile_mesher::side_runs;
 
 use crate::energy::spring_gap;

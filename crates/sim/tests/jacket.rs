@@ -231,6 +231,19 @@ fn rests(
         .fold(f64::MAX, f64::min);
     let lowest = solver.x.iter().map(|p| p.y).fold(f32::MAX, f32::min);
     dump(engine, &solver, label);
+    // The collar as it is laid: no vertex inside the body.
+    if let Some(leaf) = toile_sim::CollarLeaf::new(solver.setup(), |p| engine.worn(p)) {
+        let inside = leaf
+            .lay(&solver.x)
+            .iter()
+            .map(|p| shape.distance(p.as_dvec3()))
+            .fold(f64::MAX, f64::min);
+        println!(
+            "{label}: the laid collar is nearest to the body at {:.2} mm",
+            inside * 1e3
+        );
+        assert!(inside > 0.0, "{label}: the collar is inside the body");
+    }
     let mut slides = String::new();
     for (b, start) in band.iter().zip(start) {
         let end = heights(engine, &solver, b).unwrap();

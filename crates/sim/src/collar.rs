@@ -610,11 +610,7 @@ impl CollarLeaf {
             .flat_map(|at| [*at, at.map(|p| p * mirror)])
             .collect();
         // The sewn edge, both sides onto one.
-        let folded: Vec<(f32, Vec3)> = self
-            .line
-            .iter()
-            .map(|&(s, i)| (s, x[i as usize]))
-            .collect();
+        let folded: Vec<(f32, Vec3)> = self.line.iter().map(|&(s, i)| (s, x[i as usize])).collect();
         let at_length = |line: &[(f32, Vec3)], s: f32| {
             let k = line.partition_point(|p| p.0 < s).clamp(1, line.len() - 1);
             let ((a, p), (b, q)) = (line[k - 1], line[k]);
@@ -704,8 +700,7 @@ impl CollarLeaf {
                 let was = rows_of.clone();
                 for k in 1..rows - 1 {
                     for j in 1..=steps {
-                        rows_of[k][j] =
-                            (was[k - 1][j] + was[k][j] * 2.0 + was[k + 1][j]) / 4.0;
+                        rows_of[k][j] = (was[k - 1][j] + was[k][j] * 2.0 + was[k + 1][j]) / 4.0;
                     }
                 }
             }
@@ -747,8 +742,8 @@ impl CollarLeaf {
                     row(k0).lerp(row(k0 + 1), k - k0 as f32)
                 };
                 let part = v.along.abs() / half.max(1e-6);
-                let stand = self.stand
-                    * (1.0 - smoothstep((part - STAND_TO) / (STAND_END - STAND_TO)));
+                let stand =
+                    self.stand * (1.0 - smoothstep((part - STAND_TO) / (STAND_END - STAND_TO)));
                 let seam = on_rows(0.0);
                 let radial = Vec3::new(seam.x, 0.0, seam.z - self.axis).normalize_or(Vec3::NEG_Z);
                 let whole = stand / self.stand.max(1e-6);
