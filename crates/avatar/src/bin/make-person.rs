@@ -153,88 +153,134 @@ const OPEN_FROM: f32 = 0.085;
 /// comes at most, m.
 const GIVE: f32 = 0.06;
 const APART: f32 = 0.0004;
-/// The crease in front between the thighs that the cloth spans: its half width, how far behind
-/// the thighs' front it goes, m, and the rounds that stretch the cloth over it.
+/// The groove between the thighs, in front and behind, that the cloth spans: its half width, the
+/// share of its depth that the cloth takes up when it is spread flat, how deep the soft fold
+/// that stays in its middle is (m), and the rounds that even the cloth out.
 const SPAN: f32 = 0.038;
-const CREASE: f32 = 0.1;
-const STRETCH_ROUNDS: usize = 240;
+const SPREAD: f32 = 0.4;
+const FOLD: f32 = 0.007;
+const EVEN_ROUNDS: usize = 40;
 
 /// Closes the small arch between the thighs under the crotch, as shorts of cloth do: below the
 /// place where the thighs part, their inner sides come to the middle, less and less the lower,
-/// and in front the cloth is stretched from thigh to thigh, not drawn down into the crease. The
-/// mannequin's two legs are one body there, so no garment sees it.
+/// and the walls of the groove that they leave in front and behind are spread flat from thigh to
+/// thigh. The mannequin's two legs are one body there, so no garment sees it.
 fn close_shorts(body: &Body, frame: &Frame, positions: &mut [Vec3]) {
     const STEP: f32 = 0.004;
     const LEVELS: usize = 50;
     let top = frame.levels[3] as f32 + 0.024;
-    // At each height from over the crotch down: half the width of the gap between the legs, and
-    // how far forward the thighs come beside it.
-    let sections: Vec<(f32, f32)> = (0..LEVELS)
-        .map(|k| {
-            let y = top - k as f32 * STEP;
-            let (mut near, mut front) = (0.1f32, f32::MIN);
-            for t in &body.triangles {
-                if t.iter().any(|&i| body.arm[i as usize] > 0.4) {
-                    continue;
-                }
-                let p = t.map(|i| positions[i as usize]);
-                for e in 0..3 {
-                    let (a, b) = (p[e], p[(e + 1) % 3]);
-                    if (a.y < y) != (b.y < y) {
-                        let q = a.lerp(b, (y - a.y) / (b.y - a.y));
-                        near = near.min(q.x.abs());
-                        if (SPAN - 0.01..SPAN + 0.008).contains(&q.x.abs()) {
-                            front = front.max(q.z);
-                        }
-                    }
+    // The points where the legs and the torso cross a height.
+    let cross = |positions: &[Vec3], y: f32| -> Vec<Vec3> {
+        let mut points = Vec::new();
+        for t in &body.triangles {
+            if t.iter().any(|&i| body.arm[i as usize] > 0.4) {
+                continue;
+            }
+            let p = t.map(|i| positions[i as usize]);
+            for e in 0..3 {
+                let (a, b) = (p[e], p[(e + 1) % 3]);
+                if (a.y < y) != (b.y < y) {
+                    points.push(a.lerp(b, (y - a.y) / (b.y - a.y)));
                 }
             }
-            (near, front)
+        }
+        points
+    };
+    // Half the width of the gap between the legs at each height, from over the crotch down.
+    let gaps: Vec<f32> = (0..LEVELS)
+        .map(|k| {
+            let points = cross(positions, top - k as f32 * STEP);
+            points.iter().map(|q| q.x.abs()).fold(0.1, f32::min)
         })
         .collect();
-    let parting = sections.iter().position(|s| s.0 > 0.0008).unwrap_or(0);
+    let parting = gaps.iter().position(|&g| g > 0.0008).unwrap_or(0);
     let parting = top - parting as f32 * STEP;
     let smooth = |a: f32, b: f32, x: f32| {
         let t = ((x - a) / (b - a)).clamp(0.0, 1.0);
         t * t * (3.0 - 2.0 * t)
     };
-    let at = |y: f32| {
-        let k = ((top - y) / STEP).clamp(0.0, (LEVELS - 2) as f32);
-        let (a, b) = (sections[k as usize], sections[k as usize + 1]);
-        (a.0 + (b.0 - a.0) * k.fract(), a.1 + (b.1 - a.1) * k.fract())
-    };
+    fn at<const N: usize>(values: &[[f32; N]], k: f32) -> [f32; N] {
+        let k = k.clamp(0.0, (values.len() - 2) as f32);
+        let (a, b) = (values[k as usize], values[k as usize + 1]);
+        std::array::from_fn(|i| a[i] + (b[i] - a[i]) * k.fract())
+    }
+    let level = |y: f32| (top - y) / STEP;
+    let gaps: Vec<[f32; 1]> = gaps.iter().map(|&g| [g]).collect();
     for (i, p) in positions.iter_mut().enumerate() {
         if body.arm[i] > 0.4 || !(top - (LEVELS - 1) as f32 * STEP..top).contains(&p.y) {
             continue;
         }
-        let gap = at(p.y).0;
+        let gap = at(&gaps, level(p.y))[0];
         let closed = smooth(parting - OPEN_FROM, parting - CLOSED_TO, p.y);
         let give = 1.0 - smooth(gap + 0.004, gap + GIVE, p.x.abs());
         // The two sides stay a hair apart: they are two surfaces.
         p.x = p.x.signum() * (p.x.abs() - gap * closed * give).max(p.x.abs().min(APART));
     }
+    // At each height, how far the thighs come in front beside the groove and how far behind, and
+    // where the groove ends from either side: where the two legs meet.
+    let mut sides: Vec<[f32; 4]> = Vec::with_capacity(LEVELS);
+    for k in 0..LEVELS {
+        let points = cross(positions, top - k as f32 * STEP);
+        let beside = points
+            .iter()
+            .filter(|q| (SPAN - 0.01..SPAN + 0.008).contains(&q.x.abs()));
+        let (back, front) = beside.fold((0.1f32, -0.1f32), |(a, b), q| (a.min(q.z), b.max(q.z)));
+        let middle = points.iter().filter(|q| q.x.abs() < 0.0015);
+        let (rear, fore) = middle.fold((0.1f32, -0.1f32), |(a, b), q| (a.min(q.z), b.max(q.z)));
+        let (rear, fore) = if rear > fore {
+            sides.last().map_or((back, front), |s| (s[2], s[3]))
+        } else {
+            (rear, fore)
+        };
+        sides.push([front, back, rear, fore]);
+    }
     let crotch = frame.levels[3] as f32;
-    let weight: Vec<f32> = positions
-        .iter()
-        .enumerate()
-        .map(|(i, p)| {
-            if body.arm[i] > 0.4 || p.y > crotch + 0.02 || p.y < parting - 0.008 {
-                return 0.0;
+    // How much each vertex is spread, and toward which side: 1 in front, -1 behind.
+    let mut moved = vec![(0.0f32, 0.0f32); positions.len()];
+    for (i, p) in positions.iter_mut().enumerate() {
+        let across = p.x.abs();
+        if body.arm[i] > 0.4 || across >= SPAN || !(parting - 0.05..top).contains(&p.y) {
+            continue;
+        }
+        let [front, back, rear, fore] = at(&sides, level(p.y));
+        let height =
+            smooth(parting - 0.045, parting - 0.01, p.y) * (1.0 - smooth(crotch - 0.004, top, p.y));
+        // In front, then behind: the wall of the groove unrolled into the cloth.
+        for (out, face, deep) in [(1.0, front, fore), (-1.0, back, rear)] {
+            let (face, deep, z) = (face * out, deep * out, p.z * out);
+            let depth = face - deep;
+            let weight = height * smooth(deep - 0.012, deep, z);
+            // The crease where the two legs part from the torso is evened out as well.
+            let junction =
+                height * (1.0 - smooth(0.008, 0.02, across)) * smooth(deep - 0.03, deep - 0.012, z);
+            if weight.max(junction) <= 0.0 {
+                continue;
             }
-            let front = at(p.y).1;
-            (1.0 - smooth(0.6 * SPAN, SPAN, p.x.abs()))
-                * smooth(front - CREASE, front - CREASE + 0.02, p.z)
-                * smooth(parting - 0.008, parting + 0.012, p.y)
-        })
-        .collect();
-    for _ in 0..STRETCH_ROUNDS {
+            moved[i] = (weight.max(junction), out);
+            if depth <= 0.004 || weight <= 0.0 {
+                continue;
+            }
+            let along = (across + SPREAD * (z - deep).clamp(0.0, depth)) / (SPAN + SPREAD * depth);
+            let onto = face - FOLD * (1.0 - smooth(0.0, 0.7, along));
+            p.x = p.x.signum() * (across + (along * SPAN - across) * weight).max(APART);
+            p.z = out * (z + (onto - z).max(0.0) * weight);
+        }
+    }
+    // Then the dents that are left fill up, as under a stretched cloth.
+    for _ in 0..EVEN_ROUNDS {
         let before = positions.to_vec();
         for (i, p) in positions.iter_mut().enumerate() {
             let around = body.neighbours(i);
-            if weight[i] > 0.0 && !around.is_empty() {
+            let (weight, out) = moved[i];
+            if weight > 0.0 && !around.is_empty() {
                 let mean =
                     around.iter().map(|&j| before[j as usize]).sum::<Vec3>() / around.len() as f32;
-                *p += (mean - *p) * 0.6 * weight[i];
+                let to = (mean - *p) * 0.5 * weight;
+                if p.x.abs() > 0.002 {
+                    p.x += 0.5 * to.x;
+                    p.y += 0.5 * to.y;
+                }
+                p.z += out * (to.z * out).max(0.0);
             }
         }
     }
