@@ -6,7 +6,7 @@
 
 **Blocked by:** 23, 25, 26, 27, 30
 
-**Status:** in progress: step 1 (the waistcoat) and step 2, stage A (a collarless jacket) are built; stage B (the lapel and the collar) is not started
+**Status:** in progress: step 1 (the waistcoat) and step 2, stage A (a collarless jacket) are built; stage B (the lapel and the collar) is built
 
 - [ ] Drafted from a named method for women and men, S to XL, with sources and assumed values listed; a person who has sewn a jacket should check it.
 - [ ] The lapel rolls, the collar lies on the neck, the shoulder keeps its form with a pad or interfacing, the sleeve hangs without a twist: pictures from four sides.
@@ -85,25 +85,32 @@ Pictures in `.scratch/toile-v2/pictures/35/`: `jacket-women-S-M-XL.jpg`, `jacket
 **Not met (stage B and later).** No lapel, no collar, no facing, no lining, no shoulder pad, no vent, no elbow shaping, no sleeve buttons, no pocket bags, no patch pockets. Outfit (over a shirt) was not looked at. Not checked by a person who sews jackets; the Vietnamese words need the user's review. Not tried on an iPad or in Safari.
 
 
-## Stage B: first proof (notched lapel and tailored collar, women's M)
+## Result, step 2, stage B: the lapel and the collar (2026-12-27)
 
-**State.** A proof on a branch, not ready to merge. It reads as a blazer. The jacket template itself now has the lapel: there is no option yet, and texts, flat and tech pack are not done.
+The jacket is now a blazer: a notched lapel and a tailored collar, on a new option **Neckline** (Notched lapel, the default, or V neck without collar). The card says Blazer / Áo blazer. Pictures: `.scratch/toile-v2/pictures/35/jacket-lapel-M.jpg`.
 
-**Earlier tries.** Ticket 21 holds a collar round the neck and lays its hanging part by geometry. Ticket 25 showed that a lapel on a straight roll line works as cloth, but took out its camp collar: at M the back of the collar had a point and the shirt's cloth under it crumpled. Since then ticket 39 gave sleeved woven garments their own drape numbers, and stage A widened the back.
-
-**How it is made.**
-- The front folds along a straight roll line (180 degrees, 4 mm between the layers), from the break point at the first button to the neckline. Contacts hold the lapel off the front.
-- The collar is one piece with a 2.8 cm stand and a 4.2 cm fall, sewn to the neck in the drape. After the drape it is laid along the neck and along the gorge of the lapels.
-- The gorge is a seam of the pattern but is not sewn in the drape. Sewn, it pulled the lapels up to the held collar and the jacket did not come to rest.
-- The back of the lapel is drawn as a right side. There is no facing piece yet.
-- All lapel and collar numbers are assumed.
+**Chosen.**
+- **Saved projects open unchanged.** File version 30: a jacket saved before the option gets `neckline: collarless`, so a change of its size or of an option does not give it a lapel. It keeps its stored pieces. If it is drafted again, it has the new side seam (less flare) and its light interfacing.
+- The front folds along a straight roll line, from the first button to the neck (180 degrees, 4 mm between the layers). Contacts hold the lapel off the front.
+- The fronts of the lapel jacket have **firm** interfacing (a tailored front has canvas). With light or medium the turned lapel chattered and some sizes did not come to rest. The collarless fronts stay light.
+- A neckline with a lapel is at most 8 cm higher than the back waist depth. Higher, the lapel turned inside the jacket.
+- **The collar's shape is set, not simulated.** It is one piece with a 2.8 cm stand and a 4.2 cm fall, held at the neck in the drape and then laid as a smooth surface from smoothed curves, on a mesh of its own (about 5 mm). It does not sag and the fabric does not change its fall. The card of the garment says this.
+- The gorge is a seam of the pattern but is not sewn in the drape: sewn, it pulled the lapels up to the held collar and the jacket did not come to rest.
+- Pattern pieces: top collar, under collar (two halves, bias), facing, lapel fronts. The facing and the under collar are not draped; the back of the lapel is drawn as a right side.
+- The side seam takes 0.3 of the flare from the waist to the hip (before, all of it stood out as two triangles).
 - The solvers did not change.
 
-**Measured (women's M).** At rest; seams 0.50 mm open at most; no vertex inside the body (cloth 1.8 mm, laid collar 0.9 mm from it). Sizes not looked at yet: women S and XL and men M and XL come to rest with the collar outside the body; men's S does not come to rest in 3 000 frames.
+**Measured.**
+- Native drape: women and men S, M, L and XL, three own bodies, both ends of the sliders, both front shapes: all at rest (frames 143 to 602), seams under 1 mm, nothing inside the body.
+- The laid collar moves 1 to 4 mm between two lays while the cloth is nearly still; the app takes a quarter of each step, and no flicker showed in frames of the live view.
 
-**Still wrong.** Picture: `.scratch/toile-v2/pictures/35/jacket-lapel-M.jpg`.
-- Small bumps on the collar where it turns from the neck to the front, and a small point where the roll line meets the neck, on both sides.
-- The collar's outer edge shows straight segments. A finer collar mesh (1 cm) made the drape blow up.
-- The collar is designed, not simulated: it does not sag.
-- No topstitch on lapel or collar, and the edges have no thickness.
-- Engine tests (2) and app tests (5) fail: texts for the new names, a flat of the collar and the piece count are missing.
+**How it looks.** On the person model at M and men S it reads as a blazer from the front, the side and the back.
+
+**Not met.**
+- The edges of lapel and collar have no thickness and no topstitch.
+- The collar's edge stands up to 6 mm off the shoulder; in the women's back view one end has a small notch at the shoulder seam. A small dark nick can show at the top of a man's roll line.
+- On a very small woman (bust 78) a fold of the shoulder comes through the collar on one side.
+- No shoulder pad, no lining, no vent, a straight sleeve, pockets without a bag.
+- No published jacket method was read: all lapel and collar values are assumed. A person who sews has not checked the draft.
+
+**The shirt's collars** did not change. This way of laying (smooth sections along the sewn edge, on a finer mesh) could give the shirt collar a clean leaf too; it would need its own sections for a stand with a separate leaf, and it was not tried.
