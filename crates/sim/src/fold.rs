@@ -53,11 +53,11 @@ pub const TURNED_GAP: f64 = 4.0;
 /// push from beside (a flap that swings onto its base from flat blew up).
 pub const SLIDE: f32 = 0.015;
 
-/// The same for a contact of a free edge of a piece that lies on another (v2 ticket 41; a sewn
-/// vertex has a contact of its own, at rest there), and it may be that much farther beside for a
-/// small triangle: a free end
+/// The same for a contact of a free edge of a piece that lies on another (v2 ticket 41): a
+/// vertex on the outline and in no seam, which only this contact holds on its side. The free end
 /// of a neck facing slid 30 mm over the shoulder while the garment wrapped, was let go, and came
-/// to rest outside.
+/// to rest outside. A small triangle lets it be farther beside as well ([`AREA_BETWEEN`] times
+/// the area).
 pub const SLIDE_BETWEEN: f32 = 0.025;
 pub const AREA_BETWEEN: f32 = 3.0;
 /// The mark of such a contact, added to its first weight (which is at most 1).
@@ -760,6 +760,34 @@ mod tests {
         // Too far beside: nothing.
         let far = point + (b - a).normalize() * 0.02;
         assert_eq!(energy(&contact, [far, a, b, c]), 0.0);
+    }
+
+    #[test]
+    fn the_contact_of_a_free_edge_acts_farther_beside_its_point() {
+        // A triangle of 30 mm, so that the slide is what ends the contact, not its area.
+        let [a, b, c] = [
+            Vec3::ZERO,
+            Vec3::new(0.03, 0.0, 0.0),
+            Vec3::new(0.0, 0.03, 0.0),
+        ];
+        let layer = Hinge {
+            v: [0, 1, 2, 3],
+            w: [0.3, 0.3, 0.0012, -1000.0],
+        };
+        let free = Hinge {
+            w: [layer.w[0] + BETWEEN, layer.w[1], layer.w[2], layer.w[3]],
+            ..layer
+        };
+        let at = |beside: f32| {
+            let q = a + (b - a) * 0.3 + (c - a) * 0.3;
+            [q + Vec3::new(beside, 0.0, 0.0005), a, b, c]
+        };
+        assert!(energy(&layer, at(0.014)) > 0.0);
+        assert_eq!(energy(&layer, at(0.02)), 0.0);
+        // The mark is not part of the weight: the same force at the same place.
+        assert_eq!(force(&free, 0, at(0.014)).0, force(&layer, 0, at(0.014)).0);
+        gradient_holds(&free, at(0.02), 0.02);
+        assert_eq!(energy(&free, at(0.026)), 0.0);
     }
 
     #[test]

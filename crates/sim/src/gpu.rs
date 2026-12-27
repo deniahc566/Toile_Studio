@@ -21,7 +21,7 @@
 //! | 12 | contacts (distance, friction, stiffness) | 16 B | STORAGE | r | r | | | | | | |
 //! | 13 | springs (seams, ticket 16: slots, weights, stiffness, last gap) | | STORAGE, COPY_DST, COPY_SRC | | r | r | | | rw | | |
 //! | 14 | changes (ticket 42: the change of each element's energy in a step; springs, triangles, hinges) | 4 B per element | STORAGE | | | rw | r | | | | |
-//! | 15 | collisions (ticket 46: each slot's contacts, the snapshot, the patches' bounds and candidates, the triangles' boxes) | 416 B | STORAGE | r | r | | rw | | | | |
+//! | 15 | collisions (ticket 46: each slot's contacts, the snapshot, the patches' bounds and candidates, the triangles' boxes) | 800 B | STORAGE | r | r | | rw | | | | |
 //! | 16 | drag (uniform, 2064 B: up to 64 held vertices; tickets 17 and 34) | | UNIFORM, COPY_DST | | ✓ | | ✓ | | | | |
 //! | 17 | shape (ticket 46: the broad phase's data that does not change) | | STORAGE | | | | | | | | |
 //! | 18 | marks (v2 ticket 19: the rest rule's two marks of each slot, `vec4`) | 32 B | STORAGE, COPY_DST | | | | | | | | rw |

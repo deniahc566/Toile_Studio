@@ -14,8 +14,6 @@
 //! two pieces. From [`crate::fold::FLAT`] on it says itself which way one piece lies on the other,
 //! wherever the two are placed: negative inside (a facing turned in), positive outside.
 
-use std::collections::HashMap;
-
 use glam::{DVec2, Vec3};
 use toile_engine::{Engine, SeamOrigin, SewnSeam};
 use toile_mesher::Mesh;
@@ -57,7 +55,7 @@ pub struct Between {
     /// The share of a body contact's stiffness: [`STIFFNESS`], or a lining's.
     pub stiffness: f32,
     pub contact: LayerContact,
-    /// The vertex is on a free edge of the upper piece (on its rim and not in the seam): nothing
+    /// The vertex is on a free edge of the upper piece (on its outline and in no seam): nothing
     /// but this contact holds it on its side, so it acts farther beside its point
     /// ([`fold::SLIDE_BETWEEN`]).
     pub free: bool,
@@ -430,31 +428,27 @@ pub fn lay(engine: &Engine, pieces: &mut [ClothPiece<'_>], seams: &[ClothSeam], 
     // pattern still says what lies where.
     lies.retain(|lie| lie.lining || !jumps(lie.pieces));
     for lie in lies {
-        lay_on(pieces, &lie, folds);
+        lay_on(pieces, seams, &lie, folds);
     }
 }
 
-/// Per vertex of `mesh`: whether it is on an edge of only one triangle.
-fn rim_vertices(mesh: &Mesh) -> Vec<bool> {
-    let mut edges: HashMap<[u32; 2], u32> = HashMap::new();
-    for t in &mesh.triangles {
-        for k in 0..3 {
-            let (a, b) = (t[k], t[(k + 1) % 3]);
-            *edges.entry([a.min(b), a.max(b)]).or_default() += 1;
-        }
-    }
-    let mut rim = vec![false; mesh.vertex_count()];
-    for (edge, n) in edges {
-        if n == 1 {
-            for v in edge {
-                rim[v as usize] = true;
+/// Per vertex of the piece at `index`: whether it is on a free edge, on the outline and in no
+/// seam, to this piece or to any other.
+fn free_edge(mesh: &Mesh, index: usize, seams: &[ClothSeam]) -> Vec<bool> {
+    let mut free: Vec<bool> = (0..mesh.vertex_count())
+        .map(|v| v < mesh.boundary_len())
+        .collect();
+    for side in seams.iter().flat_map(|s| [&s.a, &s.b]) {
+        if side.piece == index {
+            for &v in &side.vertices {
+                free[v as usize] = false;
             }
         }
     }
-    rim
+    free
 }
 
-fn lay_on(pieces: &mut [ClothPiece<'_>], lie: &Lie, folds: &mut Folds) {
+fn lay_on(pieces: &mut [ClothPiece<'_>], seams: &[ClothSeam], lie: &Lie, folds: &mut Folds) {
     let ((upper, lower), outside, sewn) = (lie.pieces, lie.outside, &lie.pairs);
     let (above, below) = (&pieces[upper], &pieces[lower]);
     if above.positions.len() != above.mesh.vertex_count()
@@ -492,7 +486,7 @@ fn lay_on(pieces: &mut [ClothPiece<'_>], lie: &Lie, folds: &mut Folds) {
     };
     let mut starts = above.positions.clone();
     let mut contacts = Vec::new();
-    let rim = rim_vertices(above.mesh);
+    let free = free_edge(above.mesh, upper, seams);
     for (v, f) in found.iter().enumerate() {
         let Some((triangle, weights, inside)) = *f else {
             continue;
@@ -511,7 +505,7 @@ fn lay_on(pieces: &mut [ClothPiece<'_>], lie: &Lie, folds: &mut Folds) {
         }
         if inside {
             contacts.push(Between {
-                free: rim[v as usize],
+                free: free[v as usize],
                 stiffness,
                 vertex_piece: upper,
                 triangle_piece: lower,

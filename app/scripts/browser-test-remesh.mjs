@@ -120,9 +120,16 @@ export async function remeshChecks(h) {
       window.__tasks.disconnect();
       return window.__longest;
     });
-    await page.waitForFunction(() => window.__toileSimulation.info().frames >= 60, null, { timeout: 60_000 });
-    await page.getByRole('button', { name: 'Pause simulation' }).click();
+    // Frames enough to sew the new strip, or at rest before that (the app's rule: nothing moved for
+    // half a second; on the body of v2 ticket 40 this drape rests near frame 50).
+    await page.waitForFunction(
+      (sel) => window.__toileSimulation.info().frames >= 60 || document.querySelector(sel)?.dataset.simulation === 'rest',
+      CANVAS,
+      { timeout: 60_000 },
+    );
+    if ((await state(page)) === 'running') await page.getByRole('button', { name: 'Pause simulation' }).click();
     const going = await hook(page);
+    assert.ok(going.frames >= 40, `${going.frames} frames after the edit`);
     const closed = await seams(page);
     const against = await page.evaluate(() => window.__toileSimulation.contact());
     const away = await page.evaluate(() => window.__toileSimulation.distanceFromStart());
