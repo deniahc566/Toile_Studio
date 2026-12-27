@@ -436,7 +436,7 @@ impl ViewportCanvas {
     fn setup_of(
         &self,
         core: &toile_engine::Engine,
-        mut pieces: Vec<ClothPiece<'_>>,
+        pieces: Vec<ClothPiece<'_>>,
         inner: Option<&Drape>,
     ) -> (ClothSetup, usize, Option<(Under, Arc<Body>)>) {
         let mut seams = cloth_seams(core, &pieces);

@@ -89,9 +89,9 @@ impl Mesh {
             }
         }
         let boundary_len = positions.len() as u32;
-        for v in n as usize..self.positions.len() {
-            map[v] = positions.len() as u32;
-            positions.push(self.positions[v]);
+        for (to, &p) in map.iter_mut().zip(&self.positions).skip(n as usize) {
+            *to = positions.len() as u32;
+            positions.push(p);
         }
         let outline = |a: u32, b: u32| a < n && b < n && ((a + 1) % n == b || (b + 1) % n == a);
         for &[a, b, c] in &self.triangles {

@@ -1528,21 +1528,21 @@ fn smooth_curve(points: &mut [Vec3], stiffness: f64) {
     let mut b: Vec<glam::DVec3> = points.iter().map(|p| p.as_dvec3()).collect();
     // Symmetric, positive definite, five diagonals: no pivoting.
     for i in 0..n {
-        for j in i + 1..(i + 3).min(n) {
+        let end = (i + 3).min(n);
+        for j in i + 1..end {
             let f = a[j][i] / a[i][i];
-            for k in i..(i + 3).min(n) {
-                a[j][k] -= f * a[i][k];
+            let row = a[i][i..end].to_vec();
+            for (to, value) in a[j][i..end].iter_mut().zip(row) {
+                *to -= f * value;
             }
             let above = b[i];
             b[j] -= above * f;
         }
     }
     for i in (0..n).rev() {
-        for k in i + 1..(i + 3).min(n) {
-            let below = b[k];
-            b[i] -= below * a[i][k];
-        }
-        b[i] /= a[i][i];
+        let end = (i + 3).min(n);
+        let below: glam::DVec3 = (i + 1..end).map(|k| b[k] * a[i][k]).sum();
+        b[i] = (b[i] - below) / a[i][i];
     }
     for (p, q) in points.iter_mut().zip(b) {
         *p = q.as_vec3();
