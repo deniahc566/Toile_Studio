@@ -644,8 +644,8 @@ impl Shape {
         DVec3::new(d(DVec3::X * e), d(DVec3::Y * e), d(DVec3::Z * e)) / (2.0 * e)
     }
 
-    /// The body without the arms (torso, neck, head, shoulders, legs): the same blends as
-    /// [`Self::distance`]. The arrangement points fit their cylinders to body parts, and the
+    /// The body without the arms (torso, neck, head, shoulders, legs), with the blends of
+    /// [`Self::distance`] but none of what runs onto the arm (the folds of the armpit). The arrangement points fit their cylinders to body parts, and the
     /// girths are measured on it (the tape goes under the arms).
     pub fn trunk_distance(&self, p: DVec3) -> f64 {
         self.unit_trunk_distance(p / self.scale) * self.scale
@@ -932,8 +932,7 @@ impl Shape {
         d = smooth_min(d, self.shoulder(b), 0.05) * self.lipschitz;
         // The folds of the armpit: the chest and the back run out onto the arm, so that the
         // shoulder is one with the trunk and not a ball beside it.
-
-        d = smooth_min(d, self.folds(b), 0.03);
+        d = smooth_min(d, self.folds(b) * self.lipschitz, 0.03);
         d = smooth_min(d, self.arm(q), 0.035);
         d = smooth_min(d, self.legs(b) * self.lipschitz, self.leg_blend());
         // Flat soles on the floor.
@@ -1086,9 +1085,10 @@ impl Shape {
         )
     }
 
-    /// How the upper thigh grows: half as much as the hip.
+    /// The radius of the upper thigh that the person's landmarks take: the leg's own factor,
+    /// with the legs' size of this kind.
     fn thigh_top_radius(&self) -> f64 {
-        0.074005 * (0.5 + 0.5 * self.factors.girths[HIP]) * self.factors.thigh * self.base.leg
+        0.074005 * self.upper_thigh_factor() / self.base.thigh * self.base.leg
     }
 
     /// The left leg at the base body's heights.
@@ -1098,8 +1098,7 @@ impl Shape {
 
     /// The factor of the upper thigh's section. The thigh grows half as much as the hip. A very
     /// narrow hip does not make it thinner any more: the thigh's factor would grow to make up
-    /// for it, and with it the sphere at the hip joint, which would then stand out of the hip's
-    /// girth.
+    /// for it, and with it the top of the leg, which would then stand out of the hip's girth.
     fn upper_thigh_factor(&self) -> f64 {
         self.factors.thigh * (0.5 + 0.5 * self.factors.girths[HIP].max(0.8)) * self.base.thigh
     }

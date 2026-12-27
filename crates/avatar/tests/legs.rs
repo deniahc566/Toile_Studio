@@ -266,8 +266,9 @@ fn the_hip_runs_into_the_thigh_in_one_curve() {
                     inside.1 * 1000.0,
                     again * 1000.0
                 );
-                // The slimmest thigh on its narrow hip goes in a little under the hip, as such
-                // a leg does.
+                // A thigh of 36 cm on a hip of 82 goes in under the hip, as so slim a leg does:
+                // 4.9 mm on the smooth curves (v2 ticket 40; under 3 mm on the old body, whose
+                // hip was a ball). Every other body stays under 3 mm.
                 let hollow = if name.starts_with("thigh 36") {
                     0.006
                 } else {
