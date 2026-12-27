@@ -25,17 +25,23 @@
 - Shoulder: the slimmer shoulder first drawn (the arm running out of the shoulder in one curve) left the upper back of a woven shirt in sharp folds, opened the turned hem and stretched a re-meshed piece. The trapezius and the deltoid are as before the ticket; only the folds are new. The outer corner still reads a little as a ball.
 - The dark band under the bust on a plus body, the jagged armpit and the hands.
 - A typed under-bust far smaller than the bust (under-bust 76 cm with bust 116 cm; no chart body) still gives a wedge-shaped bust, back included. The extra girth of the bust should go to the front.
-- Browser checks and pictures of the dressed person: not run yet.
-- Five drape tests fail (`cargo test --release -p toile-sim`); no limit is changed. All of them pass on the body before the ticket.
+- Four drape tests fail (`cargo test --release -p toile-sim`, with ticket 35b merged); no limit is changed. The jacket's and the waistcoat's tests pass.
 
 | Test | Measured | Limit |
 |---|---|---|
 | skirts, box pleats, M | a seam 1.012 mm open | < 1.0 mm |
 | shirts, Peter Pan on the T-shirt, men XL | free edge 3.06 mm above the neck line | 3.0 mm |
 | shirts, shirt collar, women XL | a vertex juts 7.07 mm out of the edge | < 6 mm |
-| outfit, shift dress over a T-shirt, M | never at rest, a seam 90 mm open | at rest |
-| collide, facing on layer 1 | not at rest in 1200 frames (nor in 4800) | at rest (picture `pictures/40/facing-at-the-neck.jpg`) |
+| collide, facing on layer 1 | not at rest in 1200 frames (nor in 4800) | at rest |
 
-**Causes found.** With the body before the ticket all pass. With the smooth curves alone (before the shoulder round) the turned hem, the re-meshed piece and the women's shirt collars S to XL already failed: the shoulder's smaller mass. With the old trapezius and deltoid they pass. The two shirt collars passed with the same body before the neck radii were made 0.8 % larger and the shipped mannequin was made again, so they and the box pleats are near their limits by chance, unlike the dress over the T-shirt, whose open seam is a broken drape and whose cause is not found.
+Pictures beside the old body: `pictures/40/three-over-a-limit.jpg` and `pictures/40/facing-at-the-neck.jpg`.
 
-**Other checks.** Avatar, engine and web tests 696 passed; app 642 passed; clippy and svelte-check clean; first load 3 305 955 of 3 309 000 bytes.
+**The first three are near their limits by chance.** On the body before the ticket, the mirrored grid alone takes the box pleats to 1.0003 mm and the Peter Pan collar to 3.006 mm; with the old grid both pass there. With the new body the old grid does not help. The shirt collar XL passed with these curves before the neck radii were made 0.8 % larger.
+
+**The facing.** Not a slow jitter of a few vertices: short bursts at the neckline (shoulder beside the neck, about 1.50 m up), on the facing, the front and the back. Between bursts no vertex or a few move faster than 15 mm/s; in a burst 20 to 160 do, up to 0.3 m/s. The cause is not found. The old grid and the folds do not change it.
+
+**The dress over a T-shirt (found and mended).** The T-shirt's turned hem, pressed to the body, lay just outside the outer face. Its triangles face the body, so the field of the dress's body read the space outside the T-shirt as inside it, up to 8 cm down into the body, and the dress caught there. `under::over` now turns such a triangle away from the body (test in `crates/sim/src/under/tests.rs`).
+
+**The torso's outline.** A guard test (`crates/avatar/tests/outline.rs`): from the hip to under the armpit the side and the back turn by at most 10 /m on seven bodies (before the ticket up to 14, now up to 8.3).
+
+**Other checks.** Clippy and svelte-check clean; app 644 passed; first load 3 197 077 of 3 309 000 bytes. Browser checks: to come.
