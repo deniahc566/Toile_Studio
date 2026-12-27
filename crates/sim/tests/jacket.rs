@@ -452,7 +452,8 @@ fn built(engine: &Engine, scale: f64, collide: bool) -> ClothSetup {
             Some(piece)
         })
         .collect();
-    let seams = cloth_seams(engine, &pieces);
+    let mut seams = cloth_seams(engine, &pieces);
+    toile_sim::sew::free_gorge(engine, &pieces, &mut seams);
     unpin_sewn(&mut pieces, &seams);
     let mut folds = Folds::default();
     for (index, cloth) in pieces.iter_mut().enumerate() {
