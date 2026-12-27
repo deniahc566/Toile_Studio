@@ -18,7 +18,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use glam::{DVec3, Vec3};
+use glam::{DVec3, Vec2, Vec3};
 use toile_engine::PieceId;
 
 use crate::body::{Body, f16_bits, f32_from_f16};
@@ -30,6 +30,11 @@ use crate::setup::{ClothSetup, Contact};
 const BAND: f32 = 0.04;
 /// Without contacts (a test's surface), a vertex's side of a contact, m.
 const RADIUS: f32 = 0.0013;
+/// Cloth folded back at the body: this near the body, m; its other layer this near it, m, and
+/// that near in the pattern, mm.
+const FOLD_ON_BODY: f32 = 0.01;
+const FOLD_GAP: f32 = 0.008;
+const FOLD_REACH: f32 = 40.0;
 /// The inner cloth is drawn at least this far under the outer one, m.
 pub const DRAWN_UNDER: f32 = 0.003;
 /// How far out from the inner cloth the outer one is looked for, m, and how far in (the outer
@@ -131,6 +136,13 @@ pub fn over(
         if n == Vec3::ZERO {
             continue;
         }
+        // Cloth folded back on itself at the body (a hem that turned) faces it: its outer side
+        // is still the one away from the body.
+        let n = if folded_back(body, setup, positions, &triangles, t, n) {
+            -n
+        } else {
+            n
+        };
         let radius = t
             .iter()
             .map(|&v| {
@@ -203,6 +215,50 @@ pub fn over(
         }
     }
     covered
+}
+
+/// Whether the triangle `t` (normal `n`) lies on the body, faces it, and is a layer of a fold:
+/// cloth near it in the pattern lies on it and faces away. Cloth that only faces the part of the
+/// body nearest to it (a sleeve's underside beside the trunk) has no such layer.
+fn folded_back(
+    body: &Body,
+    setup: &ClothSetup,
+    positions: &[Vec3],
+    triangles: &[[u32; 3]],
+    t: [u32; 3],
+    n: Vec3,
+) -> bool {
+    let middle = |t: [u32; 3]| t.iter().map(|&v| positions[v as usize]).sum::<Vec3>() / 3.0;
+    let cut = |t: [u32; 3]| {
+        t.iter()
+            .map(|&v| {
+                setup
+                    .pattern
+                    .get(v as usize)
+                    .map_or(Vec2::ZERO, |&p| p.into())
+            })
+            .sum::<Vec2>()
+            / 3.0
+    };
+    let at = middle(t);
+    let on = body.sample(at);
+    let away = on.truncate().normalize_or_zero();
+    if on.w >= FOLD_ON_BODY || n.dot(away) >= -0.5 {
+        return false;
+    }
+    let piece = |v: u32| setup.pieces.iter().position(|p| p.slots.contains(&v));
+    let (own, here) = (piece(t[0]), cut(t));
+    triangles.iter().any(|&other| {
+        if cut(other).distance(here) > FOLD_REACH || piece(other[0]) != own {
+            return false;
+        }
+        let [a, b, c] = other.map(|v| positions[v as usize]);
+        if (b - a).cross(c - a).normalize_or_zero().dot(away) <= 0.5 {
+            return false;
+        }
+        let (_, wb, wc) = nearest_on_triangle(at, a, b, c);
+        at.distance(a + (b - a) * wb + (c - a) * wc) < FOLD_GAP
+    })
 }
 
 /// Presses the garment of `setup` at `positions` to the body where `outer` (at its first

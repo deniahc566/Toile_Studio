@@ -1190,9 +1190,15 @@ impl Builder {
         let k = Contact::new(&piece.fabric, area).stiffness * between.stiffness;
         if contact.offset != 0.0 && k > 0.0 {
             let [a, b, c] = contact.triangle.map(|v| on + v);
+            let mark = if between.free { fold::BETWEEN } else { 0.0 };
             self.hinges.push(Hinge {
                 v: [of + contact.vertex, a, b, c],
-                w: [contact.weights[0], contact.weights[1], contact.offset, -k],
+                w: [
+                    contact.weights[0] + mark,
+                    contact.weights[1],
+                    contact.offset,
+                    -k,
+                ],
             });
         }
     }

@@ -97,8 +97,15 @@ pub const REST_SLACK: f32 = 0.5;
 /// share of the mean edge of their two pieces (the seam slack: 20 mm at 20 mm, about 12 mm on
 /// each side of the seam line, where the two layers are joined).
 pub const SEAM_SLACK: f32 = 1.0;
-/// The contacts of one slot (the nearest).
-pub const MAX_CONTACTS: usize = 8;
+/// The contacts of one slot (the nearest). Where two layers lie on each other a slot has many
+/// more edge–edge contacts than it keeps: with 8, its list was full, another slot of the same
+/// contact kept it and this one did not, the force was one-sided and the cloth jumped (v2 ticket
+/// 41).
+pub const MAX_CONTACTS: usize = 16;
+/// The share of the fabric's stiffness that an edge–edge contact pushes with (v2 ticket 41): where
+/// layers lie flat, their edge crossings hold the same gap that the vertex–triangle contacts hold,
+/// many times over. Each counted whole, they pushed a seam open.
+pub const EDGE_SHARE: f32 = 0.25;
 /// The patches that one patch may touch.
 pub const MAX_CANDIDATES: usize = 28;
 /// The most patches of a cloth: a patch looks at every other one in each frame.
@@ -1798,7 +1805,12 @@ pub fn add_cloth_contacts(
             }
         }
         let share = 1.0 / moving.max(1) as f32;
-        let k = pair.stiffness;
+        // An edge–edge contact: its first weight is a share of an edge, not 1.
+        let k = if contact.w[0] == 1.0 {
+            pair.stiffness
+        } else {
+            pair.stiffness * EDGE_SHARE
+        };
         let depth = r - d;
         force += n * (k * depth * wi * share);
         hessian += crate::energy::outer(n, n * (k * wi * wi));
@@ -1836,6 +1848,45 @@ mod tests {
         assert!((v - 0.5).abs() < 1e-6 && (w - 0.5).abs() < 1e-6);
     }
 
+    /// An edge-edge contact pushes with [`EDGE_SHARE`] of a vertex's stiffness (v2 ticket 41).
+    #[test]
+    fn an_edge_contact_pushes_with_its_share() {
+        let slot = Contact {
+            distance: 0.0,
+            friction: 0.0,
+            stiffness: 100.0,
+            radius: 0.001,
+        };
+        let contacts = [slot; 4];
+        // All four at one point: the depth is the whole contact distance.
+        let x = [Vec3::ZERO; 4];
+        let push = |w: [f32; 4]| {
+            let contact = ClothContact {
+                v: [0, 1, 2, 3],
+                w,
+                n: [0.0, 0.0, 1.0],
+                corner: 0,
+            };
+            let (force, _) = add_cloth_contacts(
+                glam::Vec3::ZERO,
+                glam::Mat3::ZERO,
+                Vec3::ZERO,
+                &[contact],
+                &x,
+                &x,
+                &x,
+                &contacts,
+                0..1,
+                1.0e-4,
+            );
+            force.z / w[0]
+        };
+        let vertex = push([1.0, -0.2, -0.3, -0.5]);
+        let edge = push([0.5, 0.5, -0.5, -0.5]);
+        assert!(vertex > 0.0);
+        assert!((edge - vertex * EDGE_SHARE).abs() < 1e-6 * vertex);
+    }
+
     #[test]
     fn a_list_keeps_the_nearest_contacts_in_order() {
         let mut finder = Finder::default();
@@ -1853,6 +1904,13 @@ mod tests {
         }
         assert_eq!(finder.list.count as usize, MAX_CONTACTS);
         let firsts: Vec<u32> = finder.list.contacts().iter().map(|c| c.v[0]).collect();
-        assert_eq!(firsts, [2, 10, 11, 12, 13, 14, 15, 16]);
+        assert_eq!(firsts.len(), MAX_CONTACTS);
+        assert_eq!(firsts[0], 2);
+        assert!(
+            firsts[1..]
+                .iter()
+                .copied()
+                .eq(10..10 + MAX_CONTACTS as u32 - 1)
+        );
     }
 }

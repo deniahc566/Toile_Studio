@@ -171,3 +171,56 @@ fn covered_cloth_far_under_the_outer_one_stays_in_the_drawing() {
     assert_eq!(hidden, 0);
     assert!(covered > 0);
 }
+
+/// A tube with its lowest 4 cm again the other way round, a millimetre farther out; `folded`:
+/// that part is near the rest in the pattern (folded back), else far from it (other cloth).
+fn hemmed(folded: bool) -> ClothSetup {
+    let mut inner = tube(0.104, 0.4, 0.7);
+    let hem = tube(0.105, 0.4, 0.44);
+    let first = inner.positions.len() as u32;
+    inner.positions.extend(&hem.positions);
+    inner
+        .triangles
+        .extend(hem.triangles.iter().map(|t| Triangle {
+            v: [t.v[0] + first, t.v[2] + first, t.v[1] + first, 0],
+            ..*t
+        }));
+    inner.pieces[0].slots = (0..inner.positions.len() as u32).collect();
+    inner.pieces[0].triangles = 0..inner.triangles.len() as u32;
+    // Flat in the pattern: round the tube at 0.104 m, mm.
+    inner.pattern = inner
+        .positions
+        .iter()
+        .enumerate()
+        .map(|(i, p)| {
+            let other = if i >= first as usize && !folded {
+                1000.0
+            } else {
+                0.0
+            };
+            [p.x.atan2(p.z) * 104.0 + other, p.y * 1000.0]
+        })
+        .collect();
+    inner
+}
+
+/// v2 ticket 40: a turned hem is a second layer that faces the body. Pressed to the body it can
+/// lie just outside the outer face; the space outside is still outside.
+#[test]
+fn a_turned_hem_does_not_make_the_space_outside_it_inside() {
+    let body = body();
+    let inner = hemmed(true);
+    let covered = over(&body, &inner, &inner.positions, |_| true);
+    let s = covered.sample(at(0.13, 0.42));
+    assert!(s.w > 0.02, "{}", s.w);
+}
+
+/// Only cloth folded back is turned away from the body: other cloth can face the part of the body
+/// that is nearest to it and be the right way round (a sleeve's underside beside the trunk).
+#[test]
+fn cloth_that_is_not_folded_back_keeps_its_side() {
+    let body = body();
+    let inner = hemmed(false);
+    let covered = over(&body, &inner, &inner.positions, |_| true);
+    assert!(covered.sample(at(0.13, 0.42)).w < 0.0);
+}

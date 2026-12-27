@@ -29,6 +29,35 @@ fn the_default_field_has_the_grid_of_ticket_15() {
     assert_eq!(body.size, [161, 184, 56]);
 }
 
+#[test]
+fn the_field_is_mirrored_as_the_body_is() {
+    // v2 ticket 40: the grid's nodes stand in pairs about x = 0, so a garment's two sides touch
+    // the same field. A size whose box is no whole number of cells wide.
+    let mut measurements = toile_avatar::Measurements::proportional_of(
+        toile_avatar::BodyKind::Female,
+        167.0,
+        97.0,
+        79.0,
+        102.0,
+    );
+    measurements.thigh = 57.0;
+    let body = Body::of_shape(&Shape::new(measurements));
+    let [nx, ny, nz] = body.size;
+    let mut worst = 0.0f32;
+    for k in 0..nz {
+        for j in 0..ny {
+            for i in 0..nx {
+                let (here, there) = (body.node(i, j, k), body.node(nx - 1 - i, j, k));
+                // Where cloth can touch it; further out the values are coarser.
+                if here.abs() < 0.02 {
+                    worst = worst.max((here - there).abs());
+                }
+            }
+        }
+    }
+    assert!(worst < 2.0e-5, "{} mm", worst * 1000.0);
+}
+
 /// A 300 × 400 mm rectangle (coarse mesh, so that the debug build is quick) placed at `point`,
 /// with `offset` mm and `rotation` degrees: its mesh, and the engine's piece.
 fn placed_mesh(point: &str, offset: f64, rotation: f64) -> (Engine, PieceId, Mesh) {

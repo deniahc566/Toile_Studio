@@ -21,7 +21,7 @@
 //! | 12 | contacts (distance, friction, stiffness) | 16 B | STORAGE | r | r | | | | | | |
 //! | 13 | springs (seams, ticket 16: slots, weights, stiffness, last gap) | | STORAGE, COPY_DST, COPY_SRC | | r | r | | | rw | | |
 //! | 14 | changes (ticket 42: the change of each element's energy in a step; springs, triangles, hinges) | 4 B per element | STORAGE | | | rw | r | | | | |
-//! | 15 | collisions (ticket 46: each slot's contacts, the snapshot, the patches' bounds and candidates, the triangles' boxes) | 416 B | STORAGE | r | r | | rw | | | | |
+//! | 15 | collisions (ticket 46: each slot's contacts, the snapshot, the patches' bounds and candidates, the triangles' boxes) | 800 B | STORAGE | r | r | | rw | | | | |
 //! | 16 | drag (uniform, 2064 B: up to 64 held vertices; tickets 17 and 34) | | UNIFORM, COPY_DST | | ✓ | | ✓ | | | | |
 //! | 17 | shape (ticket 46: the broad phase's data that does not change) | | STORAGE | | | | | | | | |
 //! | 18 | marks (v2 ticket 19: the rest rule's two marks of each slot, `vec4`) | 32 B | STORAGE, COPY_DST | | | | | | | | rw |
@@ -1917,6 +1917,12 @@ mod tests {
         assert_eq!(value("STILL_WIDE"), crate::STILL_REACH[1] as f64);
         assert_eq!(value("FOLD_REACH"), crate::fold::REACH as f64);
         assert_eq!(value("FOLD_SLIDE"), crate::fold::SLIDE as f64);
+        assert_eq!(
+            value("FOLD_SLIDE_BETWEEN"),
+            crate::fold::SLIDE_BETWEEN as f64
+        );
+        assert_eq!(value("FOLD_AREA_BETWEEN"), crate::fold::AREA_BETWEEN as f64);
+        assert_eq!(value("FOLD_BETWEEN"), crate::fold::BETWEEN as f64);
         assert_eq!(value("FOLD_HOLD"), crate::fold::HOLD as f64);
         assert_eq!(value("FOLD_HOLD_REACH"), crate::fold::HOLD_REACH as f64);
         assert_eq!(value("MAX_DRAG_POINTS"), MAX_POINTS as f64);
@@ -1932,6 +1938,7 @@ mod tests {
         assert_eq!(value("SEAM_SLACK"), collide::SEAM_SLACK as f64);
         assert_eq!(value("NEAR_SEAMS"), collide::NEAR_SEAMS as f64);
         assert_eq!(value("NO_SEAM"), collide::NO_SEAM as f64);
+        assert_eq!(value("EDGE_SHARE"), collide::EDGE_SHARE as f64);
         assert_eq!(value("ON_BODY"), collide::ON_BODY as f64);
         assert_eq!(value("PARALLEL"), collide::PARALLEL as f64);
         assert_eq!(value("EDGE_END"), collide::EDGE_END as f64);

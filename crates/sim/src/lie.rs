@@ -16,6 +16,7 @@
 
 use glam::{DVec2, Vec3};
 use toile_engine::{Engine, SeamOrigin, SewnSeam};
+use toile_mesher::Mesh;
 
 use crate::fold::{self, Folds, LayerContact, SeamCrease};
 use crate::setup::ClothPiece;
@@ -54,6 +55,10 @@ pub struct Between {
     /// The share of a body contact's stiffness: [`STIFFNESS`], or a lining's.
     pub stiffness: f32,
     pub contact: LayerContact,
+    /// The vertex is on a free edge of the upper piece (on its outline and in no seam): nothing
+    /// but this contact holds it on its side, so it acts farther beside its point
+    /// ([`fold::SLIDE_BETWEEN`]).
+    pub free: bool,
 }
 
 /// A rotation and a shift of the pattern plane (mm).
@@ -423,11 +428,27 @@ pub fn lay(engine: &Engine, pieces: &mut [ClothPiece<'_>], seams: &[ClothSeam], 
     // pattern still says what lies where.
     lies.retain(|lie| lie.lining || !jumps(lie.pieces));
     for lie in lies {
-        lay_on(pieces, &lie, folds);
+        lay_on(pieces, seams, &lie, folds);
     }
 }
 
-fn lay_on(pieces: &mut [ClothPiece<'_>], lie: &Lie, folds: &mut Folds) {
+/// Per vertex of the piece at `index`: whether it is on a free edge, on the outline and in no
+/// seam, to this piece or to any other.
+fn free_edge(mesh: &Mesh, index: usize, seams: &[ClothSeam]) -> Vec<bool> {
+    let mut free: Vec<bool> = (0..mesh.vertex_count())
+        .map(|v| v < mesh.boundary_len())
+        .collect();
+    for side in seams.iter().flat_map(|s| [&s.a, &s.b]) {
+        if side.piece == index {
+            for &v in &side.vertices {
+                free[v as usize] = false;
+            }
+        }
+    }
+    free
+}
+
+fn lay_on(pieces: &mut [ClothPiece<'_>], seams: &[ClothSeam], lie: &Lie, folds: &mut Folds) {
     let ((upper, lower), outside, sewn) = (lie.pieces, lie.outside, &lie.pairs);
     let (above, below) = (&pieces[upper], &pieces[lower]);
     if above.positions.len() != above.mesh.vertex_count()
@@ -465,6 +486,7 @@ fn lay_on(pieces: &mut [ClothPiece<'_>], lie: &Lie, folds: &mut Folds) {
     };
     let mut starts = above.positions.clone();
     let mut contacts = Vec::new();
+    let free = free_edge(above.mesh, upper, seams);
     for (v, f) in found.iter().enumerate() {
         let Some((triangle, weights, inside)) = *f else {
             continue;
@@ -483,6 +505,7 @@ fn lay_on(pieces: &mut [ClothPiece<'_>], lie: &Lie, folds: &mut Folds) {
         }
         if inside {
             contacts.push(Between {
+                free: free[v as usize],
                 stiffness,
                 vertex_piece: upper,
                 triangle_piece: lower,
@@ -505,6 +528,7 @@ fn lay_on(pieces: &mut [ClothPiece<'_>], lie: &Lie, folds: &mut Folds) {
             continue;
         };
         contacts.push(Between {
+            free: false,
             stiffness,
             vertex_piece: lower,
             triangle_piece: upper,
