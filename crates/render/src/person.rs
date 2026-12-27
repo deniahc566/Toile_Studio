@@ -196,6 +196,7 @@ impl PersonDraw {
                 studio: None,
                 shade: true,
                 ground: "",
+                ground_behind: false,
             },
             frame_layout,
             depth_format,
@@ -263,8 +264,11 @@ impl PersonDraw {
                 operation: wgpu::BlendOperation::Add,
             },
         };
-        // Blended only over what is drawn there already: past the figure's outline a thin dark
-        // card would be a pale wisp against a light background. The color comes premultiplied.
+        // Blended by the alpha of what is drawn already. Where that is empty past the figure's
+        // outline (a final picture; a still without a background) a card leaves nothing there: a
+        // thin dark card was a pale wisp against a light background. Over an opaque background
+        // (the live view; a quick picture with a background color) this is a plain alpha blend,
+        // and a card's tip past the outline shows. The color comes premultiplied.
         const ON_TOP: wgpu::BlendState = wgpu::BlendState {
             color: wgpu::BlendComponent {
                 src_factor: wgpu::BlendFactor::DstAlpha,
