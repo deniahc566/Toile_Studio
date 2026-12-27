@@ -136,7 +136,7 @@ fn element(value: &Value) -> Read<Element> {
             known(
                 o,
                 &[
-                    "type", "path", "weight", "dash", "mirror", "fill", "behind", "with",
+                    "type", "path", "weight", "dash", "mirror", "fill", "inside", "behind", "with",
                 ],
             )?;
             Element::Line {
@@ -149,6 +149,7 @@ fn element(value: &Value) -> Read<Element> {
                 dash: flag(o, "dash")?,
                 mirror: flag(o, "mirror")?,
                 fill: flag(o, "fill")?,
+                inside: flag(o, "inside")?,
                 behind: flag(o, "behind")?,
                 with: o.get("with").map(|_| string(o, "with")).transpose()?,
             }

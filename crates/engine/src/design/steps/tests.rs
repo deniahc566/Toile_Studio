@@ -201,6 +201,7 @@ fn a_change_of_the_size_or_an_option_changes_the_values_and_the_formula() {
         .apply(Command::SetDesignSize {
             design: id,
             size: size("XL"),
+            names: Default::default(),
         })
         .unwrap();
     let large = engine.drafting(id).unwrap();

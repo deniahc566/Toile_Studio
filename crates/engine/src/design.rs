@@ -316,7 +316,11 @@ impl Project {
             } => self
                 .add_design(&template, size, options, &names, ids)
                 .map(Some),
-            Command::SetDesignSize { design, size } => {
+            Command::SetDesignSize {
+                design,
+                size,
+                names,
+            } => {
                 let index = self.live_design(design)?;
                 let recipe = self.designs[index].recipe.as_mut().expect("a live design");
                 if recipe.size == size {
@@ -326,7 +330,7 @@ impl Project {
                 let previous = recipe.clone();
                 recipe.size = size;
                 self.dress(index, measurements);
-                self.make_design(index, &previous, None, ids)?;
+                self.make_design_named(index, &previous, None, &names, ids)?;
                 Ok(Some("undo.changeDesignSize"))
             }
             Command::SetDesignOption {
@@ -1452,6 +1456,40 @@ impl Project {
         } else {
             "undo.removeTrim"
         }))
+    }
+}
+
+impl Engine {
+    /// Where a piece is turned over as a lapel (v2 ticket 35): where `x · n0 + y · n1 > c` on the
+    /// pattern (mm), the cloth's back shows as a right side (its facing covers it). `None` on a
+    /// piece without a roll line, or in a design without a tailored collar.
+    pub fn faced(&self, piece: PieceId) -> Option<[f64; 3]> {
+        let project = self.project.as_ref()?;
+        let design =
+            (project.designs.iter()).find(|d| d.pieces.iter().any(|p| p.piece == piece))?;
+        let tailored = |p: &DesignPiece| p.key.as_deref() == Some("tailoredCollar");
+        if !design.pieces.iter().any(tailored) {
+            return None;
+        }
+        let piece = self.piece(piece)?;
+        let line = (piece.internal_lines().iter())
+            .find(|l| l.fold_angle().abs() >= 180.0 && !l.turned())?;
+        let [a, b] = [line.points().first()?, line.points().last()?].map(|&p| piece.point(p));
+        let (a, b) = (a?, b?);
+        let outline = piece.outline();
+        let middle = (outline.iter())
+            .filter_map(|s| piece.point(s.start))
+            .fold((0.0, 0.0), |(x, y), p| (x + p.x, y + p.y));
+        let n = outline.len() as f64;
+        let (mut x, mut y) = (b.y - a.y, a.x - b.x);
+        let length = x.hypot(y).max(1e-9);
+        (x, y) = (x / length, y / length);
+        let mut c = x * a.x + y * a.y;
+        // The middle of the piece is not turned.
+        if x * middle.0 / n + y * middle.1 / n > c {
+            (x, y, c) = (-x, -y, -c);
+        }
+        Some([x, y, c])
     }
 }
 

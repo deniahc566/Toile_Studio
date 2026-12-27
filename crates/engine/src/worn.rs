@@ -33,7 +33,7 @@ use crate::geometry::Point;
 use crate::id::PieceId;
 use crate::piece::Piece;
 use crate::placement::{Placement, placed_positions};
-use crate::template::detail;
+use crate::template::{detail, template};
 
 /// The flatness of the neck edge's polyline, mm.
 const TOLERANCE: f64 = 0.5;
@@ -80,6 +80,8 @@ pub struct Worn {
     pub hangs: bool,
     /// The collar it is part of.
     pub collar: CollarKind,
+    /// The height of a tailored collar's stand at the center back, m.
+    pub stand: f64,
 }
 
 /// The kind of a collar of worn pieces.
@@ -89,6 +91,9 @@ pub enum CollarKind {
     Folded,
     /// No stand: the pieces sewn to the garment hang themselves (a flat collar).
     Flat,
+    /// One piece with a stand and a fall, to a gorge on the lapels (v2 ticket 35, `"stand"`): it
+    /// is laid on the finished garment from its sewn edge.
+    Tailored,
 }
 
 /// The collar that a worn piece is part of: the worn pieces of its design.
@@ -268,19 +273,26 @@ impl Engine {
             .iter()
             .find(|d| d.pieces.iter().any(|p| p.piece == piece))?;
         let recipe = design.recipe.as_ref()?;
-        let slope = |key: &str| {
-            let worn = recipe
+        let of_key = |key: &str| {
+            recipe
                 .details
                 .iter()
-                .find_map(|applied| detail(&applied.id)?.worn(key))?;
-            worn.get("slope")?.as_f64()
+                .find_map(|applied| detail(&applied.id)?.worn(key))
+                .cloned()
+                .or_else(|| template(&recipe.template)?.worn(key).cloned())
         };
+        let slope = |key: &str| of_key(key)?.get("slope")?.as_f64();
         let pieces: Vec<(&Piece, f64)> = design
             .pieces
             .iter()
             .filter_map(|p| Some((self.piece(p.piece)?, slope(p.key.as_deref()?)?)))
             .collect();
         let &(found, of_piece) = pieces.iter().find(|(p, _)| p.id() == piece)?;
+        let stands = design
+            .pieces
+            .iter()
+            .find(|p| p.piece == piece)
+            .and_then(|p| of_key(p.key.as_deref()?)?.get("stand")?.as_f64());
         let lowest = pieces.iter().map(|(p, _)| p.layer()).min()?;
         let hangs = |slope: f64| slope > 90.0;
         let (lowest, slopes): (Vec<&Piece>, Vec<f64>) = pieces
@@ -292,7 +304,10 @@ impl Engine {
                 slope: of_piece,
                 layer: found.layer(),
                 hangs: hangs(of_piece),
-                collar: if slopes.into_iter().all(hangs) {
+                stand: stands.unwrap_or(0.0) / 100.0,
+                collar: if stands.is_some() {
+                    CollarKind::Tailored
+                } else if slopes.into_iter().all(hangs) {
                     CollarKind::Flat
                 } else {
                     CollarKind::Folded
@@ -323,7 +338,7 @@ impl Engine {
         let placement = self.piece(piece)?.placement()?;
         match self.neck(piece, placement, avatar) {
             Some(neck) => {
-                let flat = neck.worn.collar == CollarKind::Flat;
+                let flat = neck.worn.collar != CollarKind::Folded;
                 let ring = Ring::shared(
                     avatar,
                     neck.around,
@@ -519,7 +534,7 @@ impl Neck {
     ) -> Vec<Vec3> {
         let shape = avatar.shape();
         let hangs = self.worn.hangs;
-        let flat = self.worn.collar == CollarKind::Flat;
+        let flat = self.worn.collar != CollarKind::Folded;
         let edge = &self.edge;
         let total = length(edge);
         // How much the edge turns per mm: an arc of a flat collar gets longer farther from it.

@@ -240,6 +240,7 @@ fn at_another_size_the_t_shirt_goes_on_from_its_drape_with_its_seams_closed() {
                 chart: "vn-women".into(),
                 size: "L".into(),
             },
+            names: Default::default(),
         },
         limit,
     );
