@@ -665,6 +665,22 @@
     "ref": "assumed",
     "note": "the lapel and collar of Toile"
    }
+  },
+  {
+   "name": "sideFlare",
+   "value": 0.3,
+   "source": {
+    "ref": "assumed",
+    "note": "the share of the way from the waist to the hip that the side seam takes"
+   }
+  },
+  {
+   "name": "sideHem",
+   "value": "waistQuarter + 1 + sideFlare * max(0, hemQuarter - waistQuarter - 1)",
+   "source": {
+    "ref": "assumed",
+    "note": "the side seam's width at the hem"
+   }
   }
  ],
  "points": [
@@ -796,7 +812,7 @@
   },
   {
    "name": "Hb",
-   "x": "hemQuarter + backSide",
+   "x": "sideHem + backSide",
    "y": "backWaistLevel + belowWaist",
    "source": {
     "ref": "assumed",
@@ -814,7 +830,7 @@
   },
   {
    "name": "Hf",
-   "x": "hemQuarter",
+   "x": "sideHem",
    "y": "frontHemLevel",
    "source": {
     "ref": "assumed",
@@ -1351,7 +1367,7 @@
    "edgeAllowances": {
     "hem": 4
    },
-   "interfacing": "light",
+   "interfacing": "firm",
    "copies": [
     {
      "key": "frontLeft",
@@ -1570,7 +1586,7 @@
    "edgeAllowances": {
     "hem": 4
    },
-   "interfacing": "light",
+   "interfacing": "firm",
    "copies": [
     {
      "key": "plainFrontLeft",

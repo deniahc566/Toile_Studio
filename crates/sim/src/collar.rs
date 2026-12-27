@@ -843,7 +843,11 @@ impl CollarLeaf {
                 let k0 = k as usize;
                 let mut p = point(k0, v.across).lerp(point(k0 + 1, v.across), k - k0 as f32);
                 p.x = p.x.abs().copysign(v.along);
-                p
+                // Never inside the body, wherever the cloth under it is.
+                match &self.skin {
+                    Some(body) => body.push_out(p, SEAT),
+                    None => p,
+                }
             })
             .collect()
     }
