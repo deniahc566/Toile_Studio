@@ -55,8 +55,8 @@ Pictures (final pictures at 64 samples; "before" is the state after items 1 to 3
 **Done.**
 
 - **Eyes.** Calmer shapes, the upper lid a little over the iris, no dark ring, a soft edge of color at the lower lid, a repainted iris and white, the eyeballs 0.7 mm deeper. The lids' rims keep their shade and are painted a little darker: without that the lower rim was a pale line.
-- **Brows.** Other brow cards of the same CC0 data: hers fuller and straighter, his with a slight arch; soft ends; nearer the skin.
-- **Lashes and brows past the outline.** The cards are now blended only over what the figure has drawn already (`ON_TOP` in `render/src/person.rs`). A thin dark card against a light background was a pale wisp.
+- **Brows.** For her another brow card of the same CC0 data, fuller and straighter; his card is the same, shaped to a slight arch. Soft ends; nearer the skin.
+- **Lashes and brows past the outline.** A thin dark card against a light background was a pale wisp. The cards are now blended by the alpha of what is drawn already (`ON_TOP` in `render/src/person.rs`), and a final picture's floor shade is drawn last, behind the figure. So in a final picture, and in a still without a background, nothing of them shows past the outline. It does **not** hold in the live view or in a quick picture with a background color: the background there is opaque, so they are blended as before. On the live view's grey they read as dark lashes; in a quick picture on white the tips are still pale. A fix there needs a mask of the figure.
 - **Hairline.** Fine hairs and a gradual scalp color in place of the hard edge. The short cut's locks end inside the hairline, so the saw teeth are gone.
 - **Skin and light on the person.** His nose and cheeks are even, with an even, soft stubble. A finer shine on forehead, nose and lips (in the texture). The person's shader wraps the light further and warms the edge of the shadow (`skin_light` in `person.wgsl`): a few more sums per pixel; the frame time was not measured.
 - **Knees and knuckles.** The warm color is about half.
@@ -65,12 +65,13 @@ Pictures (final pictures at 64 samples; "before" is the state after items 1 to 3
 
 **Light and floor: unchanged** (decided 2026-12-27). Two other key lights were tried in scratch builds only; nothing of them is in the code.
 
-**Sizes.** The first load: 3 198 177 bytes before the ticket, 3 198 326 after (limit 3 309 000; the person's files are not in it). The files of one body, not compressed (with the default hair): woman 1 020 842 bytes before, 1 026 759 after; man 973 473 before, 984 373 after. No new assets: all from the same CC0 data.
+**Sizes.** The first load: 3 198 177 bytes before the ticket, 3 198 570 after (limit 3 309 000; the person's files are not in it). The files of one body, not compressed (with the default hair): woman 1 020 842 bytes before, 1 026 759 after; man 973 473 before, 984 373 after. No new assets: all from the same CC0 data.
 
 **Still ugly** (judged from the pictures).
 
 - The faces are calmer, but they still read as a mannequin: the two sexes share much of one face; the skin has little depth up close. A better head is a ticket of its own.
 - A pale fleck of one or two pixels at the outer corner of her eyes, seen close.
+- In a quick picture (not a final one), thin lash and brow tips past the outline of the face are pale.
 - Seen close, the inner end of her brows has a straight, hard edge below it.
 - The jaw, the ears and the hands show their triangles in outline, more in the live view (it draws fewer). Her chin is a narrow V and the jaw's corners are wide.
 - The hairline is better but still drawn: a row of short strokes on him, a small fan of light strokes at her parting.

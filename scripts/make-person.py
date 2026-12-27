@@ -47,10 +47,10 @@ def both_sides(name, value):
 
 # A calm oval face: high cheekbones, a slim jaw and a small clear chin, natural full lips, eyes a
 # little larger and lifted at the outer corner, a fine nose.
-# The woman's face is the data's own young face (the macro shapes below) with ten small changes,
-# each 0.3 or less: the lips rest closed and a little thinner, the ears lie closer, the eyes are
-# a little larger, the cheeks and the chin a little slimmer and the head more oval. More and
-# stronger changes fought each other.
+# The woman's face is the data's own young face (the macro shapes below) with fourteen changes,
+# each under 0.4 but the oval of the head: the lips rest closed and a little thinner, the ears
+# lie closer, the eyes are a little larger, the cheeks and the chin a little slimmer and the head
+# more oval. More and stronger changes fought each other.
 FACE_FEMALE = {
     "expression/units/asian/mouth-open": -0.12,
     "mouth/mouth-upperlip-volume-decr": 0.15,
@@ -1027,9 +1027,9 @@ def segment_distance(points, line):
     return best, along
 
 
-def face_paint(source, uvs, quads, uvt, head_faces, body, weights, eye, lid, head, spec):
+def face_paint(source, uvs, quads, uvt, head_faces, body, weights, eye, lids, head, spec):
     """Paints the face in the source texture: the lips, a soft blush and a lid line (make-up) or
-    natural lips, and the scalp under the hair. Every texel knows its place on the head. `lid`:
+    natural lips, and the scalp under the hair. Every texel knows its place on the head. `lids`:
     the upper and the lower lid's edge of the left eye, each from the inner corner out. Returns the texture and the
     shine of the lips."""
     size = source.width
@@ -1059,7 +1059,7 @@ def face_paint(source, uvs, quads, uvt, head_faces, body, weights, eye, lid, hea
     # Near the upper lid's edge: a fine dark line, a little past the outer corner.
     face = known & (np.abs(x - eye[0]) < 0.03) & (np.abs(y - eye[1]) < 0.022) & (z > eye[2] - 0.02)
     edge = np.stack([x[face], y[face], z[face]], 1)
-    lid, under = lid
+    lid, under = lids
     below = segment_distance(edge, under)[0]
     margin = np.zeros(known.shape)
     margin[face] = 1 - smoothstep(0.0012, 0.0045, below)
@@ -1171,7 +1171,7 @@ def blur(values, radius):
     return (np.asarray(image.filter(ImageFilter.GaussianBlur(radius)), float) - 128) / 127
 
 
-def upper_lid(body, quads, island_of_tri, islands):
+def lid_edges(body, quads, island_of_tri, islands):
     """The edges of the lids of the left eye: where the skin of the head meets the socket, over
     the eye's middle and under it; each from the inner corner out."""
     of = lambda name: set(quads[island_of_tri == islands[name]].ravel())
@@ -1412,8 +1412,7 @@ def person(base, kind, spec, out):
     eyes = select(eyes, ball[eyes["tris"]].all(1))
 
     brows = fitted(spec["brows"][0])
-    if spec["brow_line"]:
-        shape_brows(brows, body, tris, eye[1], spec["brow_line"])
+    shape_brows(brows, body, tris, eye[1], spec["brow_line"])
 
     # The hair, of the head's own shape.
     ear = sum(np.linalg.norm(base.target(f"ears/{side}-ear-scale-incr"), axis=1) for side in "lr")[:BODY]
@@ -1489,9 +1488,9 @@ def person(base, kind, spec, out):
 
     oris = [i for i, name in enumerate(base.bone_names) if name.startswith("oris")]
     head_faces = np.flatnonzero(island_of_tri == islands["head"])
-    lid = upper_lid(body, quads, island_of_tri, islands)
+    lids = lid_edges(body, quads, island_of_tri, islands)
     source, gloss = face_paint(
-        source, base.uvs, quads, uvt, head_faces, body, base.weights[:BODY][:, oris].sum(1), eye, lid, hair_head, spec
+        source, base.uvs, quads, uvt, head_faces, body, base.weights[:BODY][:, oris].sum(1), eye, lids, hair_head, spec
     )
 
     # The insides of the mouth and of the eye sockets, where a gap shows them: dark, not red.
@@ -1578,7 +1577,7 @@ def person(base, kind, spec, out):
         light = rgba[:, :, :3].mean(2, keepdims=True) / 255
         flat[:, :, :3] = np.asarray(color, float) * (0.8 + 1.2 * light)
         flat[:, :, 3] = np.clip(rgba[:, :, 3] * gain, 0, 255)
-        if mesh is brows and spec["brow_line"]:
+        if mesh is brows:
             # The inner ends thin out and are lighter: not two dark blocks.
             x = np.abs(mesh["p"][:, :1])
             where, known = rasterize(rgba.shape[0], mesh["uv"], list(zip(mesh["uvt"], mesh["tris"])), x)
@@ -1586,7 +1585,6 @@ def person(base, kind, spec, out):
             full = np.where(known, smoothstep(x.min() + 0.002, x.min() + 0.022, where[:, :, 0]), 1.0)
             flat[:, :, 3] *= full
             flat[:, :, :3] += (1 - full)[:, :, None] * [58, 42, 34]
-        if mesh is brows:
             # The card's own outline cuts hairs off in straight lines: fade to it.
             _, known = rasterize(rgba.shape[0], mesh["uv"], list(zip(mesh["uvt"], mesh["tris"])), np.ones(len(mesh["p"])))
             inner = Image.fromarray(known.astype(np.uint8) * 255).filter(ImageFilter.MinFilter(13))

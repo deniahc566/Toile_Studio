@@ -215,7 +215,8 @@ fn eyes_fs(in: PersonOut, @builtin(front_facing) front: bool) -> @location(0) ve
     return vec4<f32>(tone(color), 1.0);
 }
 
-// Brows and lashes: cards over the skin, blended over it only (premultiplied).
+// Brows and lashes: cards over the skin, premultiplied; `ON_TOP` (person.rs) says what of them
+// shows past the figure's outline.
 @fragment
 fn card_fs(in: PersonOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
     let detail = textureSample(image, image_sampler, in.uv);

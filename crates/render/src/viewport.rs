@@ -585,6 +585,7 @@ impl ViewportRenderer {
                 studio: None,
                 shade: true,
                 ground: "ground_fs",
+                ground_behind: false,
             },
         );
         let trims = TrimDraw::new(device);
@@ -1276,9 +1277,12 @@ impl ViewportRenderer {
         person: Option<(&PersonDraw, &crate::person::PersonPipelines)>,
         fit: Option<&wgpu::Buffer>,
     ) {
-        if self.scene.ground {
+        let draw_ground = |pass: &mut wgpu::RenderPass<'_>| {
             pass.set_pipeline(&passes.ground);
             pass.draw(0..3, 0..1);
+        };
+        if self.scene.ground && !passes.ground_behind {
+            draw_ground(pass);
         }
         // The avatar: the person, or the mannequin until the person is there.
         if let Some((person, pipelines)) = person {
@@ -1376,6 +1380,9 @@ impl ViewportRenderer {
         // hides them behind cloth.
         if let Some((person, pipelines)) = person {
             person.draw(pass, pipelines, self.scene.full, true);
+        }
+        if self.scene.ground && passes.ground_behind {
+            draw_ground(pass);
         }
     }
 }
