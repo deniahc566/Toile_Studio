@@ -84,3 +84,26 @@ Pictures in `.scratch/toile-v2/pictures/35/`: `jacket-women-S-M-XL.jpg`, `jacket
 
 **Not met (stage B and later).** No lapel, no collar, no facing, no lining, no shoulder pad, no vent, no elbow shaping, no sleeve buttons, no pocket bags, no patch pockets. Outfit (over a shirt) was not looked at. Not checked by a person who sews jackets; the Vietnamese words need the user's review. Not tried on an iPad or in Safari.
 
+
+## Stage B: first proof (notched lapel and tailored collar, women's M)
+
+**State.** A proof on a branch, not ready to merge. It reads as a blazer. The jacket template itself now has the lapel: there is no option yet, and texts, flat and tech pack are not done.
+
+**Earlier tries.** Ticket 21 holds a collar round the neck and lays its hanging part by geometry. Ticket 25 showed that a lapel on a straight roll line works as cloth, but took out its camp collar: at M the back of the collar had a point and the shirt's cloth under it crumpled. Since then ticket 39 gave sleeved woven garments their own drape numbers, and stage A widened the back.
+
+**How it is made.**
+- The front folds along a straight roll line (180 degrees, 4 mm between the layers), from the break point at the first button to the neckline. Contacts hold the lapel off the front.
+- The collar is one piece with a 2.8 cm stand and a 4.2 cm fall, sewn to the neck in the drape. After the drape it is laid along the neck and along the gorge of the lapels.
+- The gorge is a seam of the pattern but is not sewn in the drape. Sewn, it pulled the lapels up to the held collar and the jacket did not come to rest.
+- The back of the lapel is drawn as a right side. There is no facing piece yet.
+- All lapel and collar numbers are assumed.
+- The solvers did not change.
+
+**Measured (women's M).** At rest; seams 0.50 mm open at most; no vertex inside the body (cloth 1.8 mm, laid collar 0.9 mm from it). Sizes not looked at yet: women S and XL and men M and XL come to rest with the collar outside the body; men's S does not come to rest in 3 000 frames.
+
+**Still wrong.** Picture: `.scratch/toile-v2/pictures/35/jacket-lapel-M.jpg`.
+- Small bumps on the collar where it turns from the neck to the front, and a small point where the roll line meets the neck, on both sides.
+- The collar's outer edge shows straight segments. A finer collar mesh (1 cm) made the drape blow up.
+- The collar is designed, not simulated: it does not sag.
+- No topstitch on lapel or collar, and the edges have no thickness.
+- Engine tests (2) and app tests (5) fail: texts for the new names, a flat of the collar and the piece count are missing.
