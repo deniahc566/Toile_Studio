@@ -53,6 +53,26 @@ pub const TURNED_GAP: f64 = 4.0;
 /// push from beside (a flap that swings onto its base from flat blew up).
 pub const SLIDE: f32 = 0.015;
 
+/// The same for a contact of a free edge of a piece that lies on another (v2 ticket 41; a sewn
+/// vertex has a contact of its own, at rest there), and it may be that much farther beside for a
+/// small triangle: a free end
+/// of a neck facing slid 30 mm over the shoulder while the garment wrapped, was let go, and came
+/// to rest outside.
+pub const SLIDE_BETWEEN: f32 = 0.025;
+pub const AREA_BETWEEN: f32 = 3.0;
+/// The mark of such a contact, added to its first weight (which is at most 1).
+pub const BETWEEN: f32 = 2.0;
+
+/// The weights of the triangle's second and third corner of a layer contact.
+fn weights(hinge: &Hinge) -> [f32; 2] {
+    let first = if hinge.w[0] >= BETWEEN - 0.5 {
+        hinge.w[0] - BETWEEN
+    } else {
+        hinge.w[0]
+    };
+    [first, hinge.w[1]]
+}
+
 /// Layers that a flat fold pressed stay together: a contact whose vertex is farther than its
 /// least distance from the triangle pulls it back with this share of the contact's stiffness.
 pub const HOLD: f32 = 5.0e-5;
@@ -185,14 +205,20 @@ fn contact_depth(hinge: &Hinge, x: [Vec3; 4]) -> Option<Depth> {
         return None;
     }
     let n = n * (1.0 / area);
-    let q = x[1] + (x[2] - x[1]) * hinge.w[0] + (x[3] - x[1]) * hinge.w[1];
+    let [wb, wc] = weights(hinge);
+    let q = x[1] + (x[2] - x[1]) * wb + (x[3] - x[1]) * wc;
     let side = if hinge.w[2] < 0.0 { -1.0 } else { 1.0 };
     let apart = x[0] - q;
     let along = n.dot(apart);
     let beside = apart - n * along;
     // Also not farther beside than the triangle is wide (`area` is twice its area): the slopes of
     // its turn stay near 1, on a fine mesh and on a crumpled triangle.
-    if beside.dot(beside) > (SLIDE * SLIDE).min(area) {
+    let (slide, wide) = if hinge.w[0] >= BETWEEN - 0.5 {
+        (SLIDE_BETWEEN, AREA_BETWEEN)
+    } else {
+        (SLIDE, 1.0)
+    };
+    if beside.dot(beside) > (slide * slide).min(area * wide) {
         return None;
     }
     let depth = hinge.w[2].abs() - along * side;
@@ -225,7 +251,8 @@ fn contact_slopes(hinge: &Hinge, x: [Vec3; 4], c: &Depth) -> [Vec3; 4] {
     // A corner turns the plane by the opposite edge crossed with `beside`; to the vertex's side.
     let side = if hinge.w[2] < 0.0 { -1.0 } else { 1.0 };
     let t = c.beside * (side / c.area);
-    let weight = [1.0 - hinge.w[0] - hinge.w[1], hinge.w[0], hinge.w[1]];
+    let [wb, wc] = weights(hinge);
+    let weight = [1.0 - wb - wc, wb, wc];
     [
         c.normal,
         cross3(x[2] - x[3], t) - c.normal * weight[0],
