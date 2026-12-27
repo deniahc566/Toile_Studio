@@ -1267,7 +1267,7 @@ def shape_brows(brows, body, tris, eye_y, line):
     new_x = along[0] + (x - low) / (high - low) * (along[-1] - along[0])
     new_y = eye_y + np.interp(new_x, along, over) + (p[:, 1] - np.interp(x, at, middle)) * np.interp(new_x, along, thick)
     brows["p"] = np.stack([new_x * side, new_y, p[:, 2]], 1)
-    brows["p"][:, 2] = skin_z(brows["p"][:, :2]) + np.clip(off, 0.0038, 0.0046)
+    brows["p"][:, 2] = skin_z(brows["p"][:, :2]) + np.clip(off, 0.0021, 0.0029)
 
 
 # ---- One person ------------------------------------------------------------------------------
