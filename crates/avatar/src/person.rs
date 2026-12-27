@@ -1153,6 +1153,21 @@ impl Person {
         out
     }
 
+    /// The body's point of each vertex of the first surface.
+    pub fn render_points(&self) -> &[u32] {
+        &self.body.render
+    }
+
+    /// Which points of the body are of the head itself, above the neck: they are drawn finer
+    /// ([`crate::refine`]).
+    pub fn head_points(&self) -> Vec<bool> {
+        let neck = self.frame.levels[8] as f32 + 0.035;
+        let body = &self.body;
+        (body.head.iter().zip(&body.positions))
+            .map(|(&head, p)| head > 0.5 && p.y > neck)
+            .collect()
+    }
+
     /// The body's vertices of [`Self::fit`] without the split at the texture's seams.
     pub fn fit_body(&self, shape: &Shape) -> Vec<Vec3> {
         self.over_body(shape).0

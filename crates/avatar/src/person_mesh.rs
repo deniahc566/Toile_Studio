@@ -4,6 +4,7 @@
 
 use crate::BodyKind;
 use crate::person::{Material, Person};
+use crate::refine::refine;
 
 const MAGIC: &[u8; 4] = b"TPFT";
 
@@ -45,7 +46,8 @@ impl PersonMesh {
             .surfaces()
             .iter()
             .zip(person.fit(avatar.shape()))
-            .map(|(surface, mesh)| {
+            .enumerate()
+            .map(|(k, (surface, mesh))| {
                 let mut vertices = Vec::with_capacity(mesh.positions.len() * VERTEX_FLOATS);
                 for i in 0..mesh.positions.len() {
                     vertices.extend(mesh.positions[i]);
@@ -54,12 +56,20 @@ impl PersonMesh {
                     vertices.push(surface.occlusion.get(i).copied().unwrap_or(1.0));
                     vertices.extend(surface.tangents.get(i).copied().unwrap_or_default());
                 }
+                let (mut indices, live) = (surface.indices.clone(), surface.live.clone());
+                // The body is the first surface: its head is split finer.
+                if k == 0 {
+                    let (point, fine) = (person.render_points(), person.head_points());
+                    // The live view keeps its light triangles; their vertices take the
+                    // smoothed places.
+                    (indices, _) = refine(&mut vertices, point, &fine, &indices, &[]);
+                }
                 MeshSurface {
                     material: surface.material,
                     color: surface.color,
                     vertices,
-                    indices: surface.indices.clone(),
-                    live: surface.live.clone(),
+                    indices,
+                    live,
                 }
             })
             .collect();

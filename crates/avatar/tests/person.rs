@@ -629,3 +629,70 @@ fn a_cut_out_bleeds_its_color_and_keeps_its_alpha() {
         assert_eq!(pixel[3], before[4 * i + 3]);
     }
 }
+
+/// The head is drawn finer than the files have it: no crack at the border, the eyes' and the mouth's rims
+/// where they were, and no new triangle turned against the surface.
+#[test]
+fn the_drawn_head_is_split_finer_without_cracks() {
+    let shape = toile_avatar::Avatar::sample().to_bytes();
+    let (bytes, hair) = files(BodyKind::Female);
+    let mesh = PersonMesh::fit(bytes, hair[0], &shape).expect("a woman's person");
+    let skin = &mesh.surfaces[0];
+    let coarse = &person(BodyKind::Female).surfaces()[0];
+    let at = |i: u32| Vec3::from_slice(&skin.vertices[i as usize * VERTEX_FLOATS..][..3]);
+    let normal = |i: u32| Vec3::from_slice(&skin.vertices[i as usize * VERTEX_FLOATS + 3..][..3]);
+    assert!(skin.indices.len() > coarse.indices.len() + 3 * 15_000);
+    // The edges that belong to one triangle only, by place: the holes of the eyes and the mouth.
+    let open = |indices: &[u32]| {
+        let key = |i: u32| at(i).to_array().map(|v| (v * 1e5).round() as i32);
+        let mut edges: HashMap<_, i32> = HashMap::new();
+        for t in indices.chunks_exact(3) {
+            for k in 0..3 {
+                let (a, b) = (key(t[k]), key(t[(k + 1) % 3]));
+                if a != b {
+                    *edges.entry((a.min(b), a.max(b))).or_default() += 1;
+                }
+            }
+        }
+        let mut length = 0.0;
+        for ((a, b), count) in edges {
+            if count == 1 {
+                let p = |v: [i32; 3]| Vec3::from_array(v.map(|x| x as f32 * 1e-5));
+                length += p(a).distance(p(b));
+            }
+        }
+        length
+    };
+    let (before, after) = (open(&coarse.indices), open(&skin.indices));
+    // The rims stay where they were; a crack would add to them.
+    assert!(
+        (after - before).abs() < 0.002,
+        "open edges {before} m, {after} m"
+    );
+    let turned = skin
+        .indices
+        .chunks_exact(3)
+        .filter(|t| {
+            let face = (at(t[1]) - at(t[0])).cross(at(t[2]) - at(t[0]));
+            face.length() > 1e-7 && face.dot(normal(t[0]) + normal(t[1]) + normal(t[2])) < 0.0
+        })
+        .count();
+    let coarse_turned = coarse_turned(&skin.vertices, &coarse.indices);
+    assert!(
+        turned <= 4 * coarse_turned + 4,
+        "{turned} turned, {coarse_turned} before"
+    );
+}
+
+/// The triangles of `indices` that face against their corners' normals.
+fn coarse_turned(vertices: &[f32], indices: &[u32]) -> usize {
+    let at = |i: u32| Vec3::from_slice(&vertices[i as usize * VERTEX_FLOATS..][..3]);
+    let normal = |i: u32| Vec3::from_slice(&vertices[i as usize * VERTEX_FLOATS + 3..][..3]);
+    indices
+        .chunks_exact(3)
+        .filter(|t| {
+            let face = (at(t[1]) - at(t[0])).cross(at(t[2]) - at(t[0]));
+            face.length() > 1e-7 && face.dot(normal(t[0]) + normal(t[1]) + normal(t[2])) < 0.0
+        })
+        .count()
+}
