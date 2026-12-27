@@ -71,6 +71,10 @@ const GIRTH_ROWS: [(Measurement, usize); 4] = [
 ];
 /// The index of the hip in [`GIRTH_ROWS`] (the legs follow its factor).
 const HIP: usize = 2;
+const WAIST: usize = 1;
+/// The hip's factor over the waist's from which the waist counts as small for the hip: none of it
+/// below the first, all of it from the second.
+const SMALL_WAIST: [f64; 2] = [0.08, 0.14];
 /// The least room between the upper arm and the torso's rows under the armpit (the under-bust,
 /// bust and armpit rows), metres of the unit body (see `Shape::with_factors`): at the lines
 /// where a tape goes, more than the arm's fillet (3.5 cm), so the arm adds nothing to the girth;
@@ -271,6 +275,8 @@ const LEG_ROWS: [[f64; 5]; 15] = [
 const THIGH_SHARE: [f64; 2] = [0.44, 0.74];
 /// The heights between which it goes on to the hip's factor.
 const HIP_SHARE: [f64; 2] = [0.74, 0.90];
+/// The heights between which the leg's top takes the narrowing of a small waist.
+const LEG_TOP: [f64; 2] = [0.83, 0.95];
 /// Below the crotch each leg stays at least this far from the body's middle, metres of the base
 /// body: a fuller thigh moves out, so that there is room for cloth between the legs.
 const LEG_GAP: f64 = 0.0135;
@@ -390,6 +396,8 @@ pub struct Shape {
     /// The trunk's distance is the base body's at moved heights times this (≤ 1): a stretch
     /// makes distances up to that much longer.
     lipschitz: f64,
+    /// The share of their width that the legs' tops keep under a small waist (1: all of it).
+    leg_top: f64,
     /// The second derivatives of the splines through the torso's and the leg's rows.
     torso_bend: [[f64; 3]; 11],
     leg_bend: [[f64; 4]; 15],
@@ -540,6 +548,20 @@ impl Shape {
             row[1] *= factor;
             row[2] *= factor;
         }
+        // On a waist small for its hip, the row between them keeps its place between their two
+        // rows, as on the base body: with half of each girth's change it fell nearly to the
+        // waist in a few centimetres, a ledge over the hip (the legs' tops stood out under it).
+        // The sizes of the charts have no such waist and keep their rows.
+        let full = smoothstep(SMALL_WAIST, factors.girths[HIP] - factors.girths[WAIST]).0;
+        for c in [1, 2] {
+            let [hip, between, waist] = [2, 3, 4].map(|i| base.torso[i][c]);
+            let share = (hip - between) / (hip - waist);
+            let kept = torso[2][c] - share * (torso[2][c] - torso[4][c]);
+            torso[3][c] += full * (kept - torso[3][c]);
+        }
+        // The legs' tops narrow with that row, so that they stay as far inside the trunk.
+        let leg_top =
+            1.0 - full * (1.0 - torso[3][1] / (base.torso[3][1] * factors.girths[HIP])).max(0.0);
         let shoulder_base = base.shoulder + DVec3::new(factors.shoulder, 0.0, 0.0);
         let [l0, l1] = LEG_BAND;
         let [b0, b1] = BACK_BAND;
@@ -557,6 +579,7 @@ impl Shape {
             arm: Arm::new(base, shoulder_base, factors.arm, factors.upper_arm),
             lipschitz,
             torso_bend: bends(&torso),
+            leg_top,
             leg_bend: bends(&LEG_ROWS),
         };
         let joint_y = shape.unit_y(shoulder_base.y);
@@ -1115,6 +1138,9 @@ impl Shape {
         let squeeze = 0.45 * (rx + LEG_GAP - cx).max(0.0) * gap;
         rx -= squeeze;
         rz += squeeze;
+        // Above the crotch the outer side comes in under a small waist (the inner one stays).
+        let narrow = (cx + rx) * (1.0 - self.leg_top) * smoothstep(LEG_TOP, y).0;
+        let (cx, rx) = (cx - 0.5 * narrow, rx - 0.5 * narrow);
         [cx + (rx + LEG_GAP - cx).max(0.0) * gap, cz, rx, rz]
     }
 
