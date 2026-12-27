@@ -171,3 +171,26 @@ fn covered_cloth_far_under_the_outer_one_stays_in_the_drawing() {
     assert_eq!(hidden, 0);
     assert!(covered > 0);
 }
+
+/// v2 ticket 40: a turned hem is a second layer that faces the body. Pressed to the body it can
+/// lie just outside the outer face; the space outside is still outside.
+#[test]
+fn a_turned_hem_does_not_make_the_space_outside_it_inside() {
+    let body = body();
+    let mut inner = tube(0.104, 0.4, 0.7);
+    // The turned part: the lowest 4 cm again, the other way round, a millimetre farther out.
+    let hem = tube(0.105, 0.4, 0.44);
+    let first = inner.positions.len() as u32;
+    inner.positions.extend(&hem.positions);
+    inner
+        .triangles
+        .extend(hem.triangles.iter().map(|t| Triangle {
+            v: [t.v[0] + first, t.v[2] + first, t.v[1] + first, 0],
+            ..*t
+        }));
+    inner.pieces[0].slots = (0..inner.positions.len() as u32).collect();
+    inner.pieces[0].triangles = 0..inner.triangles.len() as u32;
+    let covered = over(&body, &inner, &inner.positions, |_| true);
+    let s = covered.sample(at(0.13, 0.42));
+    assert!(s.w > 0.02, "{}", s.w);
+}

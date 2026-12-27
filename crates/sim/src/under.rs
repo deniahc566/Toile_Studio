@@ -30,6 +30,8 @@ use crate::setup::{ClothSetup, Contact};
 const BAND: f32 = 0.04;
 /// Without contacts (a test's surface), a vertex's side of a contact, m.
 const RADIUS: f32 = 0.0013;
+/// A triangle this near the body that faces it is a turned part, metres.
+const TURNED: f32 = 0.01;
 /// The inner cloth is drawn at least this far under the outer one, m.
 pub const DRAWN_UNDER: f32 = 0.003;
 /// How far out from the inner cloth the outer one is looked for, m, and how far in (the outer
@@ -131,6 +133,14 @@ pub fn over(
         if n == Vec3::ZERO {
             continue;
         }
+        // Cloth on the body that faces it is a turned part (a hem): its outer side is still the
+        // one away from the body.
+        let on = body.sample((a + b + c) / 3.0);
+        let n = if on.w < TURNED && n.dot(on.truncate().normalize_or_zero()) < -0.5 {
+            -n
+        } else {
+            n
+        };
         let radius = t
             .iter()
             .map(|&v| {
