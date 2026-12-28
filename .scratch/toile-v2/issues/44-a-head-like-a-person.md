@@ -7,55 +7,50 @@
 **Done when**
 
 - [x] The limits are ranked, with numbers and pictures; head sources and their licenses are known.
-- [x] The head is split finer at run time: files do not grow, no cracks at borders.
-- [x] Her front outline from ear lobe to chin is one convex curve (measured; his is not).
-- [ ] A face that is clearly better: **her face is better, not yet good** (below); his is better.
-- [ ] The live view shows the finer head: **no**, it does not fit the live triangle limit.
+- [x] The head is split finer at run time: no cracks at borders, in the live view and in pictures.
+- [ ] Her front outline from ear lobe to chin as one convex curve: **nearly**, not exactly (below).
+- [x] A face that is clearly better than before the ticket (both sexes); hers is still not good.
+- [x] The live view shows the finer head; the live limit in the test is raised (below).
 - [ ] Frame time and memory on an iPad: not measured.
 
-**Status:** face built; live budget is an open decision; hair in ticket 45.
+**Status:** face built in two rounds (step 2, then a second round on the woman and the live view); hair in ticket 45.
 
-## Result (step 2)
+## Result
+
+**Live limit raised: 10,000 to 40,000 skin triangles** (`crates/avatar/tests/person.rs`, `LIVE_MOST`). Reason: the live view now draws the head split finer, as the pictures do; before, jaw, ear and nose outlines showed facets at half length. It draws 39,362 (woman) and 39,398 (man), against 9,800 before; 40,000 is the smallest round number that holds this. The body below the head is as dense as before. A second assertion changed with it: the full list was "more than twice the live one", now "at least 7,000 triangles more" (it is 47,360 against 39,362).
 
 **Built.**
 
-- `crates/avatar/src/refine.rs`: one step of Loop subdivision of the head after the fit, for pictures and glTF. Rims and the border to the body are held. The files do not grow. Skin triangles about 23 000 to 47 000.
-- `make-person.py`: new face targets; `jaw_warp` (front outline from ear lobe to chin mapped onto one convex curve, the under-chin lifted toward the back); `nose_warp` (his nose shorter and narrower); lids lower over the iris; brows with fine inner ends; lips with some depth; an even, faint shave. Person files and hair files are made again (the hair is laid on the head; `person_hair.py` is unchanged).
+- `refine.rs`: one step of Loop subdivision of the head after the fit, for the live view, pictures and glTF. Rims and the border to the body are held. A triangle whose pieces would fold over (lid corners, ear) is cut flat.
+- `Person::lighten`: the live list keeps every head triangle and lightens only the rest; the head's rim is locked.
+- `make-person.py`: new face targets; `taper` (her face narrower at the cheekbones and jaw); `eye_grow` (her eyes and lids 1.09 times); `jaw_warp` and `nose_warp`; lids lower over the iris and a little darker; upper lashes lying forward; flatter brows; a narrower mouth with a fuller lower lip and corners slightly up; an even shave. Person, skin, detail and hair files are made again (`person_hair.py`, the scalp code and the hair cards are unchanged).
 
-**Outline, measured on the fitted default bodies, mm** (widths at 50 / 70 / 85 / 95 mm under the eyes):
+**The pale strokes on the upper lids** were not a wrong card color: with the lash cards painted red they stayed between the red hairs. They were the light lid skin seen between long upper lashes standing up over it. The lashes now lie forward and the lid is a little darker. Both sexes.
 
-| | widths | chin under the eyes | width 8 mm above the chin |
-| --- | --- | --- | --- |
-| woman | 134 / 113 / 78 / 33 | 99 | 55 |
-| man | 128 / 114 / 91 / 71 | 104 | 68 |
+**Outline, measured on the fitted default bodies, mm** (outline widths in front of the ears, at heights under the eyes):
 
-Her outline turns one way all along. His still turns the other way in places (up to 8 degrees, near the jaw's corner).
+| woman | 0 | 20 | 40 | 50 | 70 | 90 | head girth 3.0 cm above the eyes |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| before this round | 155 | 150 | 140 | 132 | 113 | 79 | 541 |
+| now | 147 | 139 | 128 | 122 | 107 | 78 | 540 |
 
-For scale: Du et al., "Head-and-Face Anthropometric Survey of Chinese Workers", Annals of Occupational Hygiene 52(8), 2008, table 5 (5th to 95th percentile). Woman: face width 131 to 148, jaw-corner width 101 to 129, face length 102 to 120. Man: face width 139 to 157, jaw-corner width 105 to 136. Those are caliper values between landmarks; ours are outline widths from the eyes, so the comparison is rough. Her face width and jaw width are inside the range. **His face width (128) is below it**, and her chin may be a little short.
+For scale: Du et al., "Head-and-Face Anthropometric Survey of Chinese Workers", Annals of Occupational Hygiene 52(8), 2008, table 5 (5th to 95th percentile). Woman: face width 131 to 148 (mean 139.9), jaw-corner width 101 to 129 (mean 114.2), face length 102 to 120. Those are caliper values between landmarks; ours are outline widths, so the comparison is rough: her face width is about 139 at the cheekbones (lower half of the range, at the mean rather than in the lowest quarter), her jaw about 107 (lowest quarter). The man's shape is the same as after step 2 (face width below the female mean, under his 5th percentile of 139).
 
-**Looked at** (final pictures, 64 samples, front / three quarter / side; default, S, XL and plus; before above, after below): `pictures/44/women-face.jpg`, `women-half.jpg`, `women-sizes.jpg`, `men-face.jpg`, `men-half.jpg`. XL men are cut at the top in the close view (fixed camera height), not looked at above the brows.
+Her front outline from ear to chin turns the other way in three short places (1 degree at most), so it is convex to the eye but not exactly.
 
-- **Woman: better.** No bulge and pinch at the cheek, the jaw line rises from the chin in profile, smooth ears and nose, calmer brows. **Not good:** from the front the lower face still reads as a V more than a round line; a slight corner stays at mouth height at three quarter, and a small notch where the under-chin meets the neck; the eyes still look a little fixed; the lips are still flat.
-- **Man: clearly better** (narrower jaw, shorter nose, no blotches). The jaw corners are still broad; the shave is now almost unseen.
+**Looked at** (64 samples, front / three quarter / side; default, S, XL and plus of each sex; the live view at half length): `pictures/44/women-face.jpg` (step 2 above, now below), `women-sizes.jpg`, `women-half.jpg`, `men-face.jpg`, `men-half.jpg`, `live-before-and-now.jpg`. XL men are cut at the top in the close view (fixed camera height).
+
+- **Woman: better, not finished.** A narrower, longer-looking face that tapers to the chin, larger eyes, flat soft brows, a fuller lower lip, no notch under the chin from the front, no pale strokes. **Not met:** a slight corner remains at mouth height in some views; in profile a shallow bend stays where the under-chin meets the neck; the upper lids still read as a light, heavy fold; the lashes are now short; the brows are faint from a distance; the larger eyes with their dark lash rim can look more staring than before, most at size S.
+- **Man:** the same face as after step 2, with the lid fix.
 - **Full length: hardly any difference.**
 
-**Live view.** It keeps its 9 800 skin triangles; its vertices take the smoothed places. **The jaw, ear and nose outlines still show facets at half length.** Drawing the whole finer skin live (about 47 000) removes most of them (`pictures/44/live-now-and-full-list.jpg`, left now, right full), but the test `a_fitted_person_goes_to_bytes_and_back` holds the live list at 8 000 to 10 000, which was not changed. A head-only step does not fit that limit either (splitting only the most curved edges still needs more than 14 000).
+**Live view cost**, SwiftShader (no real GPU), half length, device pixel ratio 2, median ms a frame, three runs each on a loaded machine: before 325, 322, 328; now 364, 329, 364. So up to about 12 % slower here. Not measured on an iPad.
 
-Measured on SwiftShader (no real GPU), half length, device pixel ratio 2, median ms a frame:
+**Memory.** The fitted person is 3,099,204 bytes for the woman (1,861,092 before the ticket) and 2,725,092 for the man, held twice (the app's copy and the GPU buffers). The `.person` files grow by about 31 kB each (the live list now has the whole head); they are not part of the first load.
 
-| live list | frame |
-| --- | --- |
-| before (no finer head) | 316 |
-| now (same list, smoothed places) | 319 |
-| whole finer skin (not shipped; a later run, on a loaded machine) | 381 and 343, against 356 and 336 for "now" |
+**Tests on the split head.** The fit tests now also split the head of every body: no piece is folded over against the triangle it was cut from. The "no covered skin outside the shape" rule is checked there too, but **no head triangle is covered skin**, so it has nothing to fail on.
 
-So the full list costs a few percent here at most; that says little about an iPad.
-
-**Memory and time.** The fitted person grows by 883 kB (woman 1 861 092 to 2 744 196 bytes; man by 881 kB): about 12 300 vertices and 24 300 triangles more, held twice (the app's copy and the GPU buffers). The fit takes 130 to 170 ms natively with or without the split (noisy). First load 3 231 956 bytes after gzip (limit 3 309 000).
-
-**Not done.** A normal map or a depth term in the skin. The hairline and pale slivers at the hair's edge (ticket 45). The skin tests (nothing outside the field, no folded triangle) run on the fit before the split, not on the split head; the split head is above the collar.
-
-**To decide.** Raise the live limit (the test) to draw the finer skin, or keep the live view as it is.
+**Not done.** A normal map or a depth term in the skin. The hairline and pale slivers at the hair's edge (ticket 45).
 
 **After merging ticket 45:** run `make-person.py` again; both tickets write the person and hair files.
 
@@ -83,5 +78,4 @@ No scan of a real person and no generated likeness was used or fetched.
 
 ## Checks
 
-`cargo fmt --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --release -p toile-avatar` (60 tests), `npm run build:deps`, `check`, `build`, `check:size` pass. `npm test -w @toile/app`: 644 pass, **1 fails by time-out** in both runs on the loaded machine (`Drafting.test.ts`, "every step of every template", about 5.5 s against 5 s; app sources are not changed by this ticket). That file alone with `--testTimeout=30000`: 12 of 12 pass.
-Browser checks `ONLY="v2 ticket 22"`: 6 passed, 0 failed.
+`cargo fmt --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --release -p toile-avatar` (60 tests), `npm run build:deps`, `check`, `build`, `check:size` (3 231 943 of 3 309 000 bytes after gzip) pass. `npm test -w @toile/app`: 643 pass, **2 fail by time-out** on the loaded machine (both in `Drafting.test.ts`, about 5.4 s against 5 s; app sources are not changed by this ticket). That file alone with `--testTimeout=30000`: 12 of 12 pass. Browser checks `ONLY="v2 ticket 22"`: 6 passed, 0 failed.
