@@ -403,11 +403,11 @@ def bun(center, axis):
     lift = -0.010 + 0.008 * begin + 0.024 * t**0.9
     radial = np.cos(angle)[:, None] * e1 + np.sin(angle)[:, None] * e2
     line = center + radial * r[:, None] + a * lift[:, None]
-    thick = 0.0122 * smoothstep(-0.05, 0.28, t) * (1 - 0.6 * smoothstep(0.72, 1.0, t))
+    thick = 0.0122 * smoothstep(-0.2, 0.3, t) * (1 - 0.5 * smoothstep(0.72, 1.0, t))
     for k in (0, 1):
         wind = 2 * np.pi * (3.4 * t + k / 2)
-        path = line + (radial * np.cos(wind)[:, None] + a * np.sin(wind)[:, None]) * (0.3 * thick)[:, None]
-        parts.append(tube(path, thick * 0.95, ROPE, twist=1.1, sides=10))
+        path = line + (radial * np.cos(wind)[:, None] + a * np.sin(wind)[:, None]) * (0.2 * thick)[:, None]
+        parts.append(tube(path, thick * 1.02, ROPE, twist=1.1, sides=10))
     return join(*parts)
 
 
