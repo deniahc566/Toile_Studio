@@ -8,6 +8,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use common::settle;
+use glam::Vec3;
 use toile_avatar::{Avatar, Measurement, Measurements};
 use toile_engine::template::OptionValue;
 use toile_engine::{Command, DesignNames, DesignSize, Engine};
@@ -372,6 +373,9 @@ fn rests(
         .fold(f64::MAX, f64::min);
     let lowest = solver.x.iter().map(|p| p.y).fold(f32::MAX, f32::min);
     dump(engine, &solver, label);
+    if label.starts_with("collarless") {
+        back_is_alike(engine, &solver, label);
+    }
     // The collar as it is laid.
     if let Some(leaf) = toile_sim::CollarLeaf::new(solver.setup(), |p| engine.worn(p)) {
         let collar = Laid::new(engine, &solver, &leaf);
@@ -483,6 +487,91 @@ fn jacket(chart: &str, size: &str, shaping: &str) {
         &format!("jacket {chart} {size}"),
         &[],
     );
+}
+
+/// The depth of the back between the armholes (3 to 26 cm under its top, on a grid of 5 mm) is
+/// alike left and right: RMS under 6 mm, the limit of the shirt's upper back.
+fn back_is_alike(engine: &Engine, solver: &CpuSolver, label: &str) {
+    let setup = solver.setup();
+    let back: Vec<[Vec3; 3]> = setup
+        .pieces
+        .iter()
+        .filter(|p| {
+            engine
+                .piece(p.piece)
+                .is_some_and(|q| q.name().to_lowercase().starts_with("back"))
+        })
+        .flat_map(|p| p.triangles.clone())
+        .map(|t| {
+            let v = setup.triangles[t as usize].v;
+            [0, 1, 2].map(|k| solver.x[v[k] as usize])
+        })
+        .collect();
+    let top = back.iter().flatten().map(|p| p.y).fold(f32::MIN, f32::max);
+    let depth = |x: f32, y: f32| {
+        back.iter()
+            .filter_map(|&[a, b, c]| {
+                let d = (b.x - a.x) * (c.y - a.y) - (c.x - a.x) * (b.y - a.y);
+                let u = ((x - a.x) * (c.y - a.y) - (c.x - a.x) * (y - a.y)) / d;
+                let v = ((b.x - a.x) * (y - a.y) - (x - a.x) * (b.y - a.y)) / d;
+                (u >= 0.0 && v >= 0.0 && u + v <= 1.0)
+                    .then_some(a.z + u * (b.z - a.z) + v * (c.z - a.z))
+            })
+            .reduce(f32::min)
+    };
+    let (mut sum, mut count) = (0.0, 0);
+    for i in 0..28 {
+        for j in 0..43 {
+            let (x, y) = (0.005 + 0.005 * i as f32, top - 0.26 + 0.005 * j as f32);
+            if let (Some(left), Some(right)) = (depth(x, y), depth(-x, y)) {
+                sum += (left - right).powi(2);
+                count += 1;
+            }
+        }
+    }
+    let unlike = (sum / count as f32).sqrt();
+    println!(
+        "{label}: left and right of the back {:.1} mm apart (RMS of {count})",
+        unlike * 1e3
+    );
+    assert!(
+        count > 500 && unlike < 6e-3,
+        "{label}: left and right of the back are unlike"
+    );
+}
+
+/// v2 ticket 46: the collarless jacket has no pressed fold, so the cloth round its armholes bends
+/// less sharply.
+fn collarless(chart: &str, size: &str, shaping: &str) {
+    let engine = design(
+        "jacket",
+        DesignSize::Chart {
+            chart: chart.into(),
+            size: size.into(),
+        },
+        &[
+            ("shaping", OptionValue::Choice(shaping.into())),
+            ("neckline", OptionValue::Choice("collarless".into())),
+        ],
+    );
+    let count = if shaping == "princess" { 12 } else { 10 };
+    rests(
+        &engine,
+        engine.mannequin(),
+        count,
+        &format!("collarless jacket {chart} {size}"),
+        &[],
+    );
+}
+
+#[test]
+fn the_womens_collarless_jacket_m_rests() {
+    collarless("vn-women", "M", "princess");
+}
+
+#[test]
+fn the_mens_collarless_jacket_xl_rests() {
+    collarless("vn-men", "XL", "plain");
 }
 
 #[test]

@@ -710,6 +710,7 @@ fn flat(piece: PieceId, mesh: &Mesh, offset: f64, fabric: Fabric) -> ClothPiece<
         interfacing: Vec::new(),
         on_arm: false,
         on_back: false,
+        on_torso: false,
     }
 }
 

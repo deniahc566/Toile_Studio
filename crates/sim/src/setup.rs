@@ -253,6 +253,8 @@ pub struct ClothPiece<'a> {
     pub on_arm: bool,
     /// It is placed on the back of the torso (v2 ticket 46, see [`BACK_BEND`]).
     pub on_back: bool,
+    /// It is placed on the torso, front or back (v2 ticket 46: a skirt's pieces are not).
+    pub on_torso: bool,
 }
 
 /// A woven garment with sleeves (v2 ticket 39). A woven hardly stretches (cotton poplin:
@@ -267,14 +269,16 @@ pub const SLEEVED_STRETCH: f32 = 300.0;
 /// N·m, warp and weft.
 pub const SLEEVED_BEND: [f32; 2] = [5.0e-5, 3.2e-5];
 /// The same for the sleeves and the back where a sleeve is sewn into the rest of a garment
-/// without a pressed fold (v2 ticket 46). With less, the folds beside the back armholes are
+/// (v2 ticket 46). With less, the folds beside the back armholes are
 /// narrower than the mesh can hold: their shape, and on which side they are, changed with a few
 /// percent of the mesh size or two degrees of the arm.
 pub const BACK_BEND: [f32; 2] = [4.0e-4, 2.6e-4];
-/// And for the other pieces of such a garment (the fronts): with [`BACK_BEND`] on them too, the
-/// front covers a Peter Pan collar at size XL. A garment with a pressed fold keeps
-/// [`SLEEVED_BEND`] all over: the stiffer cloth opens the jacket's lapel past the limit of its
-/// test.
+/// And for the other pieces of such a garment on the torso (the fronts): with [`BACK_BEND`] on
+/// them too, the front covers a Peter Pan collar at size XL. A garment with a pressed fold
+/// anywhere (a jacket with a lapel, a turned hem) keeps [`SLEEVED_BEND`] all over: with the stiffer
+/// cloth the lapel opens past the limit of its test, and with it on only the unfolded pieces a
+/// shirt with a turned hem does not come to rest. So does a piece that is not on the torso or an
+/// arm (a skirt).
 pub const ARMHOLE_BEND: [f32; 2] = [1.5e-4, 9.6e-5];
 /// A fabric stiffer than this along a thread, N/m, is a woven here (the knits of the presets are
 /// at most 1 230).
@@ -441,6 +445,9 @@ impl<'a> ClothPiece<'a> {
                 .placement()
                 .is_some_and(|p| p.point.starts_with("arm-")),
             on_back: piece.placement().is_some_and(|p| p.point == "torso-back"),
+            on_torso: piece
+                .placement()
+                .is_some_and(|p| p.point.starts_with("torso-")),
         }
     }
 }
@@ -569,14 +576,11 @@ impl ClothSetup {
         let mut globals = Builder::default();
         let mut bases = Vec::with_capacity(pieces.len());
         let sleeved = joined(pieces.iter().map(|p| p.on_arm).collect(), seams);
-        let folded = |i| {
-            folds
-                .creases
-                .iter()
-                .chain(&folds.bridges)
-                .any(|c| c.piece == i)
-        };
-        let pressed = joined((0..pieces.len()).map(folded).collect(), seams);
+        // Every piece of a garment with a pressed fold somewhere.
+        let folded = (0..pieces.len())
+            .map(|i| folds.creases.iter().any(|c| c.piece == i))
+            .collect();
+        let pressed = joined(folded, seams);
         let armholes = joined(armhole_sides(pieces, seams), seams);
         for (index, piece) in pieces.iter().enumerate() {
             if piece.positions.len() != piece.mesh.vertex_count() {
@@ -601,13 +605,15 @@ impl ClothSetup {
                 .map(|c| &c.1)
                 .collect();
             let first = globals.triangles.len();
-            let bend = sleeved[index].then_some(if !armholes[index] || pressed[index] {
-                SLEEVED_BEND
-            } else if piece.on_arm || piece.on_back {
-                BACK_BEND
-            } else {
-                ARMHOLE_BEND
-            });
+            let bend = sleeved[index].then_some(
+                if !armholes[index] || pressed[index] || !(piece.on_arm || piece.on_torso) {
+                    SLEEVED_BEND
+                } else if piece.on_arm || piece.on_back {
+                    BACK_BEND
+                } else {
+                    ARMHOLE_BEND
+                },
+            );
             globals.add_piece(piece, bend, &creased, &contacts);
             for crease in creases {
                 mark_side(

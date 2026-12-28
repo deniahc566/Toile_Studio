@@ -655,6 +655,7 @@ fn skirt(options: &Skirt, name: &str, report: bool) -> Rest {
             interfacing: Vec::new(),
             on_arm: false,
             on_back: false,
+            on_torso: false,
         })
         .collect();
 

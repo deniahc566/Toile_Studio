@@ -131,6 +131,7 @@ pub fn piece(
         interfacing: Vec::new(),
         on_arm: false,
         on_back: false,
+        on_torso: false,
     }
 }
 

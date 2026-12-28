@@ -852,6 +852,11 @@ fn folded_at_the_armholes(engine: &Engine, solver: &CpuSolver) -> f32 {
         })
         .flat_map(|s| s.slots().iter().map(|&v| at(v)))
         .collect();
+    // With no seam found there would be no fold to count.
+    assert!(
+        armholes.iter().any(|p| p.x < -0.1) && armholes.iter().any(|p| p.x > 0.1),
+        "no armhole seam on one side or both"
+    );
     setup
         .hinges
         .iter()
