@@ -10,7 +10,7 @@
 //! A triangle is split by the number of its edges that have a midpoint. A texture seam splits a
 //! point of the body into several vertices: they all take the point's place.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use glam::Vec3;
 
@@ -35,7 +35,8 @@ pub fn refine(
         places[point[i] as usize] = read(vertices, i, 0);
     }
     // Across each edge of the body's points: the third corners of its triangles.
-    let mut across: HashMap<(u32, u32), Vec<u32>> = HashMap::new();
+    // In order: the sums below are of floats, and two fits must give the same bytes.
+    let mut across: BTreeMap<(u32, u32), Vec<u32>> = BTreeMap::new();
     for t in indices.chunks_exact(3) {
         for k in 0..3 {
             let [a, b, c] = [0, 1, 2].map(|i| point[t[(k + i) % 3] as usize]);
@@ -166,7 +167,7 @@ struct Split<'a> {
     fine: &'a [bool],
     /// Where each old point was before any move.
     places: &'a [Vec3],
-    across: &'a HashMap<(u32, u32), Vec<u32>>,
+    across: &'a BTreeMap<(u32, u32), Vec<u32>>,
     /// Edges that are cut at their middle.
     flat: &'a HashSet<(u32, u32)>,
     midpoints: HashMap<(u32, u32), u32>,

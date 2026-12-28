@@ -8,7 +8,8 @@ mesh, targets, rig, skins, eyes, brows, lashes, hair and shoes). The script need
 Pillow on the machine that makes the files; the app needs neither.
 
 Steps: shape the base mesh with the targets, make it symmetric, pose it (arms 40 degrees from the
-body, legs as the mannequin's, the hands at rest), fit the hair, eyes and shoes to it, pack the textures into two
+body, legs as the mannequin's, the hands at rest), warp the face (`face_warp`, `eye_grow`,
+`jaw_warp`, `nose_warp`), fit the hair, eyes and shoes to it, pack the textures into two
 atlases, and mark for each vertex what the run-time fit does with it. Then the Rust binary
 `make-person` lays the body on the default mannequin and writes `<kind>.person` and the hair.
 
@@ -54,8 +55,8 @@ FACE_FEMALE = {
     "mouth/mouth-lowerlip-volume-incr": 0.3,
     "mouth/mouth-scale-horiz-decr": 0.25,
     "mouth/mouth-angles-up": 0.7,
-    "expression/units/asian/eye-left-opened-up": -0.45,
-    "expression/units/asian/eye-right-opened-up": -0.45,
+    "expression/units/asian/eye-left-opened-up": -0.6,
+    "expression/units/asian/eye-right-opened-up": -0.6,
     **both_sides("ears/*-ear-wing-decr", 0.65),
     **both_sides("ears/*-ear-scale-decr", 0.3),
     **both_sides("eyes/*-eye-scale-incr", 0.55),
@@ -120,21 +121,20 @@ PEOPLE = {
         },
         "skin": "skin_young_asian_female_bare.jpg",
         "eyes": "eyes_darkbrown.png",
-        "brows": ("eyebrows_eyebrow004", (52, 37, 28), 1.7),
+        "brows": ("eyebrows_eyebrow004", (44, 31, 24), 2.0),
         # Long, nearly straight and soft, the inner ends low: a calm look.
         "brow_line": ((0.0145, 0.0199, 0.55), (0.023, 0.0201, 1.3), (0.035, 0.0205, 1.55), (0.048, 0.0204, 1.4), (0.062, 0.0188, 0.9)),
-        "brow_shade": 1.1,
-        "lashes": ("eyelashes_eyelashes03", 1.3),
+        "brow_shade": 1.25,
+        "lashes": ("eyelashes_eyelashes03", 1.1),
         # The first one is the default. They share one texture.
         "hair": ["bun", "ponytail"],
         # Ballet flats, made from the foot.
         "shoes": None,
         "shoe_color": (32, 28, 30),
         "make_up": True,
-        # Narrower at the jaw's corners, a little fuller beside the chin: one round line from
-        # the ear to the chin.
-        # The jaw's outline: how far under the eyes the ear lobes end, the powers of the curve,
-        # and its half width there as a share of what the data gives.
+        # The jaw's outline, one round line from the ear to the chin: how far under the eyes the
+        # ear lobes end (m), the two powers of the curve, its half width there as a share of what
+        # the data gives, and how far the under-chin rises toward the back (`rise`, m).
         "jaw": (0.048, 2.15, 1.8, 0.99, 0.003),
         # The nose's tip: how far back, how far up (m), and how much narrower.
         "nose": (0.0, 0.0, 0.0),
@@ -142,7 +142,8 @@ PEOPLE = {
         # at the cheekbones and the jaw, nothing where a hat sits.
         "taper": ((-0.025, 0.0, 0.02, 0.04, 0.055, 0.07, 0.09, 0.11), (0.0, 0.003, 0.0065, 0.005, 0.0055, 0.0045, 0.002, 0.0)),
         # The eyes and the lids round them, larger.
-        "eye_grow": 1.09,
+        "eye_grow": 1.05,
+        # The face outside the eyes narrower (`face_warp`): by height about the eyes (m), a factor.
         "narrow": ((-0.14, -0.11, -0.092, -0.075, -0.055, -0.035, 0.0, 0.12), (1.0, 1.0, 1.03, 0.99, 0.93, 0.95, 0.99, 1.0)),
         "longer": 0.0,
         "slim": 1.0,
@@ -1129,7 +1130,7 @@ def face_paint(source, uvs, quads, uvt, head_faces, body, weights, eye, lids, he
         pixels = toward((244, 206, 184), 0.1 * blob(0.046, eye[1] - 0.026, 0.017, 0.008))
         pixels = toward((244, 206, 184), 0.08 * blob(0.0, eye[1] - 0.012, 0.005, 0.024, 0.02))
         pixels = toward((150, 102, 88), 0.05 * shade)
-        pixels = toward((58, 38, 32), 0.75 * liner)
+        pixels = toward((58, 38, 32), 0.6 * liner)
         pixels = toward((132, 90, 80), 0.6 * margin)
         pixels = toward((96, 62, 56), 0.7 * rim)
     else:

@@ -709,8 +709,9 @@ impl Tree {
     }
 }
 
-/// The triangles of the skin and of the shoes that the live view draws (the pictures draw all).
-const LIVE_SKIN: usize = 9800;
+/// The triangles of the skin below the head and of the shoes that the live view draws (the
+/// pictures draw all; the head is whole in both).
+const LIVE_BODY: usize = 7000;
 const LIVE_SHOES: usize = 2000;
 
 /// The hairstyles of a kind, the default first.
@@ -752,7 +753,7 @@ fn main() {
             fit_to_default(&mut person);
             occlusion(&mut person, skin.as_deref());
             if i == 0 {
-                person.lighten(LIVE_SKIN, LIVE_SHOES);
+                person.lighten(LIVE_BODY, LIVE_SHOES);
                 for surface in person.surfaces() {
                     if !surface.live.is_empty() {
                         println!(
