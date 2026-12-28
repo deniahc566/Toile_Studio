@@ -7,10 +7,9 @@ import femaleBun from '../../../crates/avatar/assets/person/female-bun.hair?url'
 import femaleDetail from '../../../crates/avatar/assets/person/female-detail.webp?url';
 import femalePonytail from '../../../crates/avatar/assets/person/female-ponytail.hair?url';
 import femaleSkin from '../../../crates/avatar/assets/person/female-skin.webp?url';
-import femaleHairTexture from '../../../crates/avatar/assets/person/female-hair.webp?url';
+import hairTexture from '../../../crates/avatar/assets/person/hair.webp?url';
 import maleBody from '../../../crates/avatar/assets/person/male.person?url';
 import maleDetail from '../../../crates/avatar/assets/person/male-detail.webp?url';
-import maleHairTexture from '../../../crates/avatar/assets/person/male-hair.webp?url';
 import maleShort from '../../../crates/avatar/assets/person/male-short.hair?url';
 import maleSkin from '../../../crates/avatar/assets/person/male-skin.webp?url';
 import fitModule from '../generated/person/toile_person_web.wasm?url';
@@ -30,8 +29,8 @@ export interface PersonFileUrls {
 /** The files of a kind of person with this hair (a man has one style). */
 export function personUrls(kind: BodyKind, hair: HairStyle): PersonFileUrls {
   return kind === 'male'
-    ? { body: maleBody, hair: maleShort, skin: maleSkin, detail: maleDetail, hairTexture: maleHairTexture }
-    : { body: femaleBody, hair: hair === 'ponytail' ? femalePonytail : femaleBun, skin: femaleSkin, detail: femaleDetail, hairTexture: femaleHairTexture };
+    ? { body: maleBody, hair: maleShort, skin: maleSkin, detail: maleDetail, hairTexture }
+    : { body: femaleBody, hair: hair === 'ponytail' ? femalePonytail : femaleBun, skin: femaleSkin, detail: femaleDetail, hairTexture };
 }
 
 /** What the 3D view needs of one kind of person with one style of hair. */

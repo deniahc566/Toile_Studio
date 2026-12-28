@@ -13,7 +13,7 @@ atlases, and mark for each vertex what the run-time fit does with it. Then the R
 `make-person` lays the body on the default mannequin and writes `<kind>.person` and the hair.
 
 Written to crates/avatar/assets/person/: <kind>.person, <kind>-<style>.hair, <kind>-skin.webp,
-<kind>-detail.webp and <kind>-hair.webp (the strands).
+<kind>-detail.webp and hair.webp (the strands, one for all).
 """
 
 import argparse
@@ -1147,7 +1147,7 @@ def face_paint(source, uvs, quads, uvt, head_faces, body, weights, eye, lids, he
     brow *= smoothstep(along[0] - 0.003, along[0] + 0.009, x) * (1 - smoothstep(along[-1] - 0.013, along[-1] + 0.002, x))
     pixels = toward(np.asarray(spec["brows"][1], float) * 1.9, spec["brow_shade"] * (0.36 + 0.08 * grain) * brow)
     # The scalp under the hair.
-    hair = person_hair.scalp(head, place, known)
+    hair = person_hair.scalp(head, spec["hair"], place, known)
     # Thin toward the hairline: a warm brown, not a dark band.
     deep = smoothstep(0.45, 0.9, hair)[:, :, None]
     pixels = toward(np.array([96, 66, 50]) * (1 - deep) + np.array([27, 19, 16]) * deep, 0.95 * hair)
@@ -1416,22 +1416,14 @@ def person(base, kind, spec, out):
 
     # The hair, of the head's own shape.
     ear = sum(np.linalg.norm(base.target(f"ears/{side}-ear-scale-incr"), axis=1) for side in "lr")[:BODY]
-    of_head = base.weights[:, base.subtree("neck01")].sum(1)[:BODY] > 0.5
-    # Without the ears, by an oval about each: they would make the head there as wide as they are.
+    of_head = base.weights[:, head_bones].sum(1)[:BODY] > 0.5
+    # Without the ears: their rims would make the head there as wide as they are. The middle of
+    # an ear is where the hairline goes over it.
     ear_at = body[of_head & (ear > 0.85 * ear.max()) & (body[:, 0] > 0)].mean(0)
-    on_head = of_head[quads].all(1)
+    on_head = (of_head & (ear < 0.25 * ear.max()))[quads].all(1)
     head_tris = np.concatenate([quads[on_head][:, [0, 1, 2]], quads[on_head][:, [0, 2, 3]]])
-    near = body[head_tris].mean(1)
-    apart = np.hypot((near[:, 1] - ear_at[1]) / 0.036, (near[:, 2] - ear_at[2]) / 0.024)
-    head_tris = head_tris[(np.abs(near[:, 0]) < 0.05) | (apart > 1)]
-    hair_head = person_hair.Head(body, head_tris, eye[1], kind)
-    hair_head.ear = ear_at
-    card = person_hair.CARDS[kind]
-    hairs, hair_texture = person_hair.build(
-        hair_head,
-        {card: {"mesh": fitted(f"hair_{card}"), "texture": Image.open(data / "textures" / f"hair_{card}.png")}},
-        spec["hair"],
-    )
+    hair_head = person_hair.Head(body, head_tris, eye[1], kind, ear_at)
+    hairs = {name: person_hair.STYLES[name](hair_head, clip) for name in spec["hair"]}
     lashes = fitted(spec["lashes"][0])
     if not spec["make_up"]:
         above = lashes["p"][lashes["tris"]][:, :, 1].mean(1) > eye[1] - 0.001
@@ -1559,7 +1551,7 @@ def person(base, kind, spec, out):
     atlas.image.save(out / f"{kind}-atlas.png")
     shine.image.save(out / f"{kind}-shine.png")
 
-    hair_texture.save(out / f"{kind}-hair.webp", quality=75, alpha_quality=70, method=6, exact=True)
+    person_hair.texture().save(out / "hair.webp", quality=88, alpha_quality=92, method=6, exact=True)
 
     # The detail atlas: one eye (both use it), the lashes and the brows.
     detail = Atlas(512, 768, "RGBA", (0, 0, 0, 0))
@@ -1831,7 +1823,7 @@ def main():
     base = Base(args.data)
     for kind, spec in PEOPLE.items():
         person(base, kind, spec, work)
-        for name in (f"{kind}-detail.webp", f"{kind}-hair.webp"):
+        for name in (f"{kind}-detail.webp", "hair.webp"):
             (out / name).write_bytes((work / name).read_bytes())
     subprocess.run(
         ["cargo", "run", "--release", "-p", "toile-avatar", "--bin", "make-person", "--", str(work), str(out)],

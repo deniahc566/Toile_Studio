@@ -497,16 +497,17 @@ fn one_person_is_compact() {
     // One body with its textures and its default hair: at most 1.5 MB. The app loads it after
     // the first picture, and a face that reads well needs a 2048 px skin and full hair (the
     // limit was 700 KB before). Each other style is a small file of its own.
+    let hair_texture: &[u8] = include_bytes!("../assets/person/hair.webp");
     let textures: [[&[u8]; 3]; 2] = [
         [
             include_bytes!("../assets/person/female-skin.webp"),
             include_bytes!("../assets/person/female-detail.webp"),
-            include_bytes!("../assets/person/female-hair.webp"),
+            hair_texture,
         ],
         [
             include_bytes!("../assets/person/male-skin.webp"),
             include_bytes!("../assets/person/male-detail.webp"),
-            include_bytes!("../assets/person/male-hair.webp"),
+            hair_texture,
         ],
     ];
     for (kind, textures) in BodyKind::ALL.into_iter().zip(textures) {

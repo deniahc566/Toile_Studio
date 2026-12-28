@@ -428,10 +428,8 @@ fn slim_limbs(body: &Body, shape: &Shape, frame: &Frame, positions: &mut [Vec3])
 }
 
 /// Finds how open each vertex of the person is: the light from around that the person's own
-/// form keeps away (the eyelids, the nose, under the chin). The hair takes none from the skin:
-/// its cards are mostly air, and as solid walls they darkened the cheeks in front of them (the
-/// scalp's color is painted, and a final picture has the hair's own shadows). `skin`: the
-/// body's, found before (kept).
+/// form keeps away (the eyelids, the nose, under the chin and the hair). `skin`: the body's,
+/// found before with the default hair (kept).
 fn occlusion(person: &mut Person, skin: Option<&[f32]>) {
     let surfaces = person.surfaces().to_vec();
     let body = &person.body;
@@ -453,7 +451,7 @@ fn occlusion(person: &mut Person, skin: Option<&[f32]>) {
         .map(|t| t.map(|i| body.positions[i as usize]))
         .collect();
     let with = |more: Vec<[Vec3; 3]>| Tree::new([flesh.clone(), more].concat());
-    let (bare, lashes, shoes) = (
+    let (hair, lashes, shoes) = (
         // The hair is not shaded by itself: its strands let the light through.
         Tree::new(flesh.clone()),
         with(triangles(Material::Lashes)),
@@ -469,7 +467,8 @@ fn occlusion(person: &mut Person, skin: Option<&[f32]>) {
             found
         }
         None => {
-            let open = |i: usize| bare.open(body.positions[i], normals[i]);
+            let shaded = with(triangles(Material::Hair));
+            let open = |i: usize| shaded.open(body.positions[i], normals[i]);
             let mut found = vec![0.0; body.positions.len()];
             std::thread::scope(|scope| {
                 for (k, chunk) in found.chunks_mut(2000).enumerate() {
@@ -501,7 +500,7 @@ fn occlusion(person: &mut Person, skin: Option<&[f32]>) {
         .map(|(surface, positions)| {
             let tree = match surface.material {
                 Material::Eyes => &lashes,
-                Material::Hair => &bare,
+                Material::Hair => &hair,
                 Material::Shoes => &shoes,
                 _ => return vec![1.0; positions.len()],
             };
@@ -746,7 +745,7 @@ fn main() {
             std::fs::write(assets.join(&name), bytes).expect("can write the asset");
             println!("{name}: {:.1} KB", bytes.len() as f64 / 1024.0);
         };
-        // The body's fit and occlusion are the same with any hair on it.
+        // The body's fit is the same with any hair on it; its occlusion is the default's.
         let mut skin = None;
         for (i, style) in hairstyles(kind).iter().enumerate() {
             let mut person = read(work, kind, style);
