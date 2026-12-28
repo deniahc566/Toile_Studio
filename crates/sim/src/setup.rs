@@ -758,7 +758,17 @@ impl ClothSetup {
 
     /// True if a cloth of this setup drapes in two stages from its start (v2 ticket 47).
     pub fn stages(&self) -> bool {
-        self.collide && self.body.is_some() && !self.stage.points.is_empty()
+        self.collide && self.body.is_some() && self.staged_pairs().next().is_some()
+    }
+
+    /// The pairs of the stage whose upper piece is not held ([`ClothSetup::with_held`]): a
+    /// held piece stays where it is.
+    pub fn staged_pairs(&self) -> impl Iterator<Item = [u32; 2]> + '_ {
+        let held = self.held_slots();
+        self.stage.pairs.iter().copied().filter(move |&[upper, _]| {
+            let slots = &self.pieces[upper as usize].slots;
+            slots.iter().any(|&s| !held[s as usize])
+        })
     }
 
     /// The cloth with its collision with itself and its other pieces on or off (ticket 46: the

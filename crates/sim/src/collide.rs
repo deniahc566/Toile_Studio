@@ -420,13 +420,9 @@ const _: () = assert!(
 /// The piece (its index in `setup.pieces`) of each slot.
 /// The pairs of the setup's stage whose upper piece is not held.
 fn stage_pairs(setup: &ClothSetup) -> Vec<u32> {
-    let held = setup.held_slots();
-    (setup.stage.pairs.iter())
-        .filter(|[upper, _]| {
-            let slots = &setup.pieces[*upper as usize].slots;
-            slots.iter().any(|&s| !held[s as usize])
-        })
-        .map(|&[upper, lower]| upper | (lower << 16))
+    setup
+        .staged_pairs()
+        .map(|[upper, lower]| upper | (lower << 16))
         .collect()
 }
 

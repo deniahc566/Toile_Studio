@@ -63,8 +63,9 @@ export async function collideChecks(h) {
   });
 
   // A piece laid over the piece it is sewn to drapes in two stages (v2 ticket 47, stage.rs):
-  // 200 frames take in the stage, the pass that lays it and the contacts after it.
-  await check('facing (ticket 47): the sample bodice with a neck facing on layer 1: the GPU matches the CPU reference through the stage (0 m); the cloth rests with the seams closed', async () => {
+  // 170 frames take in the stage, the pass that lays it and the contacts after it. That it comes
+  // to rest is the native test's (crates/sim/tests/collide.rs): too slow for the software GPU.
+  await check('facing (ticket 47): the sample bodice with a neck facing on layer 1: the GPU matches the CPU reference through the stage (0 m)', async () => {
     const { context, page, problems } = await openDrawing({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1 });
     await waitForCanvasData(page, 'avatar', 'ready', 15_000);
     await openProjectFile(page, await facingFile(), 'facing.toile');
@@ -72,17 +73,10 @@ export async function collideChecks(h) {
     await waitForCanvasData(page, 'placed', '3');
     await page.getByRole('button', { name: 'Simulate', exact: true }).click();
     await waitForState(page, 'running');
-    await compareWithContacts(page, 'GPU vs CPU', 20, 200);
-    await page.getByRole('button', { name: 'Simulate', exact: true }).click();
-    await waitForState(page, 'rest', 300_000);
-    const info = await page.evaluate(() => window.__toileSimulation.info());
-    const against = await page.evaluate(() => window.__toileSimulation.contact());
-    console.log(`      at rest after ${info.frames} frames; nearest to the body ${mm(against.body)}`);
-    assert.ok(info.frames > 150 && info.frames < 900, `${info.frames} frames`);
-    assert.ok(against.body > 0, `a vertex is ${mm(-against.body)} inside the body`);
+    await compareWithContacts(page, 'GPU vs CPU', 20, 170);
     await page.locator(CANVAS).focus();
     await page.keyboard.press('1');
-    await shot(page, 'facing-rest');
+    await shot(page, 'facing');
     assert.deepEqual(problems, []);
     await context.close();
   });

@@ -755,7 +755,7 @@ fn lays_anew(old: &ClothSetup, setup: &ClothSetup, moved: &[(PieceId, Moved)]) -
             return Vec::new();
         }
         let id = |i: u32| s.pieces[i as usize].piece;
-        s.stage.pairs.iter().map(|p| [id(p[0]), id(p[1])]).collect()
+        s.staged_pairs().map(|p| [id(p[0]), id(p[1])]).collect()
     };
     let (before, after) = (laid(old), laid(setup));
     after
