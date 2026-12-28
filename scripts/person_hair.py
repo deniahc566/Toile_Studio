@@ -263,11 +263,12 @@ class Flow:
         return np.arctan2(d @ self.e2, d @ self.e1)
 
 
-def cap(head, flow, thickness, ridges, seed, clip, *, thin, margin=lambda d: 0.035, rows=40, reach=0.93, fade=0.2, steady=True):
+def cap(head, flow, thickness, ridges, seed, clip, *, thin, margin=lambda d: 0.035, rows=40, reach=0.93, fade=0.2, steady=True,
+        ends=False):
     """The cap: a grid from the flow's pole, cut along the hairline. `thickness(d, inside)`: how
     far off the scalp it lies. `ridges`: how deep its locks are (a part of the thickness).
     `thin(d)`: how much it thins out, 0 to 1. `fade`: how far inside the hairline the strands
-    start to thin."""
+    start to thin. `ends`: the strands' ends come exactly on the cut, so that no edge shows."""
     columns = 25
     total = CAP_TILES * (columns - 1)
     wave = noise(total, seed, 1)
@@ -283,7 +284,7 @@ def cap(head, flow, thickness, ridges, seed, clip, *, thin, margin=lambda d: 0.0
         lock = (0.65 * wave[k % total] + 0.55 * wide[k % total])[None, :]
         # The locks cross a little on their way: not the lines of a comb.
         off = thickness(d, inside) * (1 + ridges * lock * (0.6 + 0.4 * np.sin(a * 2.3 + lock * 3)))
-        p = head.point(d, np.maximum(off, 0.0004))
+        p = head.point(d, np.maximum(off, 0.0002 if ends else 0.0004))
         u = CAP_U[0] + (CAP_U[1] - CAP_U[0]) * np.arange(columns) / (columns - 1)
         u = np.broadcast_to(u[::-1] if tile % 2 else u, a.shape)
         # v: 0 at the pole, 1 at the hairline, whatever the way there.
@@ -316,7 +317,14 @@ def cap(head, flow, thickness, ridges, seed, clip, *, thin, margin=lambda d: 0.0
     out = join(*pieces)
     # Cut just outside the hairline (`margin`, radians): the texture's strands end there, one after the other.
     cut = lambda q: -(head.inside(unit(q - head.center)) + margin(unit(q - head.center)))
-    return clip(clip(out, cut), lambda q: 1 - ear_reach(head, q))
+    out = clip(out, cut)
+    if ends:
+        d = unit(out["p"] - head.center)
+        # The vertices on the cut: the texture's very end, where nothing of it is left. Between
+        # the rows of the grid it would still be half there, and the cut would show as a line.
+        edge = head.inside(d) + margin(d) <= 0.004
+        out["uv"][out["uvt"][edge[out["tris"]]], 1] = 1.0
+    return clip(out, lambda q: 1 - ear_reach(head, q))
 
 
 def ear_reach(head, q):
@@ -455,7 +463,7 @@ def edge_hairs(head, comb, thickness, count, seed, span, reach, length, width, w
         way = np.cos(angle + curl * t)[:, None] * back + np.sin(angle + curl * t)[:, None] * side
         d = unit(np.cos(long * t)[:, None] * tip + np.sin(long * t)[:, None] * way)
         # On the cap where the hair is, on the skin at the end.
-        over = np.maximum(thickness(d, head.inside(d)), 0.0004)
+        over = np.maximum(thickness(d, head.inside(d)), 0.0002)
         off = lift + over * smoothstep(0.0, 0.5, t) + rng.uniform(0.0, 0.0005) * t
         off[-1] = 0.0002
         lines.append((d, rng.uniform(*width), off))
@@ -485,7 +493,8 @@ def pulled_back(head, flow, pole, seed, clip):
         wide = 0.13 * (1 + 0.55 * np.interp(turn, np.linspace(-180, 180, 73)[:-1], uneven, period=360))
         return (1 - smoothstep(0.0, wide, head.inside(d))) * face
 
-    hair = cap(head, flow, base, 0.025, seed, clip, rows=44, thin=thin, reach=0.985, fade=0.2)
+    hair = cap(head, flow, base, 0.025, seed, clip, rows=44, thin=thin, reach=0.985, fade=0.2,
+               margin=lambda d: 0.008, ends=True)
     fine = edge_hairs(head, flow.pole, base, 520, 7, 57, (1.0, 3.5), (2.5, 9.0), (0.00007, 0.00024),
                       wild=0.4)
     return join(hair, fine)
@@ -500,10 +509,16 @@ def volume(flow, sides, crown, pole):
         # Close to the skull at the ears and under them, widest well above them.
         side = 0.0022 + (sides - 0.0022) * smoothstep(0.05, 0.55, d[..., 1])
         full = side + (crown - sides) * up**2 * (0.75 + 0.25 * front)
-        rise = smoothstep(0.0, 0.22, inside) ** 0.7
+        # Over the forehead it leaves the skin later: strands that stand off the edge show pale
+        # against a light ground.
+        rise = smoothstep(0.0, 0.22, inside) ** (0.7 + 0.7 * smoothstep(0.55, 0.85, d[..., 2]))
         near = smoothstep(0.02, 0.5, np.arccos(np.clip(d @ flow.pole, -1, 1)))
         # At least a millimetre off the scalp once inside the line: no skin through the cap.
-        return 0.0006 + 0.001 * smoothstep(-0.01, 0.05, inside) + (full * near + pole * (1 - near)) * rise
+        off = 0.0006 + 0.001 * smoothstep(-0.01, 0.05, inside) + (full * near + pole * (1 - near)) * rise
+        # All but on the skin at the very edge of the forehead: seen past its outline, hair that
+        # stands off it catches the light from inside and shows gray.
+        close = smoothstep(0.55, 0.85, d[..., 2]) * (1 - smoothstep(0.01, 0.12, inside))
+        return off * (1 - 0.8 * close)
 
     return thickness
 
