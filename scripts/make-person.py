@@ -7,7 +7,7 @@ The data is the folder `assets` of the npm package `ara3d-data` 1.4.0 (CC0-1.0: 
 mesh, targets, rig, skins, eyes, brows, lashes, hair and shoes). The script needs numpy and
 Pillow on the machine that makes the files; the app needs neither.
 
-Steps: shape the base mesh with the targets, make it symmetric, pose it (arms 35 degrees from the
+Steps: shape the base mesh with the targets, make it symmetric, pose it (arms 38 degrees from the
 body, legs as the mannequin's, the hands at rest), warp the face (`face_warp`, `eye_grow`,
 `jaw_warp`, `nose_warp`), fit the hair, eyes and shoes to it, pack the textures into two
 atlases, and mark for each vertex what the run-time fit does with it. Then the Rust binary
@@ -191,7 +191,7 @@ PEOPLE = {
 BASE_COLOR = (193, 186, 179)
 
 # The mannequin's joints (crates/avatar/src/mannequin.rs), left side: the pose's directions.
-ARM_ANGLE = 35.0
+ARM_ANGLE = 38.0
 HIP_JOINT = np.array([0.075687, 0.90, -0.014])
 KNEE = np.array([0.098, 0.485, 0.004])
 ANKLE = np.array([0.102, 0.085, -0.018])

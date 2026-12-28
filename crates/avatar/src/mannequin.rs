@@ -1,4 +1,4 @@
-//! The mannequin: a smooth, stylised body in an A-pose (arms 35° from the body, legs a little
+//! The mannequin: a smooth, stylised body in an A-pose (arms 38° from the body, legs a little
 //! apart), so that sleeves and trouser legs have room. Its measurements are the project's or the
 //! design's ([`Measurements`], `body.rs`): height, bust, waist and hip (ticket 44) and the details
 //! (v2 ticket 02): neck, shoulder width, back length, arm length, under-bust, upper arm, thigh and
@@ -59,7 +59,7 @@ pub const CELL: f64 = 0.018;
 pub const BASE_HEIGHT: f64 = 1.75;
 
 /// The arm angle from the vertical, degrees (v2 ticket 43: relaxed, not a doll's 40°).
-pub const ARM_ANGLE: f64 = 35.0;
+pub const ARM_ANGLE: f64 = 38.0;
 /// The angle that the room beside the torso is kept for ([`ARM_ROOM`]) and that the arm length
 /// is taped at, degrees: the arm's angle before ticket 43. So the shoulder width and every
 /// measurement stay as they were.

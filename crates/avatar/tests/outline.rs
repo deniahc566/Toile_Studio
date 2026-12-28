@@ -2,7 +2,7 @@
 //! side nor the back turns sharply, on any body.
 
 use glam::DVec3;
-use toile_avatar::{BodyKind, Measurements, Shape};
+use toile_avatar::{BodyKind, Measurements, Shape, mannequin};
 
 /// The largest distance from `from` along `to` still inside the trunk, metres.
 fn reach(shape: &Shape, from: DVec3, to: DVec3) -> f64 {
@@ -137,7 +137,8 @@ fn the_hands_are_clear_of_the_hips() {
         };
         let shape = Shape::new(body);
         let mesh = shape.generate();
-        let elbow = shape.shoulder_joint().y - shape.upper_arm() * 35f64.to_radians().cos();
+        let elbow =
+            shape.shoulder_joint().y - shape.upper_arm() * mannequin::ARM_ANGLE.to_radians().cos();
         let least = mesh
             .positions
             .iter()

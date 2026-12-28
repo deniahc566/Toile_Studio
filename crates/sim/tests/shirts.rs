@@ -892,6 +892,28 @@ fn the_armholes_are_not_crushed_on_three_meshes() {
     );
 }
 
+/// v2 ticket 43: the free edge of the flat collar has no spike on other meshes than the one that
+/// [`folded_collar_is_seen`] takes either. One vertex that the leaf lifted over the cloth by
+/// itself jutted 6.1 to 6.7 mm out of the edge on some of them.
+#[test]
+fn the_flat_collar_has_no_spike_on_other_meshes() {
+    let mut engine = design("shirt", chart("vn-women", "M"), &[]);
+    let id = engine.snapshot().project.unwrap().designs[0].id;
+    engine
+        .apply(Command::SetDesignDetail {
+            design: id,
+            attach: "neckline".into(),
+            detail: Some("collar-peter-pan".into()),
+            names: BTreeMap::new(),
+        })
+        .unwrap();
+    for scale in [0.99, 1.02] {
+        let label = format!("shirt vn-women M collar-peter-pan mesh {scale}");
+        let solver = rests_meshed(&engine, engine.mannequin(), 11, &label, scale);
+        collar_is_seen(&engine, &solver, &label);
+    }
+}
+
 /// A collar on a closed neckline of a knit top: the T-shirt and the shift dress.
 #[test]
 fn a_collar_rests_on_the_t_shirt() {
