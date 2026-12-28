@@ -11,6 +11,7 @@ import {
 /** A wasm canvas stand-in: the cloth comes to rest after `restAfter` steps. */
 class FakeCanvas implements ClothCanvas {
   hasCloth = false;
+  clothStaging = false;
   sync: ClothSync = 'rebuild';
   busy = false;
   frames = 0;

@@ -20,7 +20,11 @@ export interface DrapeCanvas extends StillCanvas {
 
 export interface CollectionHost extends MockupHost {
   canvas(): DrapeCanvas | null;
-  simulation: MockupHost['simulation'] & { keepShown(): Promise<void> };
+  simulation: MockupHost['simulation'] & {
+    keepShown(): Promise<void>;
+    /** The cloth is in the first stage of a staged drape (v2 ticket 47): nothing is kept of it. */
+    readonly staging: boolean;
+  };
   /** The designs, in order. */
   designs(): readonly DesignSnapshot[];
   /** The designs worn together, from inside to outside (v2 ticket 34). */
@@ -83,7 +87,9 @@ export async function drapePicture(
 /** Keeps the drape of the design on screen; if its cloth moves, once it is at rest. */
 export async function keepShownDrape(host: CollectionHost, signal: AbortSignal): Promise<void> {
   const { simulation } = host;
-  if (host.drapes() && (simulation.state === 'running' || simulation.state === 'waiting')) await waitForRest(host, signal);
+  // A cloth paused in its first stage is run on too: a line sheet would lack the design.
+  const moving = simulation.state === 'running' || simulation.state === 'waiting' || simulation.staging;
+  if (host.drapes() && moving) await waitForRest(host, signal);
   await simulation.keepShown();
   signal.throwIfAborted();
 }

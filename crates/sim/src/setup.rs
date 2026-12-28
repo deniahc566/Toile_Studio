@@ -255,6 +255,9 @@ pub struct ClothPiece<'a> {
     pub on_back: bool,
     /// It is placed on the torso, front or back (v2 ticket 46: a skirt's pieces are not).
     pub on_torso: bool,
+    /// The arrangement point it is placed on (v2 ticket 47: a piece is laid only on a piece of
+    /// the same point); `None` where the positions are not from a placement.
+    pub placed_on: Option<String>,
 }
 
 /// A woven garment with sleeves (v2 ticket 39). A woven hardly stretches (cotton poplin:
@@ -448,6 +451,7 @@ impl<'a> ClothPiece<'a> {
             on_torso: piece
                 .placement()
                 .is_some_and(|p| p.point.starts_with("torso-")),
+            placed_on: piece.placement().map(|p| p.point.clone()),
         }
     }
 }
@@ -513,6 +517,9 @@ pub struct ClothSetup {
     /// The solvers make the broad phase's data ([`crate::collide::Collision::new`]) where they
     /// run.
     pub collide: bool,
+    /// The upper layers that the drape lays on their pieces after it has begun (v2 ticket 47),
+    /// run only where the cloth collides with itself and has a body.
+    pub stage: crate::stage::Stage,
     /// How far each slot is drawn out from where the solver has it, m ([`crate::fold::DRAWN_GAP`]);
     /// empty (every other cloth): drawn where it is.
     pub lifts: Vec<Vec3>,
@@ -736,6 +743,7 @@ impl ClothSetup {
             colors: ranges,
             adjacency: Vec::new(),
             collide: false,
+            stage: Default::default(),
             lifts,
             covers: Vec::new(),
             pieces: globals
@@ -748,7 +756,23 @@ impl ClothSetup {
                 .collect(),
         };
         setup.adjacency = adjacency(count, &setup.triangles, &setup.hinges, &setup.springs);
+        setup.stage = crate::stage::Stage::new(pieces, seams, folds, &setup.pieces);
         setup
+    }
+
+    /// True if a cloth of this setup drapes in two stages from its start (v2 ticket 47).
+    pub fn stages(&self) -> bool {
+        self.collide && self.body.is_some() && self.staged_pairs().next().is_some()
+    }
+
+    /// The pairs of the stage whose upper piece is not held ([`ClothSetup::with_held`]): a
+    /// held piece stays where it is.
+    pub fn staged_pairs(&self) -> impl Iterator<Item = [u32; 2]> + '_ {
+        let held = self.held_slots();
+        self.stage.pairs.iter().copied().filter(move |&[upper, _]| {
+            let slots = &self.pieces[upper as usize].slots;
+            slots.iter().any(|&s| !held[s as usize])
+        })
     }
 
     /// The cloth with its collision with itself and its other pieces on or off (ticket 46: the

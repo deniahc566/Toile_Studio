@@ -45,6 +45,7 @@ mod hit;
 mod id;
 mod image;
 mod interfacing;
+mod laid;
 mod layer;
 pub mod line_draft;
 mod lining;

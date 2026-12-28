@@ -30,6 +30,9 @@ pub(crate) type Made = (DesignId, String, Vec<String>);
 pub(crate) struct Drape {
     /// The cloth's setup with what the next cloth and the pictures read of it ([`trimmed`]).
     pub(crate) setup: ClothSetup,
+    /// What the cloth laid over what (v2 ticket 47, `simulation::laid_pairs`): `setup` is
+    /// trimmed and does not say.
+    pub(crate) laid: Vec<[toile_engine::PieceId; 2]>,
     pub(crate) state: ClothState,
     pub(crate) outlines: Outlines,
     pub(crate) made: Vec<Made>,

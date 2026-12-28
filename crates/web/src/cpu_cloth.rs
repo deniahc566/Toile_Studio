@@ -21,6 +21,7 @@ use js_sys::{Array, Function, Promise, Uint8Array};
 use toile_avatar::scene::smooth_normals;
 use toile_render::{CpuMesh, MeshBuffers};
 use toile_sim::gpu::Motion;
+use toile_sim::stage::STAGE_FRAMES;
 use toile_sim::strain::SlotStrains;
 use toile_sim::{Body, ClothSetup, ClothState, CreaseNormals, Drag, SimParams};
 use wasm_bindgen::JsCast;
@@ -314,6 +315,8 @@ pub(crate) struct CpuCloth {
     setup: ClothSetup,
     params: SimParams,
     frames: u64,
+    /// It started at the setup's first positions, not from a state.
+    from_start: bool,
     drag: Option<Drag>,
     /// The positions and normals of the last frame that came back.
     positions: Vec<Vec3>,
@@ -379,6 +382,7 @@ impl CpuCloth {
             mesh,
             creases,
             unwritten,
+            from_start: state.is_none(),
             strained: true,
             fit: None,
             moved: Vec::new(),
@@ -397,6 +401,11 @@ impl CpuCloth {
 
     pub(crate) fn frames(&self) -> u64 {
         self.frames
+    }
+
+    /// True while the cloth is in the first stage of its drape (v2 ticket 47).
+    pub(crate) fn staging(&self) -> bool {
+        self.from_start && self.setup.stages() && self.frames < u64::from(STAGE_FRAMES)
     }
 
     /// The buffers that the 3D view draws (the same buffers each frame).
@@ -557,6 +566,7 @@ impl CpuCloth {
         self.moved.clear();
         self.link.next_epoch();
         self.link.post(&Request::Reset);
+        self.from_start = true;
         self.show(self.setup.positions.clone());
     }
 

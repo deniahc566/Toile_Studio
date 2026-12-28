@@ -361,6 +361,9 @@ impl Simulation {
 
 /// Reads `cloth` into `into`; resolves to true once it is there.
 pub(crate) fn keep_state(cloth: &Cloth, gpu: &GpuShared, into: StudioDrape) -> Promise {
+    if cloth.staging() {
+        return nothing_kept();
+    }
     let setup = trimmed(cloth.setup());
     let cpu = matches!(cloth, Cloth::Cpu(_));
     let read = cloth.read_state(gpu);
@@ -732,16 +735,35 @@ fn same_seams_redrafted(old: &[SewnSeam], new: &[SewnSeam]) -> bool {
 fn carried_over(
     old: &ClothSetup,
     state: &ClothState,
+    laid: &[[PieceId; 2]],
     setup: &ClothSetup,
     moved: &[(PieceId, Moved)],
     remade: bool,
 ) -> Option<(ClothState, Carried)> {
-    if setup.is_empty() || remade && setup.has_held() {
+    if setup.is_empty() || remade && setup.has_held() || lays_anew(laid, setup, moved) {
         return None;
     }
     let (mut carried, how) = carry_state(old, state, setup, moved);
     setup.put_back(&mut carried);
     (!(remade && opens_seams(old, state, setup, &carried))).then_some((carried, how))
+}
+
+/// The pairs that a cloth of `setup` lays one over the other (v2 ticket 47), upper then lower.
+pub(crate) fn laid_pairs(setup: &ClothSetup) -> Vec<[PieceId; 2]> {
+    if !setup.stages() {
+        return Vec::new();
+    }
+    let id = |i: u32| setup.pieces[i as usize].piece;
+    setup.staged_pairs().map(|p| [id(p[0]), id(p[1])]).collect()
+}
+
+/// True if the new cloth has a piece to lay over another one that the old cloth did not lay
+/// (`before`: its [`laid_pairs`]), or that has a new place (v2 ticket 47): it drapes from its
+/// first positions, in two stages.
+fn lays_anew(before: &[[PieceId; 2]], setup: &ClothSetup, moved: &[(PieceId, Moved)]) -> bool {
+    laid_pairs(setup)
+        .iter()
+        .any(|pair| !before.contains(pair) || moved.iter().any(|(id, _)| pair.contains(id)))
 }
 
 /// The state in the bytes of a cloth read, on the GPU or (`cpu`) from the cloth worker.
@@ -786,11 +808,12 @@ impl ViewportCanvas {
         let sewn = seams_between(engine, &built_from);
         // The old cloth's state, if it was read for this build (ticket 19).
         let mut carry = match std::mem::take(&mut *self.sim.carry.borrow_mut()) {
-            Carry::Ready(epoch, bytes) if epoch == self.sim.epoch => self
-                .sim
-                .cloth
-                .as_ref()
-                .and_then(|cloth| Some((cloth.setup().clone(), cloth.parse_state(&bytes)?))),
+            Carry::Ready(epoch, bytes) if epoch == self.sim.epoch => {
+                self.sim.cloth.as_ref().and_then(|cloth| {
+                    let state = cloth.parse_state(&bytes)?;
+                    Some((cloth.setup().clone(), state, laid_pairs(cloth.setup())))
+                })
+            }
             _ => None,
         };
         let shown = engine.core.borrow().shown_design();
@@ -814,7 +837,7 @@ impl ViewportCanvas {
             // Draped over the same garment: else it may be inside the new one.
             && drape.over.as_ref().map(|u| u.stamp) == under_stamp
         {
-            carry = Some((drape.setup.clone(), drape.state.clone()));
+            carry = Some((drape.setup.clone(), drape.state.clone(), drape.laid.clone()));
             old_outlines.clone_from(&drape.outlines);
             carried_size.clone_from(&drape.size);
         }
@@ -854,6 +877,7 @@ impl ViewportCanvas {
         let inner = drapes.values().find(|d| Some(d.stamp) == under_stamp);
         let (setup, seams, under) = self.setup_of(core, pieces, inner);
         drop((drapes, meshes));
+        let staging = self.sim.cloth.as_ref().is_some_and(Cloth::staging);
 
         self.clear_cloth();
         let (under, field) = under.unzip();
@@ -875,9 +899,12 @@ impl ViewportCanvas {
             Collar::new(&setup, core.sized())
         };
         let afresh = engine.core.borrow().remakes_from_placement();
-        let carried = carry
-            .filter(|_| !(remade && afresh))
-            .and_then(|(old, state)| carried_over(&old, &state, &setup, &moved, remade));
+        let carried =
+            carry
+                .filter(|_| !staging && !(remade && afresh))
+                .and_then(|(old, state, laid)| {
+                    carried_over(&old, &state, &laid, &setup, &moved, remade)
+                });
         let mut info = ClothInfo {
             vertices: setup.vertex_count(),
             triangles: setup.triangle_count(),
@@ -917,6 +944,13 @@ impl ViewportCanvas {
             self.sim.collar = collar;
         }
         Ok(to_js(&info)?)
+    }
+
+    /// True while the cloth is in the first stage of a staged drape (v2 ticket 47): no drape of
+    /// it is kept.
+    #[wasm_bindgen(getter, js_name = clothStaging)]
+    pub fn cloth_staging(&self) -> bool {
+        self.sim.cloth.as_ref().is_some_and(Cloth::staging)
     }
 
     /// Whether the cloth matches the pieces' meshes (see `ClothSync`).
@@ -1025,7 +1059,11 @@ impl ViewportCanvas {
         else {
             return nothing_kept();
         };
+        if cloth.staging() {
+            return nothing_kept();
+        }
         let setup = trimmed(cloth.setup());
+        let laid = laid_pairs(cloth.setup());
         let cpu = matches!(cloth, Cloth::Cpu(_));
         let read = cloth.read_state(&self.gpu);
         let outlines = self.sim.outlines.clone();
@@ -1051,6 +1089,7 @@ impl ViewportCanvas {
             }
             let drape = Drape {
                 setup,
+                laid,
                 state,
                 outlines,
                 made,
@@ -1470,9 +1509,46 @@ mod tests {
             (&free, true, true),
         ] {
             let state = ClothState::first(setup);
-            let carried = carried_over(setup, &state, setup, &[], remade);
+            let carried = carried_over(setup, &state, &[], setup, &[], remade);
             assert_eq!(carried.is_some(), goes_on, "remade {remade}");
         }
+    }
+
+    /// Two sheets, the second laid on the first (v2 ticket 47): a setup that stages.
+    fn staged_setup() -> ClothSetup {
+        let mesh = strip(DVec2::X, 0.0, 100.0, 40.0, &[], 20.0);
+        let sheets: Vec<ClothPiece<'_>> = (1..=2)
+            .map(|k| {
+                let positions = mesh
+                    .positions
+                    .iter()
+                    .map(|p| Vec3::new(p.x as f32, 1500.0 - p.y as f32, 200.0 * k as f32) * 1.0e-3)
+                    .collect();
+                let mut sheet = piece(&mesh, Fabric::default(), grain(0.0), positions, Vec::new());
+                sheet.piece = PieceId(k);
+                sheet
+            })
+            .collect();
+        let mut setup = ClothSetup::build(&sheets)
+            .with_cloth_collision(true)
+            .with_body(Arc::new(Body::of_shape(toile_avatar::Shape::sample())));
+        setup.stage.pairs = vec![[1, 0]];
+        setup
+    }
+
+    /// The kept drape of a garment with a stage (another design on screen in between) is gone
+    /// on from: its pair was laid already.
+    #[test]
+    fn a_kept_drape_of_a_laid_pair_is_gone_on_from() {
+        let setup = staged_setup();
+        assert!(setup.stages());
+        let kept = trimmed(&setup);
+        let state = ClothState::first(&kept);
+        let laid = laid_pairs(&setup);
+        assert_eq!(laid, [[PieceId(2), PieceId(1)]]);
+        assert!(carried_over(&kept, &state, &laid, &setup, &[], false).is_some());
+        // A pair that the kept cloth did not lay drapes from the start.
+        assert!(carried_over(&kept, &state, &[], &setup, &[], false).is_none());
     }
 
     /// A line across a shirt's collar leaf, folded flat: the collar stays worn round the neck, and

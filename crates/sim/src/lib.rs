@@ -55,6 +55,7 @@ pub mod place;
 pub mod remesh;
 mod setup;
 pub mod sew;
+pub mod stage;
 mod stiffen;
 pub mod strain;
 pub mod under;

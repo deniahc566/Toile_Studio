@@ -63,7 +63,7 @@ pub struct Between {
 
 /// A rotation and a shift of the pattern plane (mm).
 #[derive(Debug, Clone, Copy)]
-struct Turn {
+pub(crate) struct Turn {
     turn: DVec2,
     shift: DVec2,
 }
@@ -71,7 +71,7 @@ struct Turn {
 impl Turn {
     /// The best one that takes each `pair.0` to its `pair.1`, and the root mean square of what
     /// is left.
-    fn fit(pairs: &[(DVec2, DVec2)]) -> Option<(Turn, f64)> {
+    pub(crate) fn fit(pairs: &[(DVec2, DVec2)]) -> Option<(Turn, f64)> {
         if pairs.len() < 2 {
             return None;
         }
@@ -94,7 +94,7 @@ impl Turn {
         Some((turned, (left / n).sqrt()))
     }
 
-    fn apply(&self, p: DVec2) -> DVec2 {
+    pub(crate) fn apply(&self, p: DVec2) -> DVec2 {
         self.turn.rotate(p) + self.shift
     }
 
@@ -103,14 +103,14 @@ impl Turn {
     }
 }
 
-fn pattern(piece: &ClothPiece<'_>, v: u32) -> DVec2 {
+pub(crate) fn pattern(piece: &ClothPiece<'_>, v: u32) -> DVec2 {
     let p = piece.mesh.positions[v as usize];
     DVec2::new(p.x, p.y)
 }
 
 /// The triangle of `piece` under the pattern point `p` and the weights of its second and third
 /// corner there; if none covers it, the nearest one (`false`), the weights then outside it.
-fn under(piece: &ClothPiece<'_>, p: DVec2) -> Option<([u32; 3], [f64; 2], bool)> {
+pub(crate) fn under(piece: &ClothPiece<'_>, p: DVec2) -> Option<([u32; 3], [f64; 2], bool)> {
     let mut nearest: Option<(f64, [u32; 3], [f64; 2])> = None;
     for &t in &piece.mesh.triangles {
         let [a, b, c] = t.map(|i| pattern(piece, i));
@@ -298,10 +298,10 @@ fn turns(
 /// A vertex of the upper piece's sewn side and where it is sewn on the lower piece: at `t`
 /// between two of its vertices.
 #[derive(Debug, Clone, Copy)]
-struct Sewn {
-    upper: u32,
-    lower: [u32; 2],
-    t: f64,
+pub(crate) struct Sewn {
+    pub(crate) upper: u32,
+    pub(crate) lower: [u32; 2],
+    pub(crate) t: f64,
 }
 
 /// What is sewn of two pieces that lie on each other.
@@ -332,7 +332,7 @@ fn along(piece: &ClothPiece<'_>, side: &[u32]) -> Vec<f64> {
 /// Each vertex of the upper side with its place on the lower side: the vertex beside it if both
 /// sides have the same number, else at the same fraction of the length (a line that crosses the
 /// seam's line, or ends near the outline, gives a side a point of its own).
-fn pairs(
+pub(crate) fn pairs(
     pieces: &[ClothPiece<'_>],
     (upper, of_upper): (usize, &[u32]),
     (lower, of_lower): (usize, &[u32]),
