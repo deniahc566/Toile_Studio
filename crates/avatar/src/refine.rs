@@ -10,7 +10,7 @@
 //! A triangle is split by the number of its edges that have a midpoint. A texture seam splits a
 //! point of the body into several vertices: they all take the point's place.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use glam::Vec3;
 
@@ -19,9 +19,16 @@ use crate::person_mesh::VERTEX_FLOATS;
 
 /// Splits the head's triangles of one surface in four, adding vertices to `vertices`
 /// ([`VERTEX_FLOATS`] floats each). `point`: for each of the old vertices, the point of the body
-/// that it is. `fine`: whether each point is of the head. Returns the finer triangles. Other
-/// lists over the old vertices (the live view's) need no change: they use the moved places.
-pub fn refine(vertices: &mut Vec<f32>, point: &[u32], fine: &[bool], indices: &[u32]) -> Vec<u32> {
+/// that it is. `fine`: whether each point is of the head. Returns the finer triangles of
+/// `indices` and of `live`, the live view's lighter list over the same vertices: its head
+/// triangles are those of `indices`, so both lists share the new vertices.
+pub fn refine(
+    vertices: &mut Vec<f32>,
+    point: &[u32],
+    fine: &[bool],
+    indices: &[u32],
+    live: &[u32],
+) -> (Vec<u32>, Vec<u32>) {
     let old = vertices.len() / VERTEX_FLOATS;
     let mut places = vec![Vec3::ZERO; fine.len()];
     for i in 0..old {
@@ -47,38 +54,59 @@ pub fn refine(vertices: &mut Vec<f32>, point: &[u32], fine: &[bool], indices: &[
         around[i] = (around[i].0 + places[j], around[i].1 + 1);
         around[j] = (around[j].0 + places[i], around[j].1 + 1);
     }
-    let moved: Vec<Vec3> = places
-        .iter()
-        .zip(&around)
-        .zip(&held)
-        .map(|((&p, &(sum, n)), &held)| {
-            if held || n < 3 {
-                return p;
+    // Where the surface folds sharply (the lids' corners, the ear's folds) a smoothed triangle
+    // can turn against the one it was cut from. Such a triangle is cut flat instead: its corners
+    // stay and its edges get their middles.
+    let mut flat: HashSet<(u32, u32)> = HashSet::new();
+    let (full, light, point, points) = loop {
+        let moved: Vec<Vec3> = places
+            .iter()
+            .zip(&around)
+            .zip(&held)
+            .map(|((&p, &(sum, n)), &held)| {
+                if held || n < 3 {
+                    return p;
+                }
+                let share = if n == 3 {
+                    3.0 / 16.0
+                } else {
+                    3.0 / (8.0 * n as f32)
+                };
+                p * (1.0 - n as f32 * share) + sum * share
+            })
+            .collect();
+        vertices.truncate(old * VERTEX_FLOATS);
+        for i in 0..old {
+            moved[point[i] as usize].write_to_slice(&mut vertices[i * VERTEX_FLOATS..][..3]);
+        }
+        let mut split = Split {
+            vertices: &mut *vertices,
+            point: point.to_vec(),
+            fine,
+            places: &places,
+            across: &across,
+            flat: &flat,
+            midpoints: HashMap::new(),
+            of_edge: HashMap::new(),
+            points: fine.len(),
+        };
+        let full = split.triangles(indices);
+        let light = split.triangles(live);
+        let (of, points) = (split.point, split.points);
+        let turned = turned_parents(vertices, &of, &places, fine, indices, &full);
+        let before = (flat.len(), held.iter().filter(|&&h| h).count());
+        for parent in turned {
+            let corner = [0, 1, 2].map(|k| point[parent[k] as usize]);
+            for k in 0..3 {
+                let (a, b) = (corner[k], corner[(k + 1) % 3]);
+                flat.insert((a.min(b), a.max(b)));
+                held[a as usize] = true;
             }
-            let share = if n == 3 {
-                3.0 / 16.0
-            } else {
-                3.0 / (8.0 * n as f32)
-            };
-            p * (1.0 - n as f32 * share) + sum * share
-        })
-        .collect();
-    for i in 0..old {
-        moved[point[i] as usize].write_to_slice(&mut vertices[i * VERTEX_FLOATS..][..3]);
-    }
-
-    let mut split = Split {
-        vertices,
-        point: point.to_vec(),
-        fine,
-        places: &places,
-        across: &across,
-        midpoints: HashMap::new(),
-        of_edge: HashMap::new(),
-        points: fine.len(),
+        }
+        if before == (flat.len(), held.iter().filter(|&&h| h).count()) {
+            break (full, light, of, points);
+        }
     };
-    let full = split.triangles(indices);
-    let (point, points) = (split.point, split.points);
 
     // The smooth normals of the finer surface, where it is finer.
     let mut positions = vec![Vec3::ZERO; points];
@@ -93,7 +121,38 @@ pub fn refine(vertices: &mut Vec<f32>, point: &[u32], fine: &[bool], indices: &[
             normals[p as usize].write_to_slice(&mut vertices[i * VERTEX_FLOATS + 3..][..3]);
         }
     }
-    full
+    (full, light)
+}
+
+/// The triangles of `indices` with a child in `full` that faces against them. `full` is in the
+/// order of `indices`, one child more for each edge of the head.
+fn turned_parents<'a>(
+    vertices: &[f32],
+    point: &[u32],
+    places: &[Vec3],
+    fine: &[bool],
+    indices: &'a [u32],
+    full: &[u32],
+) -> Vec<&'a [u32]> {
+    let mut children = full.chunks_exact(3);
+    indices
+        .chunks_exact(3)
+        .filter(|parent| {
+            let corner = [0, 1, 2].map(|k| point[parent[k] as usize] as usize);
+            let split = (0..3)
+                .filter(|&k| fine[corner[k]] && fine[corner[(k + 1) % 3]])
+                .count();
+            let [a, b, c] = corner.map(|i| places[i]);
+            let face = (b - a).cross(c - a);
+            let mut turned = false;
+            for child in children.by_ref().take(split + 1) {
+                let [a, b, c] = [0, 1, 2].map(|k| read(vertices, child[k] as usize, 0));
+                let new = (b - a).cross(c - a);
+                turned |= split > 0 && new.length() > 1e-9 && new.dot(face) <= 0.0;
+            }
+            turned
+        })
+        .collect()
 }
 
 fn read(vertices: &[f32], i: usize, at: usize) -> Vec3 {
@@ -108,6 +167,8 @@ struct Split<'a> {
     /// Where each old point was before any move.
     places: &'a [Vec3],
     across: &'a HashMap<(u32, u32), Vec<u32>>,
+    /// Edges that are cut at their middle.
+    flat: &'a HashSet<(u32, u32)>,
     midpoints: HashMap<(u32, u32), u32>,
     of_edge: HashMap<(u32, u32), u32>,
     points: usize,
@@ -161,7 +222,10 @@ impl Split<'_> {
     /// The vertex at the middle of the edge, if the edge is one of the head's.
     fn midpoint(&mut self, a: u32, b: u32) -> Option<u32> {
         let [i, j] = [a, b].map(|v| self.point[v as usize]);
-        if !(self.fine[i as usize] && self.fine[j as usize]) {
+        // Only an edge of the full mesh: a lighter list's own edges stay whole.
+        if !(self.fine[i as usize] && self.fine[j as usize])
+            || !self.across.contains_key(&(i.min(j), i.max(j)))
+        {
             return None;
         }
         let ends = (a.min(b), a.max(b));
@@ -171,7 +235,7 @@ impl Split<'_> {
         let edge = (i.min(j), i.max(j));
         let [p, q] = [i, j].map(|v| self.places[v as usize]);
         let place = match self.across.get(&edge).map(Vec::as_slice) {
-            Some(&[c, d]) => {
+            Some(&[c, d]) if !self.flat.contains(&edge) => {
                 (p + q) * 0.375 + (self.places[c as usize] + self.places[d as usize]) * 0.125
             }
             // A rim.

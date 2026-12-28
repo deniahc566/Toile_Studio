@@ -56,19 +56,18 @@ impl PersonMesh {
                     vertices.push(surface.occlusion.get(i).copied().unwrap_or(1.0));
                     vertices.extend(surface.tangents.get(i).copied().unwrap_or_default());
                 }
-                let mut indices = surface.indices.clone();
-                // The body is the first surface: its head is split finer. The live view keeps
-                // its light triangles.
+                let (mut indices, mut live) = (surface.indices.clone(), surface.live.clone());
+                // The body is the first surface: its head is split finer, in the live view too.
                 if k == 0 {
                     let (point, fine) = (person.render_points(), person.head_points());
-                    indices = refine(&mut vertices, point, &fine, &indices);
+                    (indices, live) = refine(&mut vertices, point, &fine, &indices, &live);
                 }
                 MeshSurface {
                     material: surface.material,
                     color: surface.color,
                     vertices,
                     indices,
-                    live: surface.live.clone(),
+                    live,
                 }
             })
             .collect();

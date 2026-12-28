@@ -51,8 +51,9 @@ FACE_FEMALE = {
     "expression/units/asian/mouth-open": -0.12,
     "expression/units/asian/mouth-corner-puller": 0.1,
     "mouth/mouth-upperlip-volume-decr": 0.1,
-    "mouth/mouth-lowerlip-volume-decr": 0.15,
-    "mouth/mouth-angles-up": 0.5,
+    "mouth/mouth-lowerlip-volume-incr": 0.3,
+    "mouth/mouth-scale-horiz-decr": 0.25,
+    "mouth/mouth-angles-up": 0.7,
     "expression/units/asian/eye-left-opened-up": -0.45,
     "expression/units/asian/eye-right-opened-up": -0.45,
     **both_sides("ears/*-ear-wing-decr", 0.65),
@@ -63,6 +64,7 @@ FACE_FEMALE = {
     "nose/nose-scale-horiz-decr": 0.35,
     "nose/nose-scale-vert-decr": 0.25,
     "chin/chin-height-decr": 0.15,
+    "chin/chin-width-incr": 0.1,
     "head/head-oval": 0.2,
     "head/head-round": 0.5,
     "head/head-age-decr": 0.4,
@@ -118,11 +120,11 @@ PEOPLE = {
         },
         "skin": "skin_young_asian_female_bare.jpg",
         "eyes": "eyes_darkbrown.png",
-        "brows": ("eyebrows_eyebrow004", (52, 37, 28), 1.55),
+        "brows": ("eyebrows_eyebrow004", (52, 37, 28), 1.7),
         # Long, nearly straight and soft, the inner ends low: a calm look.
-        "brow_line": ((0.0145, 0.0188, 0.55), (0.023, 0.0197, 1.4), (0.035, 0.0210, 1.7), (0.048, 0.0214, 1.5), (0.062, 0.0188, 0.95)),
-        "brow_shade": 1.0,
-        "lashes": ("eyelashes_eyelashes03", 0.95),
+        "brow_line": ((0.0145, 0.0199, 0.55), (0.023, 0.0201, 1.3), (0.035, 0.0205, 1.55), (0.048, 0.0204, 1.4), (0.062, 0.0188, 0.9)),
+        "brow_shade": 1.1,
+        "lashes": ("eyelashes_eyelashes03", 1.3),
         # The first one is the default. They share one texture.
         "hair": ["bun", "ponytail"],
         # Ballet flats, made from the foot.
@@ -133,9 +135,14 @@ PEOPLE = {
         # the ear to the chin.
         # The jaw's outline: how far under the eyes the ear lobes end, the powers of the curve,
         # and its half width there as a share of what the data gives.
-        "jaw": (0.048, 1.9, 1.6, 1.0, 0.0045),
+        "jaw": (0.048, 2.15, 1.8, 0.99, 0.003),
         # The nose's tip: how far back, how far up (m), and how much narrower.
         "nose": (0.0, 0.0, 0.0),
+        # How much narrower each side of the face is (m), at heights under the eyes (m): most
+        # at the cheekbones and the jaw, nothing where a hat sits.
+        "taper": ((-0.025, 0.0, 0.02, 0.04, 0.055, 0.07, 0.09, 0.11), (0.0, 0.003, 0.0065, 0.005, 0.0055, 0.0045, 0.002, 0.0)),
+        # The eyes and the lids round them, larger.
+        "eye_grow": 1.09,
         "narrow": ((-0.14, -0.11, -0.092, -0.075, -0.055, -0.035, 0.0, 0.12), (1.0, 1.0, 1.03, 0.99, 0.93, 0.95, 0.99, 1.0)),
         "longer": 0.0,
         "slim": 1.0,
@@ -1079,11 +1086,16 @@ def face_paint(source, uvs, quads, uvt, head_faces, body, weights, eye, lids, he
     line = np.concatenate([lid, flick[None]])
     distance, along = segment_distance(edge, line)
     liner = np.zeros(known.shape)
-    liner[face] = (1 - smoothstep(0.0003, 0.0014, distance - 0.0007 * along)) * (0.35 + 0.65 * smoothstep(0.1, 0.6, along))
+    liner[face] = (1 - smoothstep(0.0005, 0.0019, distance - 0.0007 * along)) * (0.35 + 0.65 * smoothstep(0.1, 0.6, along))
     # And a soft shade above it, in the fold of the lid.
     shade = np.zeros(known.shape)
     above = segment_distance(edge, lid + [0.0006, 0.0042, 0.0012])[0]
     shade[face] = np.exp(-((above / 0.0042) ** 2))
+    # A lid is a little darker and warmer than the cheek: left as light, the lashes cross a
+    # white patch.
+    over = np.zeros(known.shape)
+    over[face] = np.exp(-((segment_distance(edge, lid + [0.0, 0.0022, 0.0006])[0] / 0.004) ** 2))
+    pixels = pixels * (1 - (over * known)[:, :, None] * [0.09, 0.15, 0.16])
 
     grain = blur(np.random.default_rng(4).uniform(-1, 1, known.shape), 1.2) * 2.5
     # The skin of the cheeks: what the face's color is evened toward.
@@ -1092,7 +1104,7 @@ def face_paint(source, uvs, quads, uvt, head_faces, body, weights, eye, lids, he
     soft_of = lambda radius: np.asarray(source.filter(ImageFilter.GaussianBlur(radius)), float)
     # No dark ring round the eyes: it reads as a night without sleep.
     ring = np.exp(-((((x - eye[0]) / 0.027) ** 2 + ((y - eye[1] - 0.001) / 0.019) ** 2) ** 2))
-    ring *= known * smoothstep(eye[2] - 0.035, eye[2] - 0.015, z)
+    ring *= known * smoothstep(eye[2] - 0.035, eye[2] - 0.015, z) * (1 - 0.7 * over)
     pixels = pixels + np.clip(even - soft_of(9), 0, None) * ((0.8 if spec["make_up"] else 0.45) * ring)[:, :, None]
     if spec["make_up"]:
         # The freckles and blotches of the nose and the cheeks, softened; not the lips.
@@ -1117,7 +1129,7 @@ def face_paint(source, uvs, quads, uvt, head_faces, body, weights, eye, lids, he
         pixels = toward((244, 206, 184), 0.1 * blob(0.046, eye[1] - 0.026, 0.017, 0.008))
         pixels = toward((244, 206, 184), 0.08 * blob(0.0, eye[1] - 0.012, 0.005, 0.024, 0.02))
         pixels = toward((150, 102, 88), 0.05 * shade)
-        pixels = toward((58, 38, 32), 0.6 * liner)
+        pixels = toward((58, 38, 32), 0.75 * liner)
         pixels = toward((132, 90, 80), 0.6 * margin)
         pixels = toward((96, 62, 56), 0.7 * rim)
     else:
@@ -1257,8 +1269,22 @@ def face_warp(p, eye_y, spec, pivot_z):
     out[..., 0] *= 1 - (1 - spec["slim"]) * head
     low = 0.5 * (dy - np.sqrt(dy**2 + 0.012**2)) + 0.006
     out[..., 1] += spec["longer"] * np.maximum(low, -0.12) * head
+    if "taper" in spec:
+        under, shifts = spec["taper"]
+        side = smoothstep(0.02, 0.065, np.abs(out[..., 0]))
+        out[..., 0] -= np.sign(out[..., 0]) * np.interp(eye_y - out[..., 1], under, shifts) * side
     pivot = np.array([0.0, eye_y + spec["pivot"], pivot_z])
     return pivot + (out - pivot) * (1 + (spec["head"] - 1) * head[..., None])
+
+
+def eye_grow(p, centers, scale):
+    """Points within 15 mm of an eye's middle `scale` times as far from it, fading out to 30 mm."""
+    out = np.array(p, float)
+    for center in centers:
+        off = out - center
+        weight = 1 - smoothstep(0.015, 0.03, np.linalg.norm(off, axis=-1))
+        out += off * ((scale - 1) * weight)[..., None]
+    return out
 
 
 def jaw_outline(p, tris, eye, level):
@@ -1308,7 +1334,7 @@ def jaw_warp(p, tris, eye, spec):
     y, z = p[:, 1], p[:, 2]
     back = np.clip((eye[2] - 0.008 - z) / 0.062, 0, 1)
     under = smoothstep(chin - 0.045, chin - 0.004, y) * (1 - smoothstep(chin + 0.006, chin + 0.03, y))
-    under *= smoothstep(eye[2] - 0.115, eye[2] - 0.08, z) * (1 - smoothstep(0.05, 0.075, np.abs(p[:, 0])))
+    under *= smoothstep(eye[2] - 0.135, eye[2] - 0.095, z) * (1 - smoothstep(0.05, 0.075, np.abs(p[:, 0])))
     p = p.copy()
     p[:, 1] = y + rise * back * under
     angle, now = jaw_outline(p, tris, eye, level)
@@ -1428,6 +1454,10 @@ def person(base, kind, spec, out):
         at = canon(base.joint(rest, key) @ rot[i].T + move[i])
         return face_warp(at, eye_y, spec, pivot_z)
 
+    eye_middles = [joint("eye.L"), joint("eye.R")]
+    grow = spec.get("eye_grow", 1.0)
+    p[:BODY] = eye_grow(p[:BODY], eye_middles, grow)
+
     # Each quad starts at an end of its shorter diagonal: two triangles of a quad and of its
     # mirror image are then mirror images too.
     def ordered(faces, face_uvs):
@@ -1502,6 +1532,7 @@ def person(base, kind, spec, out):
         # And lie a little deeper: where an eyeball and a lid nearly touch, the edge of the
         # eye is jagged.
         eyes["p"][side] += face_warp(middle, eye_y, spec, pivot_z) - middle - [0, 0, 0.0007]
+        eyes["p"][side] = eye_grow(eyes["p"][side], eye_middles, grow)
     labels = components(eyes["tris"], len(eyes["p"]))
     ball = np.zeros(len(eyes["p"]), bool)
     for label in np.unique(labels):
@@ -1522,6 +1553,7 @@ def person(base, kind, spec, out):
     hair_head = person_hair.Head(body, head_tris, eye[1], kind)
     hairs = {name: person_hair.STYLES[name](hair_head, clip) for name in spec["hair"]}
     lashes = fitted(spec["lashes"][0])
+    lashes["p"] = eye_grow(lashes["p"], eye_middles, grow)
     if not spec["make_up"]:
         above = lashes["p"][lashes["tris"]][:, :, 1].mean(1) > eye[1] - 0.001
         lashes = select(lashes, above)
@@ -1589,6 +1621,13 @@ def person(base, kind, spec, out):
     oris = [i for i, name in enumerate(base.bone_names) if name.startswith("oris")]
     head_faces = np.flatnonzero(island_of_tri == islands["head"])
     lids = lid_edges(body, quads, island_of_tri, islands)
+    # Upper lashes that lie forward, not up over the lid: there the lit skin between them reads
+    # as pale strokes in a fine picture.
+    mirrored = np.abs(lashes["p"]) * [1, 0, 0] + lashes["p"] * [0, 1, 1]
+    near = lids[0][np.linalg.norm(mirrored[:, None] - lids[0][None], axis=2).argmin(1)]
+    top = (mirrored[:, 1] > lids[0][:, 1].min())[:, None]
+    mirrored = np.where(top, near + (mirrored - near) * [0.9, 0.4, 1.2] + [0, 0, 0.0005], mirrored)
+    lashes["p"] = mirrored * np.where(lashes["p"][:, :1] < 0, [-1, 1, 1], [1, 1, 1])
     source, gloss = face_paint(
         source, base.uvs, quads, uvt, head_faces, body, base.weights[:BODY][:, oris].sum(1), eye, lids, hair_head, spec
     )

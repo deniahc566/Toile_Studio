@@ -1019,18 +1019,43 @@ impl Person {
                 first[i as usize]
             })
             .collect();
-        let importance = self.importance();
+        let mut importance = self.importance();
+        // The head stays whole, to be split finer (refine.rs): a triangle with an edge of the
+        // head is kept, and the rest is lightened around it.
+        let head = self.head_points();
+        let of_head = |t: &[u32]| {
+            t.iter()
+                .filter(|&&v| head[body.render[v as usize] as usize])
+                .count()
+                >= 2
+        };
         let surface = &mut self.surfaces[0];
-        surface.live = crate::lod::decimate(
-            &positions,
-            &surface.uvs,
-            &weld,
-            &importance,
-            &surface.indices,
-            skin,
-            // Unit body metres.
-            0.04,
-        );
+        let (kept, rest): (Vec<&[u32]>, Vec<&[u32]>) =
+            surface.indices.chunks_exact(3).partition(|t| of_head(t));
+        let (kept, rest) = (kept.concat(), rest.concat());
+        let light = |indices: &[u32], importance: &[f32], target: usize| {
+            crate::lod::decimate(
+                &positions,
+                &surface.uvs,
+                &weld,
+                importance,
+                indices,
+                target,
+                // Unit body metres.
+                0.04,
+            )
+        };
+        // `skin` sets how dense the body below the head is: as in a list of that many
+        // triangles over all of it.
+        let whole = light(&surface.indices, &importance, skin);
+        let below = whole.chunks_exact(3).filter(|t| !of_head(t)).count();
+        // The rim the rest shares with the head stays where it is.
+        for &v in &kept {
+            importance[weld[v as usize] as usize] = 1e30;
+        }
+        let mut live = light(&rest, &importance, below);
+        live.extend(&kept);
+        surface.live = live;
         self.body.live = surface
             .live
             .chunks_exact(3)
