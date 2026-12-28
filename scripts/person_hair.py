@@ -422,12 +422,12 @@ def strands(head, lines, seed):
     return mesh(p, uv, tris)
 
 
-def edge_hairs(head, comb, thickness, count, seed, span, reach, length, width, lift=0.0002):
+def edge_hairs(head, comb, thickness, count, seed, span, reach, length, width, wild=1.0, lift=0.0002):
     """The hairs that grow along the hairline over the face: each comes out of the skin and runs
     back the way the hair is combed, its own length, at its own angle, thicker on the skin in
     some places than in others. `span`: how far to each side (degrees). `reach`: how far
     (degrees) their ends lie outside the line and inside it. `length`, `width`: the least and
-    the most (degrees, m)."""
+    the most (degrees, m). `wild`: how far they stray from the combing."""
     rng = np.random.default_rng(seed)
     dense = noise(64, seed + 1, 1)
     bend = noise(64, seed + 2, 2)
@@ -448,8 +448,8 @@ def edge_hairs(head, comb, thickness, count, seed, span, reach, length, width, l
         tip = unit(line * np.cos(out) - back * np.sin(out))
         back = unit(comb - tip * (tip @ comb))
         side = np.cross(tip, back)
-        angle = np.radians(13 * np.interp(at * 3 % 64, np.arange(64), bend, period=64) + rng.normal(0, 7))
-        curl = np.radians(rng.normal(0, 14))
+        angle = wild * np.radians(13 * np.interp(at * 3 % 64, np.arange(64), bend, period=64) + rng.normal(0, 7))
+        curl = wild * np.radians(rng.normal(0, 14))
         t = np.array([1.0, 0.45, 0.0])  # from the root to the tip
         long = np.radians(length[0] + (length[1] - length[0]) * rng.uniform() ** 1.6) + max(out, 0.0)
         way = np.cos(angle + curl * t)[:, None] * back + np.sin(angle + curl * t)[:, None] * side
@@ -486,7 +486,8 @@ def pulled_back(head, flow, pole, seed, clip):
         return (1 - smoothstep(0.0, wide, head.inside(d))) * face
 
     hair = cap(head, flow, base, 0.025, seed, clip, rows=44, thin=thin, reach=0.985, fade=0.2)
-    fine = edge_hairs(head, flow.pole, base, 520, 7, 57, (1.0, 3.5), (2.5, 9.0), (0.00007, 0.00024))
+    fine = edge_hairs(head, flow.pole, base, 520, 7, 57, (1.0, 3.5), (2.5, 9.0), (0.00007, 0.00024),
+                      wild=0.4)
     return join(hair, fine)
 
 
