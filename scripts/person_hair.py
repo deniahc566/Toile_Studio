@@ -1,4 +1,4 @@
-"""The person's hair (v2 tickets 22 and 45), made by `make-person.py`: Toile's own, from the
+"""The person's hair (v2 tickets 22, 45 and 48), made by `make-person.py`: Toile's own, from the
 head's shape.
 
 Each style is a cap over the scalp with a rounded hairline, textured along the way its strands go
@@ -433,12 +433,13 @@ def strands(head, lines, seed):
     return mesh(p, uv, tris)
 
 
-def edge_hairs(head, comb, thickness, count, seed, span, reach, length, width, wild=1.0, lift=0.0002, zone=False):
+def edge_hairs(head, comb, thickness, count, seed, span, reach, length, width, wild=1.0, zone=False):
     """The hairs that grow along the hairline over the face: each comes out of the skin and runs
     back the way the hair is combed, its own length, at its own angle, thicker on the skin in
     some places than in others. `span`: how far to each side (degrees). `reach`: how far
     (degrees) their ends lie outside the line and inside it. `length`, `width`: the least and
-    the most (degrees, m). `wild`: how far they stray from the combing."""
+    the most (degrees, m). `wild`: how far they stray from the combing. `zone`: the ends are spread
+    over the whole of `reach`, not gathered at the line."""
     rng = np.random.default_rng(seed)
     dense = noise(64, seed + 1, 1)
     bend = noise(64, seed + 2, 2)
@@ -457,7 +458,7 @@ def edge_hairs(head, comb, thickness, count, seed, span, reach, length, width, w
         # Longer in one tuft than in the next.
         out *= 1.0 + 0.8 * np.interp(at * 3.7 % 64, np.arange(64), bend, period=64)
         if zone:
-            # `reach` is the zone the roots are spread over: more of them, and thicker, deeper in.
+            # `reach` is the zone the fine ends are spread over: more of them, and thicker, deeper in.
             deep = rng.uniform() ** 0.65
             out = np.radians(reach[0] - (reach[0] + reach[1]) * deep) + np.radians(rng.normal(0, 0.6))
             wide = width[0] + (width[1] - width[0]) * deep * rng.uniform(0.5, 1.0)
@@ -472,10 +473,10 @@ def edge_hairs(head, comb, thickness, count, seed, span, reach, length, width, w
         d = unit(np.cos(long * t)[:, None] * tip + np.sin(long * t)[:, None] * way)
         # On the cap where the hair is, on the skin at the end.
         over = np.maximum(thickness(d, head.inside(d)), 0.0002)
-        off = lift + over * smoothstep(0.0, 0.5, t) + rng.uniform(0.0, 0.0005) * t
+        off = 0.0002 + over * smoothstep(0.0, 0.5, t) + rng.uniform(0.0, 0.0005) * t
         if zone:
             # Under the cap, not across its grain: they show where it is thin.
-            off = lift + np.minimum(0.4 * over, 0.0005) * smoothstep(0.0, 0.5, t)
+            off = 0.0002 + np.minimum(0.4 * over, 0.0005) * smoothstep(0.0, 0.5, t)
         off[-1] = 0.0002
         lines.append((d, wide if zone else rng.uniform(*width), off))
     return strands(head, lines, seed + 3)
@@ -644,7 +645,6 @@ def short_cut(head, clip):
         high = np.exp(-(((phi - 0.3) / 0.45) ** 2))
         full = 0.0014 + (0.0075 + 0.0085 * high) * up
         # Rising from the line, not hanging over it.
-        front = smoothstep(0.2, 0.75, d[..., 2])
         rise = smoothstep(0.0, 0.08 + 0.34 * front, inside) ** (1 + 0.3 * front)
         # Flat on the head well before the fade: nothing stands out over the ears.
         fade = side_fade(d)
@@ -667,7 +667,7 @@ def short_cut(head, clip):
     margin = lambda d: 0.035 - 0.070 * smoothstep(0.1, 0.65, d[..., 2])
     hair = clip(cap(head, flow, thickness, 0.022, 31, clip, rows=44, thin=thin, margin=margin, reach=0.985, fade=0.2, steady=False,
                ends=True), low)
-    # Over 1 cm the hairline thins into the skin: toward the face fewer roots, and finer.
+    # Over 1 cm the hairline thins into the skin: toward the face fewer hairs, and finer.
     parts = [hair, edge_hairs(head, direction(np.pi, np.radians(50)), thickness, 800, 41, 54, (1.0, 6.5), (2.5, 9.0), (0.00007, 0.00026),
                               wild=0.45, zone=True)]
     rng = np.random.default_rng(43)

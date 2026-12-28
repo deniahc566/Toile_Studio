@@ -21,7 +21,7 @@
 
 Pictures are in `.scratch/toile-v2/pictures/48/`. Rows from the top: main, the first round, now. `man.jpg`, `bun.jpg`, `pony.jpg` (front, three-quarter, side, back, the other three-quarter, back three-quarter), `man-near.jpg`, `bun-near.jpg` (the hairline), `tail.jpg`, at 64 samples. `live.jpg`: the live view, three rows of the bun above the line and three of the man below, in the same order.
 
-**Man.** The temple recedes in an M and runs into the sideburn. The profile is rounded, highest a little in front of the top, and the front rises from the hairline instead of hanging over it. The hairline thins into the skin over about 1 cm: the cap's strands end at its cut, and single roots under it grow fewer and finer toward the face. His stubble paint changed with the line.
+**Man.** The temple recedes in an M and runs into the sideburn. The profile is rounded, highest a little in front of the top, and the front rises from the hairline instead of hanging over it. The hairline thins into the skin over about 1 cm: the cap's strands end at its cut, and single hairs under it grow fewer and finer toward the face. His stubble paint changed with the line.
 
 **The pulled-back hair (bun and ponytail).** The pale strip and its arc at the forehead are gone: they were the cap, whose texture was still half there where the grid was cut. The strands now end exactly on the cut. The cap lies closer over the forehead, which makes the gray wisp past its outline in the side view much smaller.
 
@@ -33,7 +33,7 @@ Pictures are in `.scratch/toile-v2/pictures/48/`. Rows from the top: main, the f
 
 **Not met, or weak:**
 
-- Man: the front outline at the hairline is darker and more solid than a real one from close up; the M's two temple points are sharp in the front view; the outline at the sides is still a little ragged in the front view.
+- Man: the front outline at the hairline is darker and more solid than a real one from close up; the M's two temple points are sharp in the front view; the outline at the sides is still a little ragged in the front view; from the side the sideburn is a thin point, shorter than main's.
 - Woman: a small gray wisp is left at the forehead's outline in the side view, and faint pale edges by the temples in front views (main has them too).
 - Ponytail: smooth and straight-sided, its locks show as ribbons from close up. It does not move and is not fitted against the garment.
 
