@@ -6,7 +6,7 @@
 // list's menu (one undo step each); the sample T-shirt with the collision on, the GPU against the
 // CPU reference across its seams. The cloth worker's check is in browser-test-cpu.mjs.
 import assert from 'node:assert/strict';
-import { collidingSampleFile, layersFile, openProjectFile } from './node-engine.mjs';
+import { collidingSampleFile, facingFile, layersFile, openProjectFile } from './node-engine.mjs';
 
 const mm = (m) => `${(m * 1000).toFixed(2)} mm`;
 
@@ -15,8 +15,8 @@ const mm = (m) => `${(m * 1000).toFixed(2)} mm`;
  * with the cloth's contacts (ticket 46): 0 m, the cloth moved, contacts found, and more than
  * `touching` of them pushing in a frame. Also the worker's check (browser-test-cpu.mjs).
  */
-export async function compareWithContacts(page, what, touching = 20) {
-  const result = await page.evaluate(() => window.__toileSimulation.compare(40));
+export async function compareWithContacts(page, what, touching = 20, frames = 40) {
+  const result = await page.evaluate((n) => window.__toileSimulation.compare(n), frames);
   console.log(
     `      ${what}: ${result.vertices} vertices, ${result.frames} frames: max difference ${result.maxDifference} m, max move ${mm(result.maxMove)}; ` +
       `contacts ${result.contacts.found} found, ${result.contacts.touching} pushing (the most in a frame)`,
@@ -58,6 +58,31 @@ export async function collideChecks(h) {
     await page.locator(CANVAS).focus();
     await page.keyboard.press('1');
     await shot(page, 'collide-layers-rest');
+    assert.deepEqual(problems, []);
+    await context.close();
+  });
+
+  // A piece laid over the piece it is sewn to drapes in two stages (v2 ticket 47, stage.rs):
+  // 200 frames take in the stage, the pass that lays it and the contacts after it.
+  await check('facing (ticket 47): the sample bodice with a neck facing on layer 1: the GPU matches the CPU reference through the stage (0 m); the cloth rests with the seams closed', async () => {
+    const { context, page, problems } = await openDrawing({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1 });
+    await waitForCanvasData(page, 'avatar', 'ready', 15_000);
+    await openProjectFile(page, await facingFile(), 'facing.toile');
+    await waitForStatus(page, '3 pieces');
+    await waitForCanvasData(page, 'placed', '3');
+    await page.getByRole('button', { name: 'Simulate', exact: true }).click();
+    await waitForState(page, 'running');
+    await compareWithContacts(page, 'GPU vs CPU', 20, 200);
+    await page.getByRole('button', { name: 'Simulate', exact: true }).click();
+    await waitForState(page, 'rest', 300_000);
+    const info = await page.evaluate(() => window.__toileSimulation.info());
+    const against = await page.evaluate(() => window.__toileSimulation.contact());
+    console.log(`      at rest after ${info.frames} frames; nearest to the body ${mm(against.body)}`);
+    assert.ok(info.frames > 150 && info.frames < 900, `${info.frames} frames`);
+    assert.ok(against.body > 0, `a vertex is ${mm(-against.body)} inside the body`);
+    await page.locator(CANVAS).focus();
+    await page.keyboard.press('1');
+    await shot(page, 'facing-rest');
     assert.deepEqual(problems, []);
     await context.close();
   });

@@ -361,6 +361,9 @@ impl Simulation {
 
 /// Reads `cloth` into `into`; resolves to true once it is there.
 pub(crate) fn keep_state(cloth: &Cloth, gpu: &GpuShared, into: StudioDrape) -> Promise {
+    if cloth.staging() {
+        return nothing_kept();
+    }
     let setup = trimmed(cloth.setup());
     let cpu = matches!(cloth, Cloth::Cpu(_));
     let read = cloth.read_state(gpu);
@@ -736,12 +739,28 @@ fn carried_over(
     moved: &[(PieceId, Moved)],
     remade: bool,
 ) -> Option<(ClothState, Carried)> {
-    if setup.is_empty() || remade && setup.has_held() {
+    if setup.is_empty() || remade && setup.has_held() || lays_anew(old, setup, moved) {
         return None;
     }
     let (mut carried, how) = carry_state(old, state, setup, moved);
     setup.put_back(&mut carried);
     (!(remade && opens_seams(old, state, setup, &carried))).then_some((carried, how))
+}
+
+/// True if the new cloth has a piece to lay over another one that the old cloth did not lay, or
+/// that has a new place (v2 ticket 47): it drapes from its first positions, in two stages.
+fn lays_anew(old: &ClothSetup, setup: &ClothSetup, moved: &[(PieceId, Moved)]) -> bool {
+    let laid = |s: &ClothSetup| -> Vec<[PieceId; 2]> {
+        if !s.stages() {
+            return Vec::new();
+        }
+        let id = |i: u32| s.pieces[i as usize].piece;
+        s.stage.pairs.iter().map(|p| [id(p[0]), id(p[1])]).collect()
+    };
+    let (before, after) = (laid(old), laid(setup));
+    after
+        .iter()
+        .any(|pair| !before.contains(pair) || moved.iter().any(|(id, _)| pair.contains(id)))
 }
 
 /// The state in the bytes of a cloth read, on the GPU or (`cpu`) from the cloth worker.
@@ -854,6 +873,7 @@ impl ViewportCanvas {
         let inner = drapes.values().find(|d| Some(d.stamp) == under_stamp);
         let (setup, seams, under) = self.setup_of(core, pieces, inner);
         drop((drapes, meshes));
+        let staging = self.sim.cloth.as_ref().is_some_and(Cloth::staging);
 
         self.clear_cloth();
         let (under, field) = under.unzip();
@@ -876,7 +896,7 @@ impl ViewportCanvas {
         };
         let afresh = engine.core.borrow().remakes_from_placement();
         let carried = carry
-            .filter(|_| !(remade && afresh))
+            .filter(|_| !staging && !(remade && afresh))
             .and_then(|(old, state)| carried_over(&old, &state, &setup, &moved, remade));
         let mut info = ClothInfo {
             vertices: setup.vertex_count(),
@@ -1025,6 +1045,9 @@ impl ViewportCanvas {
         else {
             return nothing_kept();
         };
+        if cloth.staging() {
+            return nothing_kept();
+        }
         let setup = trimmed(cloth.setup());
         let cpu = matches!(cloth, Cloth::Cpu(_));
         let read = cloth.read_state(&self.gpu);

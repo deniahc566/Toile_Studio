@@ -756,6 +756,11 @@ impl ClothSetup {
         setup
     }
 
+    /// True if a cloth of this setup drapes in two stages from its start (v2 ticket 47).
+    pub fn stages(&self) -> bool {
+        self.collide && self.body.is_some() && !self.stage.points.is_empty()
+    }
+
     /// The cloth with its collision with itself and its other pieces on or off (ticket 46: the
     /// project's switch; off after [`ClothSetup::sewn`]). Before [`ClothSetup::with_body`], which
     /// moves the layers apart only in a cloth that collides.

@@ -48,6 +48,15 @@ impl Cloth {
         }
     }
 
+    /// True while the cloth is in the first stage of its drape (v2 ticket 47): its state is
+    /// not one to keep or to go on from.
+    pub(crate) fn staging(&self) -> bool {
+        match self {
+            Cloth::Gpu(cloth) => cloth.staging(),
+            Cloth::Cpu(cloth) => cloth.staging(),
+        }
+    }
+
     /// The buffers that the 3D view draws.
     pub(crate) fn buffers(&self) -> MeshBuffers {
         match self {
