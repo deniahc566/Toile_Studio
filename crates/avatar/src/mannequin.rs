@@ -1,4 +1,4 @@
-//! The mannequin: a smooth, stylised body in an A-pose (arms 35° from the body, legs a little
+//! The mannequin: a smooth, stylised body in an A-pose (arms 40° from the body, legs a little
 //! apart), so that sleeves and trouser legs have room. Its measurements are the project's or the
 //! design's ([`Measurements`], `body.rs`): height, bust, waist and hip (ticket 44) and the details
 //! (v2 ticket 02): neck, shoulder width, back length, arm length, under-bust, upper arm, thigh and
@@ -58,12 +58,8 @@ pub const CELL: f64 = 0.018;
 /// The height of the base body (the default measurements), metres.
 pub const BASE_HEIGHT: f64 = 1.75;
 
-/// The arm angle from the vertical, degrees (v2 ticket 43: relaxed, not a doll's 40°).
-pub const ARM_ANGLE: f64 = 35.0;
-/// The angle that the room beside the torso is kept for ([`ARM_ROOM`]) and that the arm length
-/// is taped at, degrees: the arm's angle before ticket 43. So the shoulder width and every
-/// measurement stay as they were.
-const ROOM_ANGLE: f64 = 40.0;
+/// The arm angle from the vertical, degrees.
+pub const ARM_ANGLE: f64 = 40.0;
 
 /// The girths and their rows of [`TORSO`] (the line where the tape goes is the row's height).
 /// [`Factors::girths`] are in this order.
@@ -590,7 +586,7 @@ impl Shape {
         // The shoulder joint goes where the shoulder width puts it, but not so far in that the
         // upper arm comes nearer than [`ARM_ROOM`] to the torso's rows under the armpit. The body then measures a wider shoulder than set
         // (the Model tab shows it).
-        let (sin, cos) = ROOM_ANGLE.to_radians().sin_cos();
+        let (sin, cos) = ARM_ANGLE.to_radians().sin_cos();
         let upper = UPPER_ARM * factors.arm;
         let room = shape.torso[5..8]
             .iter()
@@ -798,11 +794,7 @@ impl Shape {
             Measurement::BackLength => self.unit_back_length(),
             Measurement::ArmLength => {
                 let point = self.unit_shoulder_point();
-                // To where the elbow is with the arm at [`ROOM_ANGLE`]: the point is above the
-                // joint, so its straight distance to the elbow changes with the arm's angle.
-                let joint = self.arm.shoulder;
-                let elbow = joint + direction_at(ROOM_ANGLE) * self.arm.elbow.distance(joint);
-                point.distance(elbow) + self.arm.elbow.distance(self.arm.wrist)
+                point.distance(self.arm.elbow) + self.arm.elbow.distance(self.arm.wrist)
             }
             Measurement::UpperArm => self.unit_upper_arm_girth(),
             Measurement::Thigh => self.unit_thigh_girth(),
@@ -1033,9 +1025,7 @@ impl Shape {
 
     fn folds(&self, p: DVec3) -> f64 {
         let joint = self.shoulder_base;
-        // Where they were with the arm at [`ROOM_ANGLE`]: the trunk does not change with the
-        // arm's angle (v2 ticket 43).
-        let onto = joint + direction_at(ROOM_ANGLE) * FOLD_REACH;
+        let onto = joint + arm_direction() * FOLD_REACH;
         let x = joint.x * 0.55;
         let front = round_cone(
             p,
@@ -1597,13 +1587,8 @@ fn set_parameter(f: &mut Factors, i: usize, value: f64) {
 
 /// The arm direction (left arm), down and out.
 pub fn arm_direction() -> DVec3 {
-    direction_at(ARM_ANGLE)
-}
-
-/// Down and out (to the left side), `angle` degrees from the vertical.
-fn direction_at(angle: f64) -> DVec3 {
-    let (sin, cos) = angle.to_radians().sin_cos();
-    DVec3::new(sin, -cos, 0.0)
+    let angle = ARM_ANGLE.to_radians();
+    DVec3::new(angle.sin(), -angle.cos(), 0.0)
 }
 
 /// The distance from `from` (inside) to the outermost surface along the ray `direction`: marches

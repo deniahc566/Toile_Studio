@@ -8,7 +8,7 @@
 
 **Blocked by:** 40, 42; the contacts work of ticket 41 (both change drape numbers)
 
-**Status:** step 1 (investigation and design) done; step 2 not started
+**Status:** parked: no arm angle under 40° passes the existing drape tests; the arms stay at 40° (nothing shipped)
 
 ## Done when
 
@@ -19,41 +19,39 @@
 - [ ] CPU and GPU match (0 m difference).
 - [ ] Pictures at 64 samples looked at; README and Result.
 
-## Result (step 1, investigation only; no product code changed)
+## Result (2026-12-28, after ticket 46; not built)
 
-Prototype on the CPU solver: T-shirt, shirt and collarless jacket, size M, the chart's bodies. Pictures (app renderer, 64 samples): `pictures/43/arms-three-ways.jpg`, `shoulders-before-after.jpg`.
+**The shoulder part is dropped.** A roof line over the trapezius and the armpit's top fold, with a 20 mm arm fillet, was tried: both made the back of a shirt much worse, so neither is to be built.
 
-**Shoulder.** The corner is mostly the arm and the shape the garment has to follow, partly the collision body. With no garment the body has a nearly level shelf about 4 cm wide at the shoulder point (the trapezius' end, the armpit's top fold and the arm's round end all reach the same height) and then a knob. Largest turn of the draped outline over 5 cm, women, body 162.5 cm:
+**Arms.** The goal was 30°, else the lowest angle under 40° at which every existing test passes with no limit moved. There is none: the bodice with a facing (`the_sample_bodice_with_a_facing_on_layer_1_rests_with_the_facing_outside`; 40° passes, 12 vertices, nearest 14.6 mm, seams 0.82 mm) fails at every whole degree from 39° to 30°. Limits: at least 10 facing vertices over the front, none too near it, seams under 1 mm.
 
-| | 40°, today | 40°, no shelf | 25° lowered, today's shoulder | 25°, no shelf |
-|---|---|---|---|---|
-| T-shirt | 23° | 17° | 28° | 27° |
-| Jacket | 23° | 21° | | 25° |
-| Shirt | 22° | | | 26° |
+| Angle | As merged | Armpit folds kept at 40° |
+|---|---|---|
+| 39° | 5 vertices over | seam 1.00 mm |
+| 38° | seam 1.13 mm | seam 1.03 mm |
+| 37° | nearest 2.15 mm, seam 1.05 | 9 vertices over |
+| 36° | nearest 4.50 mm | nearest 1.59 mm |
+| 35° | nearest 1.35 mm | seam 1.85 mm |
+| 34° | nearest 1.67 mm, seam 1.69 | not at rest |
+| 33° | nearest 8.89 mm, seam 1.11 | seam 1.71 mm |
+| 32° | not run | not at rest |
+| 31° | not run | seam 1.16 mm |
+| 30° | nearest 1.42 mm | nearest 0.49 mm |
 
-Lowering the arms makes the turn larger (as on a real shoulder). Removing the shelf makes the slope from the neck steeper (T-shirt 17° to 21°), which is what reads as less square. The gain in pictures is real but modest; a soft point stays where the sleeve is sewn on. How much of the rest is the sleeve cap was not isolated (patterns unchanged, not tried). The start of the drape does not matter (the same outline from 25° and lowered).
+"Armpit folds kept at 40°": the two folds of the trunk pointed along the arm, so the trunk changed with the arm's angle. Pointing them as at 40° made the pushed-out piece and the lapel jacket pass again.
 
-The shelf was removed by cutting the trapezius and the top fold under a roof line (slope 0.36 women, 0.32 men, turning down 2.5 cm inside the joint; the arm is not cut). Measurements on the 175 cm bodies: all the same, arm length within 0.4 mm.
+At **35°**, folds kept (body, yoke, collide, jacket, skirts, shirts run whole), three fail: the bodice; the yoked T-shirt's back (95 % of vertices within 21.7 mm of the drape before, limit 20; it passed without the folds change); the women's M shirt with a Peter Pan collar (a collar vertex juts 6.7 mm out of the edge).
 
-**Arms: angle.**
-- 20° is too close: under the armpit the arm and the side nearly meet. Lowered drapes never rest there, the shirt exploded once (36 m/s in the settling after the turn; the cause is not known), and draped from the start the shirt exploded and the T-shirt and jacket do not rest.
-- 30° rests (T-shirt and shirt, lowered).
-- 25° works on these cases.
+At **30°**:
 
-**Arms: two ways at 25°** (chart bodies, size M):
-- **B, drape at 25° from the start** (recommended). All six (two bodies, three garments): seams at most 0.50 mm, nothing inside. Men rest as fast as today (188 to 239 frames). Women are slow: the jacket rests at 703 frames (183 at 40°), the T-shirt and shirt are not at rest after 900 frames by the tests' rule (fastest vertex 10 and 2 mm/s).
-- **A, drape at 40°, then turn the arms** (0.5° a step, 2 frames a step, cloth near the arm turned with it, then rest). Seams at most 0.50 mm, nothing inside; the jacket and the men's T-shirt rest (about 100 frames after the turn), the women's T-shirt and shirt are calm but not at rest after 900 frames (10 and 28 mm/s). Costs 60 extra frames and then the rest, about twice the CPU time of the drape, plus a new body field each step (0.3 to 0.4 s each natively), which the app cannot afford.
-- The pictures of A and B are nearly the same.
+- Folds kept: the bodice; men's XL jacket (a pressed fold opens to 19°, over 150° asked); shirts: women's S at 105 % mesh not at rest, women's M with a turned hem not at rest, women's L Peter Pan collar (cloth over the collar), the too-small shirt's test (fit strain 0.73 and 0.92).
+- As merged: the pushed-out piece (0.26 mm inside), the bodice, the jacket (21°), the boat-neck long-sleeved dress M not at rest, the ruffled shift dress M (seam 1.25 mm). Skirts not run again with the folds kept.
+- The mesh measurement test fails on one extreme body (bust 125.2 cm for 124); it passes from 32° up.
 
-Without the turning (only the field changing) 40° to 20° also did not rest; turning the cloth with the arm did not cure 20°.
+**Not established:** why the arm's angle reaches the bodice. With the folds kept it still does, although no bodice vertex ends within 6 mm of the arm at 30° or 40°; at rest the pieces are 197 mm wide each side at 40° and 172 mm at 30°. The results jump from one degree to the next, close to the limits.
 
-**Design for step 2 (B).**
-- `ARM_ANGLE` 25. The room that moves the shoulder joint out (`ARM_ROOM`) must stay computed with 40°, or the shoulder width changes.
-- The roof line in `Shape::shoulder` and `folds` (also in the trunk field).
-- No change to the solver, the GPU, the live view, saved drapes, fit maps or the plain mannequin's code: they read the shape. The person follows the shape's joints at run time (seen in the app; `make-person.py`'s own angle stays 40, the asset is warped from its frame).
-- Garments without sleeves: nothing extra.
-- To measure again: every drape test (limits were tuned at 40°), the collars, the arrangement points, the person's 148 bodies, the browser checks that click or read places on the body.
-- If some drape cannot be made to rest at 25° from the start: try the armpit (more room under it, or a smoother fillet) before A.
-- A, if ever needed: a separate arm field turned by a rigid transform (not a new field per step), its motion in the friction, CPU and GPU alike, a "lowering" state for the rest rule, the live view and saved drapes.
+**Kept for later.** The commit before the last revert on this branch ("Ticket 43 (not accepted)") holds the 35° change: `ARM_ANGLE`, the shoulder joint and the taped arm length still found at 40° (measurements unchanged), the folds at 40°, and a test that the forearms clear hips of 112 cm and more (bare body; garments not checked). At 35° the old width bound of the sample test holds (1.18 m); at 30° it would need 0.95 to 1.15 m.
 
-**Risks and not tried.** Only size M, three garments, no skirt, dress, trousers, waistcoat, outfit, lining or finer mesh; no S, XL or plus body (at 25° the hands come near the hips: likely trouble on wide hips); no GPU; cloth collision off; the arms are still straight and stiff (an elbow bend is not in this ticket).
+**Not done:** pockets, outfit, lining, waistcoat and the other drape tests at the new angles; S, M, XL, plus pictures; the person; GPU; first-load size; README.
+
+Step 1's picture of three arm angles: `pictures/43/arms-three-ways.jpg` (40°, 30°, 25°, before ticket 46).

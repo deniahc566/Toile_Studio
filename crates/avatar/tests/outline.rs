@@ -122,33 +122,3 @@ fn the_side_and_back_of_the_torso_turn_gently() {
 
 /// The body before this ticket turned up to 14 /m at its sides.
 const MOST: f64 = 10.0;
-
-/// v2 ticket 43: with the arms lowered the hands and the forearms stay clear of the hips, the
-/// thighs and the waist, on wide hips too.
-#[test]
-fn the_hands_are_clear_of_the_hips() {
-    for (label, kind, [height, bust, waist, hip], _) in BODIES {
-        let body = Measurements {
-            height,
-            bust,
-            waist,
-            hip: hip.max(112.0),
-            ..kind.default_body()
-        };
-        let shape = Shape::new(body);
-        let mesh = shape.generate();
-        let elbow = shape.shoulder_joint().y - shape.upper_arm() * 35f64.to_radians().cos();
-        let least = mesh
-            .positions
-            .iter()
-            .map(|p| DVec3::new(p[0].into(), p[1].into(), p[2].into()))
-            .filter(|p| p.y < elbow - 0.02 && shape.arm_distance(*p).abs() < 0.002)
-            .map(|p| shape.trunk_distance(p))
-            .fold(f64::MAX, f64::min);
-        println!("{label}, hip {}: {:.0} mm", body.hip, least * 1e3);
-        assert!(
-            least > 0.06,
-            "{label}: the forearm is {least} m from the trunk"
-        );
-    }
-}
