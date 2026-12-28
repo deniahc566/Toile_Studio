@@ -946,6 +946,13 @@ impl ViewportCanvas {
         Ok(to_js(&info)?)
     }
 
+    /// True while the cloth is in the first stage of a staged drape (v2 ticket 47): no drape of
+    /// it is kept.
+    #[wasm_bindgen(getter, js_name = clothStaging)]
+    pub fn cloth_staging(&self) -> bool {
+        self.sim.cloth.as_ref().is_some_and(Cloth::staging)
+    }
+
     /// Whether the cloth matches the pieces' meshes (see `ClothSync`).
     #[wasm_bindgen(js_name = clothSync, unchecked_return_type = "ClothSync")]
     pub fn cloth_sync(&self, engine: &Engine) -> String {
