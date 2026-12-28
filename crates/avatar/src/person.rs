@@ -912,22 +912,10 @@ impl Person {
     }
 
     /// How much the form of the skin matters at each render vertex, for [`Person::lighten`]: the
-    /// eyes, nose and mouth the most, then the rest of the face, the lines where the base layer
-    /// ends (they are painted: a large triangle bends them), the ears, the hands, what lies close
-    /// under cloth. The scalp is mostly under the hair.
+    /// lines where the base layer ends (they are painted: a large triangle bends them), the hands,
+    /// what lies close under cloth. The head is not lightened.
     fn importance(&self) -> Vec<f32> {
         let body = &self.body;
-        // Where the eyes are (they give the face its place), and the levels of the unit body.
-        let eyes: Vec<Vec3> = self
-            .surfaces
-            .iter()
-            .skip(1)
-            .zip(&self.parts)
-            .filter(|(surface, _)| surface.material == Material::Eyes)
-            .flat_map(|(_, part)| part.positions.iter().copied())
-            .collect();
-        let eye_height = eyes.iter().map(|p| p.y).sum::<f32>() / eyes.len().max(1) as f32;
-        let eye_front = eyes.iter().fold(f32::MIN, |z, p| z.max(p.z));
         let levels = self.frame.levels.map(|v| v as f32);
         // The hem of the shorts and the neck of the top (scripts/make-person.py paints them).
         let hem = levels[3] - 0.46 * (levels[3] - levels[2]);
@@ -939,37 +927,8 @@ impl Person {
                 let i = i as usize;
                 let p = body.positions[i];
                 if body.head[i] > 0.5 {
-                    let below = eye_height - p.y;
-                    let nose = p.x.abs() < 0.022
-                        && (0.022..0.05).contains(&below)
-                        && p.z > eye_front - 0.01;
-                    let lips = p.x.abs() < 0.032
-                        && (0.05..0.09).contains(&below)
-                        && p.z > eye_front - 0.02;
-                    let lids = (p.x.abs() - 0.032).hypot(p.y - eye_height) < 0.022
-                        && p.z > eye_front - 0.03;
-                    if nose || lips {
-                        // The nostrils and the lips: small forms that a lighter mesh tears.
-                        1000.0
-                    } else if lids {
-                        // The lids' edges: a lighter mesh cuts the eyes with straight lines.
-                        400.0
-                    } else if p.x.abs() < 0.06 && (0.008..0.03).contains(&(p.y - eye_height)) {
-                        // Under the brows: a lighter mesh bulges through their hairs.
-                        200.0
-                    } else if p.x.abs() < 0.047
-                        && (-0.02..0.09).contains(&below)
-                        && p.z > eye_front - 0.03
-                    {
-                        60.0
-                    } else if (-0.05..0.13).contains(&below) && p.z > eye_front - 0.05 {
-                        30.0
-                    } else if p.x.abs() > 0.062 && (-0.03..0.08).contains(&below) {
-                        // The ears: their thin rim and folds turn jagged when lightened.
-                        60.0
-                    } else {
-                        3.0
-                    }
+                    // The head proper stays whole (`lighten`); this is the neck's top.
+                    3.0
                 } else {
                     let torso = body.arm[i] < 0.5;
                     let oval = ((p.x.abs() - (shoulder.x + 0.014)) / 0.056)
@@ -998,9 +957,10 @@ impl Person {
             .collect()
     }
 
-    /// Makes the lighter triangles of the live view: the skin with about `skin` triangles, the
-    /// shoes with about `shoes` (the other surfaces are light already).
-    pub fn lighten(&mut self, skin: usize, shoes: usize) {
+    /// Makes the lighter triangles of the live view: the head whole, to be split finer
+    /// ([`crate::refine`]), the skin below it with about `body` triangles, the shoes with about
+    /// `shoes` (the other surfaces are light already).
+    pub fn lighten(&mut self, body_triangles: usize, shoes: usize) {
         let body = &self.body;
         let positions: Vec<Vec3> = body
             .render
@@ -1019,18 +979,36 @@ impl Person {
                 first[i as usize]
             })
             .collect();
-        let importance = self.importance();
+        let mut importance = self.importance();
+        // The head stays whole, to be split finer (refine.rs): a triangle with an edge of the
+        // head is kept, and the rest is lightened around it.
+        let head = self.head_points();
+        let of_head = |t: &[u32]| {
+            t.iter()
+                .filter(|&&v| head[body.render[v as usize] as usize])
+                .count()
+                >= 2
+        };
         let surface = &mut self.surfaces[0];
-        surface.live = crate::lod::decimate(
+        let (kept, rest): (Vec<&[u32]>, Vec<&[u32]>) =
+            surface.indices.chunks_exact(3).partition(|t| of_head(t));
+        let (kept, rest) = (kept.concat(), rest.concat());
+        // The rim the rest shares with the head stays where it is.
+        for &v in &kept {
+            importance[weld[v as usize] as usize] = 1e30;
+        }
+        let mut live = crate::lod::decimate(
             &positions,
             &surface.uvs,
             &weld,
             &importance,
-            &surface.indices,
-            skin,
+            &rest,
+            body_triangles,
             // Unit body metres.
             0.04,
         );
+        live.extend(&kept);
+        surface.live = live;
         self.body.live = surface
             .live
             .chunks_exact(3)
@@ -1151,6 +1129,24 @@ impl Person {
             });
         }
         out
+    }
+
+    /// The body's point of each vertex of the first surface.
+    pub fn render_points(&self) -> &[u32] {
+        &self.body.render
+    }
+
+    /// Which points of the body are of the head itself, above the neck: they are drawn finer
+    /// ([`crate::refine`]).
+    pub fn head_points(&self) -> Vec<bool> {
+        // Both at the precision of the file, so that `make-person`, which makes the live list
+        // before it writes, and the app find the same head.
+        let tenth_mm = |v: f32| (v * 1e4).round() as i32;
+        let neck = tenth_mm(self.frame.levels[8] as f32 + 0.035);
+        let body = &self.body;
+        (body.head.iter().zip(&body.positions))
+            .map(|(&head, p)| (head * 255.0).round() > 127.0 && tenth_mm(p.y) > neck)
+            .collect()
     }
 
     /// The body's vertices of [`Self::fit`] without the split at the texture's seams.

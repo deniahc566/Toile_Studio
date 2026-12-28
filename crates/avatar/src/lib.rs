@@ -32,6 +32,7 @@ pub mod mannequin;
 pub mod model;
 pub mod person;
 pub mod person_mesh;
+pub mod refine;
 pub mod scene;
 
 pub use body::{BodyKind, Measurement, MeasurementSet, Measurements, OutOfRange};
