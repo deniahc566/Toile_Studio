@@ -394,9 +394,9 @@ The 3D view draws a woman or a man in place of the mannequin (Avatar tab: Show a
 ```
 scripts/make-person.py (numpy, Pillow; the CC0 data of ara3d-data 1.4.0, not in the repository)
    shape, face, pose (arms 40°), eyes, brows, lashes, shoes, texture atlases, per vertex what the fit does
-   scripts/person_hair.py: the hair (low bun, ponytail, short cut) on the data's card hair, and its textures
+   scripts/person_hair.py: the hair (low bun, ponytail, short cut), strands made by code
    ─▶ cargo run -p toile-avatar --bin make-person: the body laid on the default mannequin, occlusion
-   ─▶ crates/avatar/assets/person/<kind>.person, <kind>-<style>.hair, <kind>-detail.webp, <kind>-hair.webp
+   ─▶ crates/avatar/assets/person/<kind>.person, <kind>-<style>.hair, <kind>-detail.webp, hair.webp
    ─▶ the script paints the base layer on the fitted body: <kind>-skin.webp (2048, RGBA)
 at run time (toile_avatar::person): Person::from_bytes + set_hair ─▶ Person::fit(shape) ─▶ positions and normals
 ```
@@ -407,8 +407,8 @@ at run time (toile_avatar::person): Person::from_bytes + set_hair ─▶ Person:
 - **Browser checks** run on the mannequin; `browser-test-person.mjs` asks for the person (`ONLY="v2 ticket 22"`).
 - **Make the assets again** (after a change of the script, of `make-person` or of the mannequin): `python3 -I scripts/make-person.py --data <ara3d-data>/assets` (about 3 minutes). The license and the authors are in `crates/avatar/assets/person/LICENSE.md`.
 - **The fit.** The person moves from the default mannequin's frame (landmarks, torso sections, joints of the arm and the leg) to the shape's. It keeps its own form and is only pushed in where it would come out of the field. Where cloth lies close (bust, under-bust, waist, hip, upper back, tops of the shoulders near the neck) the skin is also pulled out, to a few millimetres under the surface. Arms, legs, the outer corners of the shoulders and the armpits may lie deeper: a sleeve does not show that the arm under it is thinner.
-- **The head** is about 1/8.1 of the person's height (1/7.8 for a man) and keeps that share on every size. The mannequin's head is smaller on the chart sizes, so the top of the head stands above it: 0.9 to 1.0 cm on women's S to XL, 2.9 to 3.0 cm on men's S to XL, nothing on the default bodies; the hair adds 0.2 cm (bun) to 1.5 cm (short cut). Nothing collides there.
-- **The hair** (v2 ticket 45). Under each style lies a card hair of the CC0 data (`short04` for her, pulled back; `short01` for him), recolored, fitted with the face and laid close to the scalp at the sides and the nape; where a cut fades, the cards are cut away and the skin's paint carries the fade. The bun (two locks twisted and wound), the ponytail's tail, the hair that runs into them and the fine hairs at the hairline are made by the script. The scalp's color is read from what the cards cover, so it ends where the hair ends. The hair casts no occlusion on the skin: its cards are mostly air.
+- **The head** is about 1/8.1 of the person's height (1/7.8 for a man) and keeps that share on every size. The mannequin's head is smaller on the chart sizes, so the top of the head stands above it: 0.9 to 1.0 cm on women's S to XL, 2.9 to 3.0 cm on men's S to XL, nothing on the default bodies; the hair adds about 1 cm. Nothing collides there.
+- **The hair** (v2 tickets 22 and 45) is Toile's own, made by `scripts/person_hair.py`: a cap of strands over the head's own shape, a low bun of two twisted locks, a ponytail's tail, a short cut that fades into stubble painted on the skin. The hairline is placed from the head's measures (eyes, crown, middle of the ears), so it follows a change of the head.
 - **The face** of the woman is the data's young face (a blend of its Asian and Caucasian shapes) with fourteen changes, each under 0.4 but the oval of the head (0.55). Many strong changes on top of each other fought one another and gave a worse face.
 - **The hands** are posed at rest (`relax_hand`): hanging a little from the wrist, the fingers together and a little curled. The arms are at the collision body's angle (`ARM_ANGLE`).
 - **The outlines** of arms and legs have their sharp turns taken out after the fit (`round_limbs` in `make-person`; skin only moves in).
@@ -416,7 +416,7 @@ at run time (toile_avatar::person): Person::from_bytes + set_hair ─▶ Person:
 - **One color of skin.** `one_color` in the script takes the slow change of color out of the skin, measured over the body and not in the texture, so face, neck and arms agree and no seam shows. The baked occlusion is softened in the eye sockets and under the chin (`soften` in `make-person`): the app's light already shades there.
 - **The base layer** (a sleeveless top with a crew neck, and shorts) is in the skin texture. The alpha channel holds the distance to its edge (the edge is at 0.8765 of full, 223.5/255), so a shader can draw a sharp line at any size; the colour channels also show it, for a viewer that ignores alpha. The body is never to be drawn without it, and its form under the layer is smooth: `make-person` evens out the chest, and a test measures it (look at form with a light from the side; a light from the front hides it).
 - **Measured** (`crates/avatar/tests/person.rs`, 148 bodies: S to XL, the corners of the ranges, each detail at its ends, both kinds): no covered skin outside the field; no folded triangle; both sides alike; the head's share of the height as on the default. Where cloth lies close the skin is at most 6.5 mm under the surface; elsewhere (arms, legs, armpits) up to 26 mm for S to XL, 40 mm on extreme bodies. The inner sides of the thighs, where the mannequin's two legs are one body, are not counted.
-- **Size.** One body with the fit, its textures and default hair: women 0.93 MB, men 0.86 MB (about 0.69 MB after gzip), after the first picture.
+- **Size.** One body with the fit, its textures and default hair: women 1.02 MB, men 0.90 MB (about 0.78 and 0.74 MB after gzip), after the first picture.
 
 ## Garment templates and designs (v2 ticket 01)
 
