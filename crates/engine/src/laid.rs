@@ -6,9 +6,10 @@
 //! undo step.
 //!
 //! Only a command that newly brings a pair into this state does it (`AddSeam`, `SetPieceLayer`,
-//! `SetPlacement`, `PlacePieces`): a file, a template and a pair that was so before stay as they
-//! are. A flip that the user set by hand (`SetPlacement` with another `flip`) is never changed,
-//! nor is a flipped piece turned back, nor a piece that a template made.
+//! `SetPlacement`, `PlacePieces`): a file, a template and a pair whose sewn points were crossed
+//! before (near each other or not) stay as they are. A flip that the user set by hand (`SetPlacement` with another `flip`) is never changed,
+//! nor a piece that a template made. A flip made here is taken back when the piece's layer is no
+//! longer above that of a piece it is sewn to; after a reload it is not known to be one, and stays.
 
 use std::collections::BTreeSet;
 use std::sync::Arc;
@@ -22,27 +23,11 @@ use crate::project::Project;
 /// The places along a seam's side that are compared.
 const PLACES: u32 = 8;
 
-/// The center of the full piece in the pattern (a folded piece with its mirrored half), mm.
-fn center(piece: &Piece) -> Point {
-    let bounds = piece.path().bounds();
-    let (mut min, mut max) = (bounds.min, bounds.max);
-    if let Some(mirror) = piece.mirror() {
-        for x in [bounds.min.x, bounds.max.x] {
-            for y in [bounds.min.y, bounds.max.y] {
-                let p = mirror.point(Point::new(x, y));
-                min = Point::new(min.x.min(p.x), min.y.min(p.y));
-                max = Point::new(max.x.max(p.x), max.y.max(p.y));
-            }
-        }
-    }
-    Point::new(0.5 * (min.x + max.x), 0.5 * (min.y + max.y))
-}
-
 /// Where the pattern point `p` of a placed piece is on its placement point's surface, mm: around
 /// and up (`toile_avatar::arrange`'s frame, the offset aside). `flip`: as if so.
 fn placed(piece: &Piece, p: Point, flip: bool) -> Option<Point> {
     let placement = piece.placement()?;
-    let c = center(piece);
+    let c = piece.center();
     let u = if flip { c.x - p.x } else { p.x - c.x };
     let v = c.y - p.y;
     let (sin, cos) = placement.rotation.to_radians().sin_cos();
@@ -55,8 +40,9 @@ fn placed(piece: &Piece, p: Point, flip: bool) -> Option<Point> {
 impl Project {
     /// The pieces that lie over a piece of a lower layer that they are sewn to, with the sewn
     /// points crossed: placed on the same point, the two sides of the seams run against each
-    /// other as the pieces lie, and along each other with the upper one flipped.
-    fn crossed(&self) -> BTreeSet<PieceId> {
+    /// other as the pieces lie, and along each other with the upper one flipped. `near`: only
+    /// where the flip also brings the sewn points together, so that the piece lies there now.
+    fn crossed(&self, near: bool) -> BTreeSet<PieceId> {
         // Per upper piece: the chords' agreement as it lies and flipped, the squared gaps both
         // ways, over its seams to the pieces under it.
         let mut found: Vec<(PieceId, [f64; 4])> = Vec::new();
@@ -88,10 +74,7 @@ impl Project {
             };
             let at = |k: u32, flip: bool| {
                 let (p, q) = sewn(k);
-                Some((
-                    placed(upper, p, flip)?,
-                    placed(lower, q, lower_flip(lower))?,
-                ))
+                Some((placed(upper, p, flip)?, placed(lower, q, under.flip)?))
             };
             let mut sums = [0.0; 4];
             for (way, flip) in [false, true].into_iter().enumerate() {
@@ -113,7 +96,10 @@ impl Project {
         found
             .into_iter()
             .filter(|&(id, [as_is, flipped, gap, flipped_gap])| {
-                as_is < 0.0 && flipped > 0.0 && flipped_gap < 0.25 * gap && !self.drafted(id)
+                as_is < 0.0
+                    && flipped > 0.0
+                    && (!near || flipped_gap < 0.25 * gap)
+                    && !self.drafted(id)
             })
             .map(|(id, _)| id)
             .collect()
@@ -127,7 +113,8 @@ impl Project {
     }
 
     /// What `command` needs from before it to flip the pieces it lays over another one: the
-    /// pairs crossed already, and the piece whose flip the user sets now.
+    /// pairs crossed already, wherever they are placed, so that moving such a pair together does
+    /// not count as laying it. Notes a flip that the user sets now.
     pub(crate) fn before_laying(&mut self, command: &Command) -> Option<BTreeSet<PieceId>> {
         match command {
             Command::SetPlacement { piece, placement } => {
@@ -137,37 +124,56 @@ impl Project {
                     .map(|p| p.flip);
                 if flip.unwrap_or(false) != placement.flip {
                     self.hand_flipped.insert(*piece);
+                    self.auto_flipped.remove(piece);
                 }
-                Some(self.crossed())
+                Some(self.crossed(false))
             }
             Command::AddSeam { .. }
             | Command::SetPieceLayer { .. }
-            | Command::PlacePieces { .. } => Some(self.crossed()),
+            | Command::PlacePieces { .. } => Some(self.crossed(false)),
             _ => None,
         }
     }
 
     /// Flips the pieces that the command just laid over another one with the sewn points crossed.
+    /// An automatic flip of a piece that no longer lies over one by its layer is taken back.
     pub(crate) fn flip_laid(&mut self, before: &BTreeSet<PieceId>) {
-        for id in self.crossed().difference(before) {
-            if self.hand_flipped.contains(id) {
-                continue;
+        let back: Vec<PieceId> = (self.auto_flipped.iter())
+            .copied()
+            .filter(|&id| !self.is_over(id))
+            .collect();
+        for id in back {
+            self.auto_flipped.remove(&id);
+            self.set_flip(id, false);
+        }
+        for &id in self.crossed(true).difference(before) {
+            if !self.hand_flipped.contains(&id) && self.set_flip(id, true) {
+                self.auto_flipped.insert(id);
             }
-            let Ok(index) = self.index_of(*id) else {
-                continue;
-            };
-            let Some(mut placement) = self.pieces[index].placement().cloned() else {
-                continue;
-            };
-            placement.flip = true;
-            Arc::make_mut(&mut self.pieces[index]).set_placement(Some(placement));
         }
     }
-}
 
-/// Whether the lower piece is placed flipped.
-fn lower_flip(piece: &Piece) -> bool {
-    piece.placement().is_some_and(|p| p.flip)
+    /// True if the piece is sewn to a piece of a lower layer.
+    fn is_over(&self, id: PieceId) -> bool {
+        let layer = |id| self.piece(id).map(Piece::layer);
+        self.sewn_seams().iter().any(|seam| {
+            let (a, b) = (seam.a.piece, seam.b.piece);
+            (a == id && layer(a) > layer(b)) || (b == id && layer(b) > layer(a))
+        })
+    }
+
+    /// Sets the flip of a placed piece; false if it has no placement.
+    fn set_flip(&mut self, id: PieceId, flip: bool) -> bool {
+        let Ok(index) = self.index_of(id) else {
+            return false;
+        };
+        let Some(mut placement) = self.pieces[index].placement().cloned() else {
+            return false;
+        };
+        placement.flip = flip;
+        Arc::make_mut(&mut self.pieces[index]).set_placement(Some(placement));
+        true
+    }
 }
 
 #[cfg(test)]
@@ -302,5 +308,42 @@ mod tests {
         moved.shift = Point::new(0.0, 140.0);
         set(&mut loaded, band, moved);
         assert!(!place(&loaded, band).flip);
+    }
+
+    #[test]
+    fn a_crossed_pair_from_a_file_is_not_flipped_when_moved_away_and_back() {
+        let (mut engine, _, band) = front_and_band(1);
+        let mut placement = place(&engine, band);
+        placement.flip = false;
+        set(&mut engine, band, placement);
+        let file = engine.save().unwrap();
+        let mut loaded = Engine::new();
+        loaded.load(&file).unwrap();
+        for y in [-100.0, 150.0] {
+            let mut placement = place(&loaded, band);
+            placement.shift = Point::new(0.0, y);
+            set(&mut loaded, band, placement);
+            assert!(!place(&loaded, band).flip, "at {y}");
+        }
+    }
+
+    #[test]
+    fn an_automatic_flip_is_taken_back_with_the_layer() {
+        let (mut engine, front, band) = front_and_band(1);
+        layer(&mut engine, band, 0);
+        assert!(!place(&engine, band).flip);
+        engine.apply(Command::Undo).unwrap();
+        assert!(place(&engine, band).flip);
+        // Also when the other piece comes up to its layer.
+        layer(&mut engine, front, 1);
+        assert!(!place(&engine, band).flip);
+        layer(&mut engine, front, 0);
+        assert!(place(&engine, band).flip);
+        // After a reload, whether the flip was automatic is not known: it stays.
+        let file = engine.save().unwrap();
+        let mut loaded = Engine::new();
+        loaded.load(&file).unwrap();
+        layer(&mut loaded, band, 0);
+        assert!(place(&loaded, band).flip);
     }
 }

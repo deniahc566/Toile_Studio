@@ -80,6 +80,9 @@ pub(crate) struct Project {
     /// they keep it. Not saved.
     #[serde(skip)]
     pub(crate) hand_flipped: std::collections::BTreeSet<PieceId>,
+    /// The pieces that laid.rs flipped since the project was opened. Not saved.
+    #[serde(skip)]
+    pub(crate) auto_flipped: std::collections::BTreeSet<PieceId>,
 }
 
 impl Project {
@@ -105,6 +108,7 @@ impl Project {
             lost_seams: 0,
             smoothed: 0.0,
             hand_flipped: Default::default(),
+            auto_flipped: Default::default(),
         }
     }
 

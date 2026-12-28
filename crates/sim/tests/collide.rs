@@ -1020,3 +1020,49 @@ fn two_pieces_sewn_to_each_other_collide_where_they_lie_near_two_other_seams() {
     assert!(lowest > 0.0, "{lowest}");
     assert!(end > gap - 0.5e-3, "{end}");
 }
+
+/// v2 ticket 47: two pieces of one shape on opposite sides of the body (a sample's front and
+/// back) are sewn and the pattern fits one onto the other, but neither lies over the other.
+#[test]
+fn a_piece_placed_on_another_point_is_not_laid() {
+    use toile_avatar::{Avatar, Shape};
+    use toile_engine::sample::{SampleNames, sample};
+    use toile_engine::{Command, Engine};
+    use toile_mesher::mesh_inputs;
+    use toile_sim::{cloth_seams, unpin_sewn};
+    for (key, piece) in ["bodice", "t-shirt"]
+        .into_iter()
+        .flat_map(|key| [(key, 0), (key, 1)])
+    {
+        let mut engine = Engine::new();
+        let file = sample(key, &SampleNames::new("Sample", "Front", "Back")).unwrap();
+        engine.load(&file).unwrap();
+        let id = engine.pieces().nth(piece).unwrap().id();
+        engine
+            .apply(Command::SetPieceLayer {
+                pieces: vec![id],
+                layer: 1,
+            })
+            .unwrap();
+        let meshes: Vec<(PieceId, Mesh)> = mesh_inputs(&engine)
+            .into_iter()
+            .map(|(id, input)| (id, mesh(&input).unwrap()))
+            .collect();
+        let mut pieces: Vec<ClothPiece<'_>> = meshes
+            .iter()
+            .filter_map(|(id, mesh)| {
+                ClothPiece::placed(engine.piece(*id)?, mesh, 1, Avatar::sample())
+            })
+            .collect();
+        let seams = cloth_seams(&engine, &pieces);
+        unpin_sewn(&mut pieces, &seams);
+        let setup = ClothSetup::sewn(&pieces, &seams)
+            .with_cloth_collision(true)
+            .with_body(Arc::new(Body::of_shape(Shape::sample())));
+        assert_eq!(
+            setup.stage.pairs,
+            Vec::<[u32; 2]>::new(),
+            "{key}, piece {piece} on layer 1"
+        );
+    }
+}

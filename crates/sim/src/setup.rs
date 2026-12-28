@@ -255,6 +255,9 @@ pub struct ClothPiece<'a> {
     pub on_back: bool,
     /// It is placed on the torso, front or back (v2 ticket 46: a skirt's pieces are not).
     pub on_torso: bool,
+    /// The arrangement point it is placed on (v2 ticket 47: a piece is laid only on a piece of
+    /// the same point); `None` where the positions are not from a placement.
+    pub placed_on: Option<String>,
 }
 
 /// A woven garment with sleeves (v2 ticket 39). A woven hardly stretches (cotton poplin:
@@ -448,6 +451,7 @@ impl<'a> ClothPiece<'a> {
             on_torso: piece
                 .placement()
                 .is_some_and(|p| p.point.starts_with("torso-")),
+            placed_on: piece.placement().map(|p| p.point.clone()),
         }
     }
 }
