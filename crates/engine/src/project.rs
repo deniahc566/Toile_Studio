@@ -153,6 +153,7 @@ impl Project {
             .then(|| (self.pieces.clone(), self.seams.clone()));
         // A facing laid over the piece it is sewn to is flipped in the same step (laid.rs).
         let laid = self.before_laying(&command);
+        let layered = matches!(command, Command::SetPieceLayer { .. });
         let label = match command {
             Command::RenameProject { name } => self.rename(&name),
             Command::AddPiece { points, name } => self.add_piece(&points, &name, ids).map(Some),
@@ -286,7 +287,7 @@ impl Project {
         if label.is_some() {
             self.remove_broken_seams();
             if let Some(laid) = &laid {
-                self.flip_laid(laid);
+                self.flip_laid(laid, layered);
             }
             self.follow_design_edits(
                 watched

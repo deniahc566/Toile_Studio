@@ -235,12 +235,12 @@ export class Simulation {
     return t(this.state === 'waiting' && this.#host.pending ? preparingLabel : simulationLabels[this.state]);
   }
 
-  /** Running or about to run (the Simulate button shows Pause). */
   /** The cloth is in the first stage of a staged drape (v2 ticket 47): nothing is kept of it. */
   get staging(): boolean {
     return this.#current()?.clothStaging ?? false;
   }
 
+  /** Running or about to run (the Simulate button shows Pause). */
   get running(): boolean {
     return this.state === 'running' || this.state === 'waiting';
   }

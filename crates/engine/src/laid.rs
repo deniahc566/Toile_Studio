@@ -7,9 +7,11 @@
 //!
 //! Only a command that newly brings a pair into this state does it (`AddSeam`, `SetPieceLayer`,
 //! `SetPlacement`, `PlacePieces`): a file, a template and a pair whose sewn points were crossed
-//! before (near each other or not) stay as they are. A flip that the user set by hand (`SetPlacement` with another `flip`) is never changed,
-//! nor a piece that a template made. A flip made here is taken back when the piece's layer is no
-//! longer above that of a piece it is sewn to; after a reload it is not known to be one, and stays.
+//! before stay as they are. How near the two are does not count: the piece can be put on its layer
+//! first and moved into place after. A flip that the user set by hand (`SetPlacement` with another
+//! `flip`) is never changed, nor a piece that a template made. A flip made here is taken back by
+//! the command that takes the piece's layer to no higher than the pieces it is sewn to; after a
+//! reload it is not known to be one, and stays.
 
 use std::collections::BTreeSet;
 use std::sync::Arc;
@@ -19,9 +21,6 @@ use crate::geometry::Point;
 use crate::id::PieceId;
 use crate::piece::Piece;
 use crate::project::Project;
-
-/// The places along a seam's side that are compared.
-const PLACES: u32 = 8;
 
 /// Where the pattern point `p` of a placed piece is on its placement point's surface, mm: around
 /// and up (`toile_avatar::arrange`'s frame, the offset aside). `flip`: as if so.
@@ -40,12 +39,11 @@ fn placed(piece: &Piece, p: Point, flip: bool) -> Option<Point> {
 impl Project {
     /// The pieces that lie over a piece of a lower layer that they are sewn to, with the sewn
     /// points crossed: placed on the same point, the two sides of the seams run against each
-    /// other as the pieces lie, and along each other with the upper one flipped. `near`: only
-    /// where the flip also brings the sewn points together, so that the piece lies there now.
-    fn crossed(&self, near: bool) -> BTreeSet<PieceId> {
-        // Per upper piece: the chords' agreement as it lies and flipped, the squared gaps both
-        // ways, over its seams to the pieces under it.
-        let mut found: Vec<(PieceId, [f64; 4])> = Vec::new();
+    /// other as the pieces lie, and along each other with the upper one flipped.
+    fn crossed(&self) -> BTreeSet<PieceId> {
+        // Per upper piece: the chords' agreement as it lies and flipped, over its seams to
+        // the pieces under it.
+        let mut found: Vec<(PieceId, [f64; 2])> = Vec::new();
         for seam in self.sewn_seams() {
             let pieces = (self.piece(seam.a.piece), self.piece(seam.b.piece));
             let (Some(a), Some(b)) = pieces else {
@@ -65,28 +63,23 @@ impl Project {
             let (Some(side_a), Some(side_b)) = (a.edge(&seam.a), b.edge(&seam.b)) else {
                 continue;
             };
-            let sewn = |k: u32| {
-                let t = f64::from(k) / f64::from(PLACES);
+            // The sewn points at the start (0) and the end (1) of the seam.
+            let sewn = |t: f64| {
                 let other = if seam.reversed { t } else { 1.0 - t };
                 let p = side_a.at_length(side_a.length * t).0;
                 let q = side_b.at_length(side_b.length * other).0;
                 if upper_is_a { (p, q) } else { (q, p) }
             };
-            let at = |k: u32, flip: bool| {
-                let (p, q) = sewn(k);
+            let at = |t: f64, flip: bool| {
+                let (p, q) = sewn(t);
                 Some((placed(upper, p, flip)?, placed(lower, q, under.flip)?))
             };
-            let mut sums = [0.0; 4];
+            let mut sums = [0.0; 2];
             for (way, flip) in [false, true].into_iter().enumerate() {
-                let (Some((p0, q0)), Some((p1, q1))) = (at(0, flip), at(PLACES, flip)) else {
+                let (Some((p0, q0)), Some((p1, q1))) = (at(0.0, flip), at(1.0, flip)) else {
                     continue;
                 };
                 sums[way] = (p1.x - p0.x) * (q1.x - q0.x) + (p1.y - p0.y) * (q1.y - q0.y);
-                for k in 0..=PLACES {
-                    if let Some((p, q)) = at(k, flip) {
-                        sums[2 + way] += (p.x - q.x).powi(2) + (p.y - q.y).powi(2);
-                    }
-                }
             }
             match found.iter_mut().find(|f| f.0 == upper.id()) {
                 Some((_, total)) => total.iter_mut().zip(sums).for_each(|(t, s)| *t += s),
@@ -95,12 +88,7 @@ impl Project {
         }
         found
             .into_iter()
-            .filter(|&(id, [as_is, flipped, gap, flipped_gap])| {
-                as_is < 0.0
-                    && flipped > 0.0
-                    && (!near || flipped_gap < 0.25 * gap)
-                    && !self.drafted(id)
-            })
+            .filter(|&(id, [as_is, flipped])| as_is < 0.0 && flipped > 0.0 && !self.drafted(id))
             .map(|(id, _)| id)
             .collect()
     }
@@ -113,8 +101,7 @@ impl Project {
     }
 
     /// What `command` needs from before it to flip the pieces it lays over another one: the
-    /// pairs crossed already, wherever they are placed, so that moving such a pair together does
-    /// not count as laying it. Notes a flip that the user sets now.
+    /// pairs crossed already. Notes a flip that the user sets now.
     pub(crate) fn before_laying(&mut self, command: &Command) -> Option<BTreeSet<PieceId>> {
         match command {
             Command::SetPlacement { piece, placement } => {
@@ -126,27 +113,30 @@ impl Project {
                     self.hand_flipped.insert(*piece);
                     self.auto_flipped.remove(piece);
                 }
-                Some(self.crossed(false))
+                Some(self.crossed())
             }
             Command::AddSeam { .. }
             | Command::SetPieceLayer { .. }
-            | Command::PlacePieces { .. } => Some(self.crossed(false)),
+            | Command::PlacePieces { .. } => Some(self.crossed()),
             _ => None,
         }
     }
 
     /// Flips the pieces that the command just laid over another one with the sewn points crossed.
-    /// An automatic flip of a piece that no longer lies over one by its layer is taken back.
-    pub(crate) fn flip_laid(&mut self, before: &BTreeSet<PieceId>) {
-        let back: Vec<PieceId> = (self.auto_flipped.iter())
+    /// An automatic flip of a piece that no longer lies over one is taken back if the command set
+    /// a layer (`layered`), and else kept as the piece's own (its seam is gone, say).
+    pub(crate) fn flip_laid(&mut self, before: &BTreeSet<PieceId>, layered: bool) {
+        let gone: Vec<PieceId> = (self.auto_flipped.iter())
             .copied()
             .filter(|&id| !self.is_over(id))
             .collect();
-        for id in back {
+        for id in gone {
             self.auto_flipped.remove(&id);
-            self.set_flip(id, false);
+            if layered {
+                self.set_flip(id, false);
+            }
         }
-        for &id in self.crossed(true).difference(before) {
+        for &id in self.crossed().difference(before) {
             if !self.hand_flipped.contains(&id) && self.set_flip(id, true) {
                 self.auto_flipped.insert(id);
             }
@@ -345,5 +335,31 @@ mod tests {
         loaded.load(&file).unwrap();
         layer(&mut loaded, band, 0);
         assert!(place(&loaded, band).flip);
+    }
+
+    #[test]
+    fn a_band_put_on_its_layer_before_it_is_moved_into_place_is_flipped() {
+        let (mut engine, _, band) = front_and_band(0);
+        let mut placement = place(&engine, band);
+        placement.shift = Point::new(0.0, -100.0);
+        set(&mut engine, band, placement);
+        layer(&mut engine, band, 1);
+        let mut placement = place(&engine, band);
+        placement.shift = Point::new(0.0, 150.0);
+        set(&mut engine, band, placement);
+        assert!(place(&engine, band).flip);
+    }
+
+    #[test]
+    fn an_automatic_flip_stays_when_the_seam_is_gone() {
+        let (mut engine, front, band) = front_and_band(1);
+        let seam = engine.seams()[0].id;
+        engine
+            .apply(Command::DeleteSeams { seams: vec![seam] })
+            .unwrap();
+        let mut placement = place(&engine, front);
+        placement.shift = Point::new(1.0, 0.0);
+        set(&mut engine, front, placement);
+        assert!(place(&engine, band).flip);
     }
 }
