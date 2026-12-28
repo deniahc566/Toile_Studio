@@ -598,7 +598,7 @@ def scalp(head, styles, where, known):
         fade = side_fade(d)
         out = np.maximum(out, 0.96 * fade * smoothstep(0.0, 0.06, inside + 0.012 * grain))
         gone = smoothstep(0.10, -0.50, d[..., 1] + 0.012 * n + 0.016 * grain)
-        out *= 1 - (1 - smoothstep(0.5, 0.8, d[..., 2])) * gone * np.clip(0.97 + 0.03 * grain, 0, 1)
+        out *= 1 - (1 - smoothstep(0.5, 0.8, d[..., 2])) * gone**1.7 * np.clip(0.97 + 0.03 * grain, 0, 1)
         # Grain from where the cap ends: short hairs, not a painted band.
         out = np.clip(out * (1 + 0.3 * grain * smoothstep(0.0, 0.3, gone)) - 0.12 * np.abs(grain) * fade, 0, 1)
     out[~near] = 0
