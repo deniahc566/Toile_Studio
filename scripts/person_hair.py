@@ -1,37 +1,60 @@
-"""The person's hair (v2 ticket 22), made by `make-person.py`: Toile's own, from the head's shape.
+"""The person's hair (v2 tickets 22 and 45), made by `make-person.py`: Toile's own, from the
+head's shape.
 
 Each style is a cap over the scalp with a rounded hairline, textured along the way its strands go
-(from where the hair is gathered, or from the crown, to the hairline), and what hangs from it: a
-bun of wound locks, a ponytail's tail, or short locks on top.
-All share one strand texture. Metres, y up, the face toward +z.
+(from where the hair is gathered to the hairline), and what hangs from it: a wound bun, a
+ponytail's tail, or short locks on top. All share one strand texture. Metres, y up, the face
+toward +z.
+
+The hairline, the man's fade and the ears are placed from the head's landmarks: the eyes'
+height, the middle of the head and the middle of each ear. Of the sizes only the heights of
+`FRONTS` scale with the crown's height over the eyes. `SIDE_LOCK`, `OVER_EAR` and `BACK` are
+fixed metres, as are the ear's own size (`EAR`), the depth of the hairline's fade, the bun and
+the ponytail.
 """
 
 import numpy as np
 from PIL import Image, ImageDraw
 
 # The strand texture: the cap's strands (repeated CAP_TILES times around the head), a lock with
-# soft sides and tips, and sparse fine hairs (the two ends that left the bun).
+# soft sides and tips, and a strip of sparse fine hairs.
 ATLAS = (1024, 1024)
 CAP_U = (0.003, 0.747)
 LOCK_U = (0.753, 0.872)
+# The fine hairs' strip: nothing uses it now. It is still drawn, so that `hair.webp` stays the same.
 WISP_U = (0.878, 0.998)
-CAP_TILES = 3
+# The strip is mirrored from one tile to the next: no seam where two meet.
+CAP_TILES = 4
+# The part of the cap's strip, (u from, u to), that single hairs take their texture from.
+ROPE = (0.012, 0.20)
+
 # The cap's strands begin to thin this many times farther inside the hairline than their ends lie:
 # a hairline that grows out of the skin, not an edge.
 EDGE_REACH = 0.4
 
-# The hairline: (degrees from the face's middle toward the side, height over the eyes in metres).
-HAIRLINES = {
-    "female": [
-        (0, 0.064), (14, 0.0635), (28, 0.060), (40, 0.052), (50, 0.040), (57, 0.023),
-        (62, 0.003), (68, 0.010), (76, 0.015), (88, 0.016), (98, 0.014), (108, 0.004),
-        (118, -0.022), (132, -0.050), (146, -0.065), (164, -0.065), (180, -0.060),
-    ],
-    "male": [
-        (0, 0.052), (14, 0.054), (28, 0.058), (40, 0.054), (50, 0.043), (57, 0.031),
-        (62, 0.021), (67, 0.013), (72, 0.011), (80, 0.012), (92, 0.013), (104, 0.008),
-        (116, -0.016), (130, -0.046), (148, -0.064), (166, -0.068), (180, -0.062),
-    ],
+# The ear's half height and half depth, about its middle.
+EAR = (0.029, 0.019)
+# The crown's height over the eyes of the head the hairlines were drawn on.
+CROWN = 0.110
+
+# The hairline over the face: (degrees from the face's middle toward the side, height over the
+# eyes in metres on a head `CROWN` high).
+FRONTS = {
+    # A rounded arch that comes down smoothly at the temples.
+    "female": [(0, 0.0675), (14, 0.0660), (28, 0.0605), (39, 0.0520), (48, 0.0415), (55, 0.0305)],
+    "male": [(0, 0.0555), (14, 0.0575), (28, 0.0580), (36, 0.0545), (44, 0.0475), (50, 0.0400), (55, 0.0320)],
+}
+# Down the temple before the ear: (degrees before the ear's front, height over the ear's middle).
+SIDE_LOCK = {
+    "female": [(-10, 0.031), (-5, 0.024), (-1, 0.025), (3, 0.033)],
+    "male": [(-11, 0.026), (-7, 0.012), (-3, 0.001), (1, 0.004), (3, 0.028)],
+}
+OVER_EAR = {"female": 0.0325, "male": 0.0335}
+# Behind the ear down to the nape: (part of the way from the ear's back to the neck's middle
+# behind, height over the eyes).
+BACK = {
+    "female": [(0.14, 0.004), (0.28, -0.024), (0.45, -0.050), (0.62, -0.063), (0.82, -0.064), (1.0, -0.060)],
+    "male": [(0.14, 0.001), (0.28, -0.028), (0.45, -0.052), (0.64, -0.065), (0.84, -0.068), (1.0, -0.062)],
 }
 
 
@@ -50,35 +73,20 @@ def direction(azimuth, elevation):
     return np.stack([np.sin(azimuth) * c, np.sin(elevation), np.cos(azimuth) * c], -1)
 
 
-def catmull(xs, ys, x):
-    """A smooth curve through the points (xs, ys)."""
-    xs, ys = np.asarray(xs, float), np.asarray(ys, float)
-    x = np.clip(x, xs[0], xs[-1])
-    i = np.clip(np.searchsorted(xs, x) - 1, 0, len(xs) - 2)
-    # The slopes at the points (flat at both ends: the curve is mirrored there).
-    slope = np.zeros(len(xs))
-    slope[1:-1] = (ys[2:] - ys[:-2]) / (xs[2:] - xs[:-2])
-    h = xs[i + 1] - xs[i]
-    t = (x - xs[i]) / h
-    t2, t3 = t * t, t * t * t
-    return (
-        (2 * t3 - 3 * t2 + 1) * ys[i] + (t3 - 2 * t2 + t) * h * slope[i]
-        + (-2 * t3 + 3 * t2) * ys[i + 1] + (t3 - t2) * h * slope[i + 1]
-    )
-
-
 class Head:
     """The head's surface around its middle: how far it is in every direction."""
 
     AZIMUTHS, ELEVATIONS = 144, 72
 
-    def __init__(self, positions, tris, eye_y, kind):
-        """`tris`: the head's triangles without the ears."""
+    def __init__(self, positions, tris, eye_y, kind, ear):
+        """`tris`: the head's triangles without the ears. `ear`: the middle of the left one."""
         used = positions[np.unique(tris)]
         top = used[used[:, 1] > eye_y]
         self.center = np.array([0.0, eye_y + 0.012, (top[:, 2].min() + top[:, 2].max()) / 2])
         self.eye_y = eye_y
         self.kind = kind
+        self.ear = np.asarray(ear, float)
+        self.crown = used[:, 1].max() - eye_y
         az = np.linspace(-np.pi, np.pi, self.AZIMUTHS + 1)[:-1]
         el = np.linspace(-np.pi / 2, np.pi / 2, self.ELEVATIONS)
         a, e = np.meshgrid(az, el, indexing="ij")
@@ -117,9 +125,14 @@ class Head:
         # Smooth: the hair does not take every bump of the scalp.
         smooth = radius
         for _ in range(14):
-            smooth = 0.5 * smooth + 0.125 * sum(np.roll(smooth, k, axis) for axis in (0, 1) for k in (1, -1))
+            # Over the top there is one point, whatever the azimuth, and nothing beyond it: with
+            # the elevations taken round, the crown came to a tip.
+            wide = np.pad(smooth, ((0, 0), (1, 1)), mode="edge")
+            smooth = 0.5 * smooth + 0.125 * (np.roll(smooth, 1, 0) + np.roll(smooth, -1, 0) + wide[:, :-2] + wide[:, 2:])
+            smooth[:, -1] = smooth[:, -1].mean()
         # Never inside the scalp.
         self.radius = np.maximum(smooth, radius)
+        self.radius[:, -1] = self.radius[:, -1].mean()
         self.line = self._hairline()
 
     def at(self, d):
@@ -141,14 +154,25 @@ class Head:
 
     def _hairline(self):
         """The hairline as directions on the left side, from the face's middle to the nape."""
-        angles, heights = zip(*HAIRLINES[self.kind])
+        kind = self.kind
+        reach = self.crown / CROWN
+        ey, ez = self.ear[1], self.ear[2]
+        turn = lambda z: np.degrees(np.arctan2(abs(self.ear[0]), z - self.center[2]))
+        front, back = turn(ez + EAR[1]), turn(ez - EAR[1])
+        before = front + SIDE_LOCK[kind][0][0]
+        points = [(a, self.eye_y + h * reach) for a, h in FRONTS[kind] if a < before - 2]
+        points += [(front + a, ey + h) for a, h in SIDE_LOCK[kind]]
+        points += [((front + back) / 2, ey + OVER_EAR[kind]), (back, ey + OVER_EAR[kind] - 0.006)]
+        points += [(back + (180 - back) * t, self.eye_y + h) for t, h in BACK[kind]]
+        angles, heights = zip(*points)
+        assert np.all(np.diff(angles) > 0), angles
         az = np.radians(np.linspace(0, 180, 721))
-        y = self.eye_y + catmull(angles, heights, np.degrees(az))
+        y = np.interp(np.degrees(az), angles, heights)
         # Not ruled: a little irregular over the face.
-        front = 1 - smoothstep(40, 55, np.degrees(az))
-        amount, fine, seed = (0.0024, 0.0012, 57) if self.kind == "male" else (0.0017, 0.0011, 61)
-        y += amount * front * np.interp(np.degrees(az), np.arange(0, 185, 5), noise(37, seed, 0))
-        y += fine * front * np.interp(np.degrees(az), np.arange(0, 182, 2), noise(91, seed + 1, 0))
+        uneven = 1 - smoothstep(40, 55, np.degrees(az))
+        amount, fine, seed = (0.0030, 0.0016, 57) if kind == "male" else (0.0009, 0.0009, 61)
+        y += amount * uneven * np.interp(np.degrees(az), np.arange(0, 185, 5), noise(37, seed, 0))
+        y += fine * uneven * np.interp(np.degrees(az), np.arange(0, 182, 2), noise(91, seed + 1, 0))
         el = np.linspace(-np.pi / 2 + 0.01, np.pi / 2 - 0.01, 600)
         out = []
         for a, want in zip(az, y):
@@ -159,7 +183,7 @@ class Head:
             k = min(below[-1] + 1, len(el) - 1) if len(below) else 0
             out.append(el[k])
         out = np.array(out)
-        for _ in range(12 if self.kind == "female" else 10):
+        for _ in range(5):
             out[1:-1] = 0.25 * out[:-2] + 0.5 * out[1:-1] + 0.25 * out[2:]
         self.line_azimuth, self.line_elevation = az, out
         return direction(az, out)
@@ -229,28 +253,16 @@ class Flow:
         around = np.cos(beta)[..., None] * self.e1 + np.sin(beta)[..., None] * self.e2
         return np.cos(alpha)[..., None] * self.pole + np.sin(alpha)[..., None] * around
 
-    def coordinates(self, d):
-        alpha = np.arccos(np.clip(d @ self.pole, -1, 1))
-        return alpha, np.arctan2(d @ self.e2, d @ self.e1)
+    def beta(self, d):
+        return np.arctan2(d @ self.e2, d @ self.e1)
 
 
-def parting(flow, d):
-    """The distance (radians) from the directions `d` to the parting of `flow`: the half plane
-    from the pole at the turn `flow.part`, over the top of the head toward the face."""
-    at = np.pi + flow.part
-    normal = -np.sin(at) * flow.e1 + np.cos(at) * flow.e2
-    side = np.cos(at) * flow.e1 + np.sin(at) * flow.e2
-    far = np.abs(np.arcsin(np.clip(d @ normal, -1, 1)))
-    # Only over the top and the front, not on the back of the head.
-    on = (d @ side > 0) * smoothstep(-0.35, 0.3, d[..., 2])
-    return np.where(on > 0, far / np.maximum(on, 1e-3), 10.0)
-
-
-def cap(head, flow, thickness, ridges, seed, clip, rows=40, columns=33, thin=None, reach=0.93, sweep=0.0, fade=0.2):
+def cap(head, flow, thickness, ridges, seed, clip, *, thin, rows=40, reach=0.93, fade=0.2, steady=True):
     """The cap: a grid from the flow's pole, cut along the hairline. `thickness(d, inside)`: how
     far off the scalp it lies. `ridges`: how deep its locks are (a part of the thickness).
-    `sweep`: how far the strands turn away from the parting on their way to the pole. `fade`: how
-    far inside the hairline the strands start to thin."""
+    `thin(d)`: how much it thins out, 0 to 1. `fade`: how far inside the hairline the strands
+    start to thin."""
+    columns = 25
     total = CAP_TILES * (columns - 1)
     wave = noise(total, seed, 1)
     wide = noise(total, seed + 1, 4)
@@ -260,11 +272,6 @@ def cap(head, flow, thickness, ridges, seed, clip, rows=40, columns=33, thin=Non
         beta = k / total * 2 * np.pi - np.pi
         alpha = np.linspace(0.02, np.pi * reach, rows)
         b, a = np.meshgrid(beta, alpha)
-        if sweep:
-            # A strand is a column of the grid: from the pole it goes up to the parting, the
-            # higher up the head the more, so it comes to the parting at a slant.
-            turn = np.abs(b) + sweep * a**2 * smoothstep(0.0, 1.6, np.abs(b))
-            b = flow.part + np.sign(b) * np.minimum(turn, np.pi)
         d = flow.direction(a, b)
         inside = head.inside(d)
         lock = (0.65 * wave[k % total] + 0.55 * wide[k % total])[None, :]
@@ -272,37 +279,53 @@ def cap(head, flow, thickness, ridges, seed, clip, rows=40, columns=33, thin=Non
         off = thickness(d, inside) * (1 + ridges * lock * (0.6 + 0.4 * np.sin(a * 2.3 + lock * 3)))
         p = head.point(d, np.maximum(off, 0.0004))
         u = CAP_U[0] + (CAP_U[1] - CAP_U[0]) * np.arange(columns) / (columns - 1)
-        u = np.broadcast_to(u, a.shape)
+        u = np.broadcast_to(u[::-1] if tile % 2 else u, a.shape)
         # v: 0 at the pole, 1 at the hairline, whatever the way there.
         v = a / np.maximum(a + EDGE_REACH * np.maximum(inside, 0), 1e-6)
         # Away from the hairline the strands stay whole: the distance to the line has creases,
         # and the thinning end of the texture would show them.
         v = np.minimum(v, 1 - 0.16 * smoothstep(0.3 * fade, fade, inside))
-        if thin is not None:
-            # Toward the single strands at the texture's end: the cap thins out there.
-            gone = thin(d)
+        if not steady:
+            # Gathered under a fade, far from most of the hairline: the strands end only near it.
+            v = 0.80 - 0.66 * a / np.pi
+            # Gently up to the ends' part, so that they are not pressed short, then into them.
+            v = v + (0.84 - v) * (1 - smoothstep(fade, 3 * fade, inside))
+            v = v + (1 - v) * (1 - smoothstep(0.0, 1.3 * fade, inside))
+        # Toward the single strands at the texture's end: the cap thins out there.
+        gone = thin(d)
+        if steady:
             v = v + (0.86 + 0.12 * gone - v) * smoothstep(0.0, 0.12, gone)
+        else:
+            # Gradual: toward the strands' ends, only as far as they are still dark.
+            v = v + np.maximum(0.935 - v, 0) * gone
         # Always growing on the way out: the strands' direction is read from it, and where it
         # turned back the light on the hair would flip.
-        for row in range(1, rows):
+        for row in range(1, rows if steady else 1):
             v[row] = np.maximum(v[row], v[row - 1] + 0.0015)
         m = mesh(p.reshape(-1, 3), np.stack([u, v], -1).reshape(-1, 2), grid_tris(rows, columns))
         pieces.append(m)
     out = join(*pieces)
     # Cut just outside the hairline: the texture's strands end there, one after the other.
     cut = lambda q: -(head.inside(unit(q - head.center)) + 0.035)
-    return clip(out, cut)
+    return clip(clip(out, cut), lambda q: 1 - ear_reach(head, q))
+
+
+def ear_reach(head, q):
+    """Below 1 on an ear: the distance from its middle in its own half sizes (1 and more
+    elsewhere)."""
+    apart = np.hypot((q[..., 1] - head.ear[1]) / EAR[0], (q[..., 2] - head.ear[2]) / EAR[1])
+    return np.where(np.abs(q[..., 0]) > 0.6 * abs(head.ear[0]), apart, 2.0)
 
 
 # ---- Ribbons and locks ------------------------------------------------------------------------
 
 
-def ribbon(path, across, width, u, v=(0.0, 1.0), bulge=0.0, out=None, n=5):
+def ribbon(path, across, width, u, v=(0.0, 1.0), bulge=0.0, *, out, n=5):
     """A lock along `path` (points), `width` wide (one number or one per point) along `across`,
     rounded by `bulge` toward `out`. Its texture: the strip `u` of the atlas, `v` along it."""
     path = np.asarray(path, float)
     across = unit(np.asarray(across, float))
-    out = unit(np.asarray(out, float)) if out is not None else unit(np.cross(across, np.gradient(path, axis=0)))
+    out = unit(np.asarray(out, float))
     width = np.broadcast_to(width, len(path))
     bulge = np.broadcast_to(bulge, len(path))
     p, uv = [], []
@@ -315,14 +338,14 @@ def ribbon(path, across, width, u, v=(0.0, 1.0), bulge=0.0, out=None, n=5):
     return mesh(p, uv, grid_tris(len(path), n))
 
 
-def bun(center, axis, radii, seed):
-    """A low bun: locks wound round a core, from behind its rim to its middle."""
-    rng = np.random.default_rng(seed)
+def bun(center, axis):
+    """A low bun, one rounded volume: locks wound round a core, from behind its rim to its middle."""
+    rng = np.random.default_rng(5)
     a = unit(np.asarray(axis, float))
     up = np.array([0.0, 1.0, 0.0])
     e2 = unit(up - a * (up @ a))
     e1 = np.cross(e2, a)
-    rx, ry, rz = radii
+    rx, ry, rz = 0.0374, 0.0323, 0.0252
 
     def at(polar, turn, lift=1.0):
         polar, turn = np.broadcast_arrays(polar, turn)
@@ -351,30 +374,67 @@ def bun(center, axis, radii, seed):
         lift = 0.97 + 0.02 * k / locks + 0.05 * np.sin(np.pi * s)
         path = at(polar, turn, 1.0)
         path = center + (path - center) * lift[:, None]
-        normal = unit((path - center) @ np.stack([e1, e2, a], 1) / np.array([rx, ry, rz]) ** 1) @ np.stack([e1, e2, a])
+        normal = unit((path - center) @ np.stack([e1, e2, a], 1) / np.array([rx, ry, rz])) @ np.stack([e1, e2, a])
         along = np.gradient(path, axis=0)
         across = unit(np.cross(normal, along))
-        width = 0.030 * np.sin(np.pi * (0.06 + 0.9 * s)) ** 0.6
+        width = 0.0255 * np.sin(np.pi * (0.06 + 0.9 * s)) ** 0.6
         parts.append(
-            ribbon(path, across, width, LOCK_U, (0.02, 0.98), bulge=0.0075 * np.sin(np.pi * s) ** 0.5, out=normal, n=7)
+            ribbon(path, across, width, LOCK_U, (0.02, 0.98), bulge=0.0064 * np.sin(np.pi * s) ** 0.5, out=normal, n=7)
         )
-    # Two fine ends that left the coil.
-    for k in range(2):
-        start = rng.uniform(0, 2 * np.pi)
-        s = np.linspace(0, 1, 14)
-        polar = 1.6 - 0.5 * s + 0.15 * np.sin(3 * s)
-        turn = start + 2.2 * s
-        path = at(polar, turn, 1.0)
-        path = center + (path - center) * (1.08 + 0.12 * s**2)[:, None]
-        across = unit(np.cross(path - center, np.gradient(path, axis=0)))
-        parts.append(ribbon(path, across, 0.012, WISP_U, (0.05, 0.95), n=2))
     return join(*parts)
+
+
+def strands(head, lines, seed):
+    """Single hairs as narrow blades that end in a point: opaque, so that they hold in every view.
+    `lines`: of each, the directions it runs through (from its root to its tip), its width at the
+    root (m) and how far off the scalp it lies."""
+    rng = np.random.default_rng(seed)
+    p, uv, tris = [], [], []
+    for directions, width, off in lines:
+        d = unit(np.asarray(directions, float))
+        path = head.point(d, off)
+        across = unit(np.cross(d, np.gradient(path, axis=0)))
+        n, base = len(path), len(p)
+        u = rng.uniform(ROPE[0], ROPE[1] - 0.012)
+        for i in range(n):
+            v = 0.75 - 0.5 * i / (n - 1)
+            half = across[i] * width / 2 * (1 - (i / (n - 1)) ** 2)
+            if i < n - 1:
+                p += [path[i] - half, path[i] + half]
+                uv += [(u, v), (u + 0.01, v)]
+            else:
+                p.append(path[i])
+                uv.append((u + 0.005, v))
+        for i in range(n - 2):
+            a = base + 2 * i
+            tris += [(a, a + 1, a + 3), (a, a + 3, a + 2)]
+        a = base + 2 * (n - 2)
+        tris.append((a, a + 1, a + 2))
+    return mesh(p, uv, tris)
+
+
+def front_strands(head, count, seed, reach, off=0.0011, span=50):
+    """The roots of the hair along the hairline over the face: each comes out of the skin at its
+    own depth and runs back into the hair. `reach`: how far (degrees) they begin outside the
+    line and inside it."""
+    rng = np.random.default_rng(seed)
+    lines = []
+    for k in range(count):
+        az = np.radians(span * (k // 2 + rng.uniform()) / (count // 2))
+        side = 1 if k % 2 else -1
+        line = np.interp(az, head.line_azimuth, head.line_elevation)
+        tip = line - np.radians(rng.uniform(-reach[1], reach[0]))
+        root = max(tip, line) + np.radians(rng.uniform(5.0, 12.0))
+        turn = side * (az + np.radians(rng.normal(0, 0.5)) * np.array([1.0, 0.3, 0.0]))
+        d = direction(turn, np.array([root, (root + tip) / 2, tip]))
+        lines.append((d, rng.uniform(0.0003, 0.0009), np.array([off + 0.0006, off, 0.0003])))
+    return strands(head, lines, seed + 1)
 
 
 # ---- The styles -------------------------------------------------------------------------------
 
 # Where the hair of each style goes to: azimuth and elevation from the head's middle, degrees.
-FLOWS = {"bun": (180, -18), "ponytail": (180, 14), "short": (180, 24)}
+FLOWS = {"bun": (180, -12), "ponytail": (180, 14), "short": (180, -22)}
 
 
 def flow_of(style):
@@ -383,24 +443,22 @@ def flow_of(style):
 
 
 def pulled_back(head, flow, pole, seed, clip):
-    """The cap of hair pulled back: tight on the skull, with a soft side parting, and thinning
-    into single strands along the face."""
-    flow.part = 0.34
-    base = volume(flow, 0.0045, 0.0095, pole)
-
-    def thickness(d, inside):
-        return base(d, inside) * (1 - 0.16 * np.exp(-((parting(flow, d) / 0.07) ** 2)))
+    """The cap of hair pulled back: tight on the skull, and thinning into single strands along the
+    face."""
+    base = volume(flow, 0.0045, 0.0090, pole)
+    uneven = noise(72, seed + 2, 1)
 
     def thin(d):
         face = smoothstep(0.1, 0.65, d[..., 2])
-        edge = (1 - smoothstep(0.0, 0.12, head.inside(d))) * face
-        part = 0.3 * np.exp(-((parting(flow, d) / 0.012) ** 2))
-        return np.maximum(edge, part)
+        turn = np.degrees(np.arctan2(d[..., 0], d[..., 2]))
+        wide = 0.13 * (1 + 0.55 * np.interp(turn, np.linspace(-180, 180, 73)[:-1], uneven, period=360))
+        return (1 - smoothstep(0.0, wide, head.inside(d))) * face
 
-    return cap(head, flow, thickness, 0.025, seed, clip, rows=52, thin=thin, sweep=0.13)
+    hair = cap(head, flow, base, 0.025, seed, clip, rows=44, thin=thin, reach=0.985, fade=0.2)
+    return join(hair, front_strands(head, 170, 7, (1.8, 3.2)))
 
 
-def volume(flow, sides, crown, pole, edge=0.22):
+def volume(flow, sides, crown, pole):
     """How far the cap lies off the scalp: nothing at the hairline, more on the crown."""
 
     def thickness(d, inside):
@@ -409,7 +467,7 @@ def volume(flow, sides, crown, pole, edge=0.22):
         # Close to the skull at the ears and under them, widest well above them.
         side = 0.0022 + (sides - 0.0022) * smoothstep(0.05, 0.55, d[..., 1])
         full = side + (crown - sides) * up**2 * (0.75 + 0.25 * front)
-        rise = smoothstep(0.0, edge, inside) ** 0.7
+        rise = smoothstep(0.0, 0.22, inside) ** 0.7
         near = smoothstep(0.02, 0.5, np.arccos(np.clip(d @ flow.pole, -1, 1)))
         # At least a millimetre off the scalp once inside the line: no skin through the cap.
         return 0.0006 + 0.001 * smoothstep(-0.01, 0.05, inside) + (full * near + pole * (1 - near)) * rise
@@ -420,12 +478,13 @@ def volume(flow, sides, crown, pole, edge=0.22):
 def gathered_low(head, clip):
     """A low bun on the nape, the default of the women."""
     flow = flow_of("bun")
-    hair = pulled_back(head, flow, 0.003, 11, clip)
-    d = flow.pole
+    hair = pulled_back(head, flow, 0.004, 11, clip)
+    # Lower than the cap's pole: the hair runs into it from above, and the other end of the
+    # strands' way (opposite the pole) stays under the hairline.
+    d = direction(*np.radians((180, -24)))
     root = head.point(d, 0.004)
-    axis = unit(d * [1, 0.35, 1.15])
-    center = root + axis * 0.021
-    return join(hair, bun(center, axis, (0.044, 0.038, 0.028), 5))
+    axis = unit(d * [1, 0.3, 1.0])
+    return join(hair, bun(root + axis * 0.017, axis))
 
 
 def ponytail(head, clip):
@@ -467,61 +526,85 @@ def side_fade(d):
     """1 where a short cut is faded to the skin: low at the sides and the nape."""
     front = smoothstep(0.55, 0.85, d[..., 2])
     turn = np.arctan2(d[..., 0], d[..., 2])
-    # Not a ruled line around the head.
-    height = d[..., 1] + 0.022 * np.sin(turn * 9) * np.sin(turn * 23 + 1) + 0.012 * np.sin(turn * 47)
-    return smoothstep(0.52, -0.08, height) * (1 - front)
+    # The edge is lower at the middle of the back: not a level line around the head.
+    low_middle = 0.3 * smoothstep(0.5, 1.0, -d[..., 2]) ** 1.3
+    # The lower edge of the long hair goes up and down, more at the back.
+    ragged = smoothstep(0.1, 0.6, -d[..., 2]) * (0.03 * np.sin(turn * 17 + 2) * np.sin(turn * 7) + 0.018 * np.sin(turn * 37 + 1))
+    height = d[..., 1] - 0.09 * d[..., 2] + low_middle + ragged + 0.012 * np.sin(turn * 9) * np.sin(turn * 23 + 1) + 0.008 * np.sin(turn * 47)
+    return smoothstep(0.50, -0.06, height) * (1 - front)
 
 
 def short_cut(head, clip):
-    """A short side-parted cut, brushed back: the hairline shows, some volume over the forehead,
-    the sides and the nape short hair that fades into the scalp."""
+    """A short cut, brushed back: the hairline shows, some volume over the forehead, the sides
+    and the nape short hair that fades into the scalp. Its strands go to a place under the fade:
+    nothing meets on the crown."""
     flow = flow_of("short")
 
     def thickness(d, inside):
         up = smoothstep(0.3, 0.9, d[..., 1])
         front = smoothstep(0.2, 0.75, d[..., 2])
-        # The parting, on one side of the top.
-        part = np.exp(-(((d[..., 0] - 0.45) / 0.05) ** 2)) * smoothstep(0.45, 0.65, d[..., 1])
-        full = 0.0014 + (0.0088 + 0.0042 * front) * up * (1 - 0.55 * part)
+        full = 0.0014 + (0.0092 + 0.0058 * front) * up
         rise = smoothstep(0.0, 0.08 + 0.36 * front, inside) ** (1 + 0.5 * front)
         # Flat on the head well before the fade: nothing stands out over the ears.
-        lain = 1 - smoothstep(0.0, 0.3, side_fade(d))
-        return 0.0005 + (0.0007 * smoothstep(-0.01, 0.05, inside) + full * rise) * lain
+        fade = side_fade(d)
+        lain = 1 - smoothstep(0.0, 0.3, fade)
+        # Two millimetres off the scalp even where it lies flat (the skin came through there),
+        # down to nothing at its lower edge: no step, no shadow line.
+        flat = 0.0019 * smoothstep(-0.01, 0.06, inside) * (1 - smoothstep(0.45, 0.76, fade))
+        return 0.0004 + flat + full * rise * lain
 
-    # Thinner and thinner toward the fade; no cap below it.
-    thin = lambda d: smoothstep(0.0, 0.9, side_fade(d))
-
-    low = lambda q: (side_fade(unit(q - head.center)) - 0.74) * 0.05
-    hair = clip(cap(head, flow, thickness, 0.07, 31, clip, thin=thin, reach=0.995, fade=0.2), low)
-    parts = [hair]
+    # No cap below the fade. Toward that edge its strands end, one after another, over the
+    # stubble that goes on from there.
+    low = lambda q: (side_fade(unit(q - head.center)) - 0.76) * 0.05
+    thin = lambda d: smoothstep(0.3, 0.76, side_fade(d))
+    hair = clip(cap(head, flow, thickness, 0.042, 31, clip, rows=38, thin=thin, reach=0.985, fade=0.2, steady=False), low)
+    parts = [hair, front_strands(head, 44, 41, (0.5, 2.8), off=0.0012, span=48)]
     rng = np.random.default_rng(43)
-    # Locks brushed back over the top: the grain of the cut. They begin well inside the hairline:
-    # a lock's tip over the forehead reads as a tooth of a saw.
+    # Locks brushed back over the front and the top: the grain of the cut. They lie well inside
+    # the outline and the hairline.
     made = 0
     for _ in range(4000):
-        if made == 150:
+        if made == 55:
             break
         beta = rng.uniform(-np.pi, np.pi)
-        far = np.linspace(0.1, 2.9, 110)
+        far = np.linspace(0.3, 3.05, 120)
         d = flow.direction(far, np.full_like(far, beta))
-        # Where the way from the pole reaches the hairline, over the top.
-        out = np.flatnonzero((head.inside(d) < 0.2) & (far > 0.5))
+        out = np.flatnonzero((head.inside(d) < 0.16) & (far > 0.8))
         if not len(out):
             continue
-        end = far[out[0]] * rng.uniform(0.6, 1.0)
-        start = max(end - rng.uniform(0.3, 0.6), 0.12)
+        end = far[out[0]] - rng.uniform(0.0, 0.25)
+        start = end - rng.uniform(0.35, 0.65)
         t = np.linspace(0, 1, 7)
-        alpha = start + (end - start) * t
-        d = flow.direction(alpha, beta + rng.uniform(-0.1, 0.1) * (t - 0.5))
-        if side_fade(d).max() > 0.2 or head.inside(d).min() < 0.17:
+        alpha = end + (start - end) * t
+        d = flow.direction(alpha, beta + rng.uniform(-0.08, 0.08) * (t - 0.5))
+        if side_fade(d).max() > 0.15 or head.inside(d).min() < 0.12 or d[:, 1].min() < 0.45:
             continue
         made += 1
-        off = thickness(d, head.inside(d)) + 0.0002 + rng.uniform(0.0, 0.0011) * np.sin(np.pi * t)
+        off = thickness(d, head.inside(d)) + 0.0002 + rng.uniform(0.0, 0.0008) * np.sin(np.pi * t)
         path = head.point(d, off)
         across = unit(np.cross(d, np.gradient(path, axis=0)))
         u0 = LOCK_U[0] + (LOCK_U[1] - LOCK_U[0]) * rng.uniform(0, 0.4)
         width = rng.uniform(0.003, 0.0065) * np.sin(np.pi * (0.1 + 0.85 * t))
-        parts.append(ribbon(path, across, width, (u0, u0 + 0.06), (0.1, 0.95), bulge=0.0004, out=d, n=3))
+        parts.append(ribbon(path, across, width, (u0, u0 + 0.06), (0.1, 0.9), bulge=0.0004, out=d, n=3))
+
+    # The long hair ends strand by strand over the stubble, each at its own length.
+    el = np.linspace(-0.9, 0.9, 600)
+    lines = []
+    for k in range(360):
+        az = np.radians(57 + 246 * (k + rng.uniform()) / 360)
+        d = direction(np.full_like(el, az), el)
+        above = np.flatnonzero(side_fade(d) < 0.76)
+        edge = el[above[0]]
+        length = 0.14 * (1 + np.sin(az * 13) * np.sin(az * 5 + 1)) * rng.uniform(0.4, 1.0) + rng.uniform(0.0, 0.14)
+        # Short before the ear: the side lock.
+        length *= 0.45 + 0.55 * smoothstep(0.0, 0.6, -np.cos(az))
+        ys = edge + np.linspace(rng.uniform(0.05, 0.1), -length, 3)
+        turn = az + rng.normal(0, 0.025) * np.linspace(0, 1, 3)
+        d = direction(turn, ys)
+        if ear_reach(head, head.point(d)).min() < 1.15 or head.inside(d).min() < 0.02:
+            continue
+        lines.append((d, rng.uniform(0.0016, 0.003), np.array([0.0012, 0.001, 0.0006])))
+    parts.append(strands(head, lines, 47))
     return join(*parts)
 
 
@@ -541,7 +624,7 @@ def scalp(head, styles, where, known):
     inside = np.full(known.shape, -1.0)
     inside[near] = head.inside(d[near])
     flow = flow_of(styles[0])
-    _, beta = flow.coordinates(d)
+    beta = flow.beta(d)
     rng = np.random.default_rng(9)
     fine = noise(2048, 9, 1)
     coarse = noise(2048, 10, 8)
@@ -551,25 +634,30 @@ def scalp(head, styles, where, known):
     if "short" in styles:
         front = smoothstep(0.3, 0.75, d[..., 2])
         reach = 0.16 + 0.12 * front
-        out = 0.9 * smoothstep(-0.03, reach, inside + 0.05 * n + 0.016 * grain)
+        # A sharper edge at the sides: the sideburn is narrow.
+        reach = np.where(d[..., 2] > 0.55, reach, 0.05)
+        out = 0.9 * smoothstep(-0.02, reach, inside + 0.03 * n + 0.016 * grain)
+        # Faded sides: full under the hair's edge, then stubble that thins downward over some
+        # four centimetres, at the sides and around the nape.
+        fade = side_fade(d)
+        out = np.maximum(out, 0.96 * fade * smoothstep(0.0, 0.06, inside + 0.012 * grain))
+        # From the cap's lower edge: dense where the long hairs end, then thinner all the way
+        # down, over some five centimetres.
+        x, y, z = d[..., 0], d[..., 1], d[..., 2]
+        height = y - 0.09 * z + 0.3 * smoothstep(0.5, 1.0, -z) ** 1.3
+        below = 0.12 - height + 0.012 * n + 0.016 * grain
+        gone = smoothstep(0.09, 0.62, below)
+        thin = 0.05 * smoothstep(-0.03, 0.05, below)
+        out *= 1 - (1 - smoothstep(0.5, 0.8, z)) * (thin + (1 - thin) * gone**1.2) * np.clip(0.97 + 0.03 * grain, 0, 1)
+        # Grain from where the cap ends: short hairs, not a painted band.
+        out = np.clip(out * (1 + 0.3 * grain * smoothstep(0.0, 0.3, gone)) - 0.12 * np.abs(grain) * fade, 0, 1)
     else:
         face = smoothstep(0.1, 0.65, d[..., 2])
-        soft = smoothstep(-0.02, 0.4, inside + 0.05 * n + 0.016 * grain)
+        soft = smoothstep(0.02, 0.2, inside + 0.05 * n + 0.016 * grain)
         out = 0.9 * (soft * face + smoothstep(-0.03, 0.16, inside + 0.05 * n + 0.016 * grain) * (1 - face))
-        flow.part = 0.34
-        out *= 1 - 0.45 * np.exp(-((parting(flow, d) / 0.02) ** 2)) * face
-    if "short" in styles:
-        # Faded sides: the skin shows through the short hair, more the lower.
-        fade = side_fade(d)
-        low = 1 - smoothstep(-0.65, 0.05, d[..., 1])
-        out = np.where(inside > 0.1, np.maximum(out, 0.96 * fade), out)
-        out *= 1 - fade * np.clip(0.02 + 0.75 * low + 0.2 * grain, 0, 1)
-        # And the stubble thins out above where the scalp ends at the nape: no level line there.
-        nape = near & (np.abs(where[..., 0]) < 0.02) & (where[..., 2] < head.center[2] - 0.04)
-        above = where[..., 1] - np.percentile(where[..., 1][nape], 1) + 0.004 * n + 0.002 * grain
-        out *= 1 - smoothstep(0.0, -0.4, d[..., 2]) * (1 - smoothstep(0.003, 0.032, above))
     out[~near] = 0
-    return out
+    # The whole ear is skin.
+    return out * smoothstep(0.95, 1.25, ear_reach(head, where))
 
 
 # ---- The strand texture -----------------------------------------------------------------------
