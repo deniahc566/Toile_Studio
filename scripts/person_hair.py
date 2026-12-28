@@ -547,15 +547,17 @@ def ponytail(head, clip):
         over = np.cross(along, outward)
         way = np.cos(turn)[..., None] * outward + np.sin(turn)[..., None] * over
         # Narrow at the tie, full below it, thinner to the end.
-        full = np.interp(s, [0.0, 0.1, 0.32, 0.55, 0.8, 1.0, 1.3], [0.013, 0.019, 0.027, 0.023, 0.015, 0.004, 0.001])
+        full = np.interp(s, [0.0, 0.1, 0.32, 0.55, 0.8, 1.0, 1.3], [0.013, 0.024, 0.036, 0.032, 0.022, 0.007, 0.001])
         # Less deep than wide.
         deep = 1 - 0.25 * np.cos(turn) ** 2
         return path + way * (full * deep * lift)[..., None] + side * (sway * s**2)[..., None], way
 
-    s = np.linspace(0.0, 0.93, 18)
+    s = np.linspace(0.0, 0.88, 18)
     sides = 14
     turn = np.linspace(0, 2 * np.pi, sides + 1)
-    core = np.stack([around(s, np.full_like(s, a), 0.85)[0] for a in turn], 1)
+    # Drawn in to a point under the locks, so it shows no cut end.
+    inner = 0.85 * (1 - 0.95 * smoothstep(0.45, 0.88, s))
+    core = np.stack([around(s, np.full_like(s, a), inner)[0] for a in turn], 1)
     # The cap's strands, mirrored around.
     u = CAP_U[0] + (CAP_U[1] - CAP_U[0]) * 0.5 * (1 - np.abs((np.arange(sides + 1) / sides * 4) % 2 - 1))
     u, v = np.meshgrid(u, 0.12 + 0.68 * s / s[-1])
@@ -568,7 +570,7 @@ def ponytail(head, clip):
         lift = rng.uniform(0.9, 1.04) + (0.1 * rng.uniform() if k % 5 == 0 else 0.0) * s
         path, way = around(s, twist, lift, rng.uniform(-0.014, 0.014))
         across = unit(np.cross(way, np.gradient(path, axis=0)))
-        width = rng.uniform(0.011, 0.016) * (1 - 0.72 * (s / end) ** 2)
+        width = rng.uniform(0.013, 0.019) * (1 - 0.72 * (s / end) ** 2)
         u0 = LOCK_U[0] + (LOCK_U[1] - LOCK_U[0]) * rng.uniform(0, 0.25)
         parts.append(ribbon(path, across, width, (u0, u0 + (LOCK_U[1] - LOCK_U[0]) * 0.75), (0.1, 1.0), bulge=0.0025, out=way, n=4))
     # Loose hairs: most near the end, a few from higher up.
