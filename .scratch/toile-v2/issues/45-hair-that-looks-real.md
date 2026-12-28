@@ -6,7 +6,9 @@
 
 **Step 1 (dropped after review).** The data's CC0 card hairs under a made bun. Judged worse in places: on pulled-back hair the card textures read as cropped, mottled fur, the man's crown was worse than before, her hairline was level with square corners, and dark flaps stood behind the ears.
 
-**Step 2 (this result).** The best of both: the strand cap of ticket 42 again, made by code, with a new hairline, step 1's wound bun, no card source.
+**Step 2.** The strand cap of ticket 42 again, made by code, with a new hairline and step 1's wound bun. Not shipped: from the front it read as a cap.
+
+**Step 3 (this result).** A higher, feathered hairline for her; volume and brushed-back locks for him; a ragged, curved lower edge at the back of his cut; one rounded bun.
 
 **Limits:** CC0 or made here, no likeness of a real person. Hair stays out of the first load, no more bytes or triangles than before per style. The face is ticket 44.
 
@@ -15,47 +17,43 @@
 **Status:** ready for review; not met in full (below)
 
 - [x] The source of the hair is CC0 or made here, and the license file says which.
-- [x] Her skull is long combed strands from the hairline to the bun or band: no mottled short hair, no band across the back.
-- [x] Her hairline is a rounded arch, lower than step 1's, through the temple without a corner, down to a thin wisp before the ear.
-- [x] The bun is low, at the nape, a wound coil with the hair running into it; no loose hook. The ponytail works.
-- [x] The ears are skin.
-- [x] The man's crown: no star, no seam, no saw teeth.
-- [ ] The man's fade has no level edge in any view (from the rear the lower edge of the hair is still a soft level line).
+- [x] Her hairline is a rounded arch near the height of before, down the temple without a corner, its edge single strands with skin between.
+- [x] Her temples are covered; no dark wisp before the ear; the ears are skin.
+- [x] The bun is low, at the nape, one rounded volume with the hair running into it. The ponytail works.
+- [x] The man's crown: no star, no seam, no saw teeth. He has a sideburn.
+- [x] The man's hair ends at the back in strands of different lengths on a curve, lower at the middle, in pictures and in the live view.
 - [ ] Every view at least as good as before (the list below).
 - [x] Budgets: each style no more bytes or triangles than before; first load under the limit.
 - [ ] Frame time measured on a real GPU.
 
 ## Result
 
-Pictures, final pictures at 64 samples. Views from the left: three quarters, front, side, rear, the other three quarters, rear three quarters.
+Pictures at 64 samples, on ticket 44's head. Views from the left: three quarters, front, side, rear, the other three quarters, rear three quarters.
 
-- `pictures/45/women-three-ways.jpg`, `men-three-ways.jpg`, `ponytail-three-ways.jpg`: before, step 1, step 2, from the top, all on the head from before ticket 44 (step 2's man there has a shorter stubble than the final one).
-- `new-head.jpg`: on ticket 44's head, in pairs (before above, step 2 below): woman with bun, man, ponytail. A red line parts the pairs.
-- `sizes.jpg`: S, XL and a plus body, woman above, man below (on the head from before ticket 44).
-- `live.jpg`: the live view, before (top two rows, head from before 44) and step 2 on ticket 44's head (bottom two rows).
+- `pictures/45/step3-bun.jpg`, `step3-man.jpg`, `step3-ponytail.jpg`: rows before, step 2, step 3.
+- `step3-sizes.jpg`: faces at S, XL and a plus body (woman above, man below), step 3.
+- `step3-live.jpg`: the live view, step 3.
 
 **Done.**
 
-- **The cap.** Ticket 42's strand cap, its texture mirrored from tile to tile (no seam). Its strands go to a place under what is gathered (her bun, her tail), for the man to a place under the fade, so nothing meets on a crown.
-- **The hairline** is placed from the head's measures: the eyes, the crown's height over them, the middle of the head, the middle of each ear. It follows ticket 44's head without a change. Her middle is about 9 mm lower than in step 1.
-- **The bun** is step 1's: two twisted locks wound on a core. Its outer end now lies under the hair that runs in.
-- **The short cut.** Brushed back, its strands ending over a stubble painted on the skin, which thins downward over about 4 cm, around the nape too.
-- **Ears.** `make-person.py` gives the hair the middle of each ear; the cap and the scalp's paint stay off an oval about it.
-- **The crown's tip.** The head's radius was smoothed with the elevations taken round, which drew a small point on top. Fixed.
+- **Her hairline** is about 15 mm higher in the middle than in step 2 (67.5 mm over the eyes on a 110 mm crown; before: 64 mm), an arch that comes down the temple. The cap thins toward it, unevenly, and 170 single hairs begin in the skin and run back.
+- **The bun** is the bun of before at about 85 % of its size (the step 2 bun was two lumps from the side).
+- **The side wisp** is gone; the temple hair ends higher.
+- **The short cut.** Locks brushed back over the front and the top; 44 fine hairs at the hairline, a more uneven line, a softer temple corner; the lower edge of the long hair goes up and down and is about 25 mm lower at the middle of the back than at 45 degrees from it, with single strands of different lengths over a stubble that fades down.
+- **The hairline** is placed from the head's measures (eyes, crown height, middle of the head, middle of the ears), so it follows the head.
 
-**Fixed sizes that do not follow the head** (`person_hair.py`): the hairline's heights at the reference crown height of 110 mm (scaled by the head's own crown height) and its angles around the head over the face; the ear's half size (29 by 19 mm); the sideburn's and side lock's points about the ear; the bun's size (41 mm radius) and the ponytail's lengths; the directions to the bun, the tie and the cut's gathering place.
+**Fixed sizes that do not follow the head** (`person_hair.py`): the hairline's heights at the reference crown height of 110 mm (scaled by the head's own) and its angles around the head over the face; the ear's half size (29 by 19 mm); the sideburn's points about the ear; the bun's size and the ponytail's lengths; the directions to the bun, the tie and the cut's gathering place; the lengths of the single strands.
 
-**Sizes** (before is main with ticket 44's head). Hair meshes: bun 121 492 bytes (126 164), ponytail 101 971 (103 971), short cut 45 933 (96 545). Triangles: 9 876 (10 354), 8 047 (8 406), 3 749 (6 886). Texture `hair.webp` 140 386, as before. One body with its default hair: woman 1 053 256 bytes (1 058 066), man 934 579 (1 006 613). First load 3 231 840 of 3 309 000 after gzip.
+**Sizes** (before is main). Hair meshes: bun 109 802 bytes (126 164), ponytail 96 396 (103 971), short cut 85 494 (96 545). Triangles: 8 430 (10 354), 7 204 (8 406), 5 629 (6 886). Texture `hair.webp` 140 386, as before. One body with its default hair: woman 1 042 120 bytes (1 058 066), man 940 812 (1 006 613). First load 3 231 865 of 3 309 000 after gzip.
 
-**Frame time.** Not comparable: software rendering on a shared machine whose load went from 6 to 70. An orbit step, median of 30, one run: before (head from before 44) whole figure 145 ms (woman) and 164 ms (man), at the head 172 and 183 ms; step 2 on ticket 44's head 172 and 183 ms, 196 and 224 ms. The run of main with ticket 44's head timed out under load. The hair has fewer triangles than before in every style. A real GPU: not measured.
+**Frame time.** Not comparable: software rendering on a shared machine under changing load. An orbit step, median, one run of step 3: whole figure 181 ms (woman) and 214 ms (man), at the head 234 and 284 ms. The hair has fewer triangles than before in every style. A real GPU: not measured.
 
-**Not as good, or still ugly** (judged from the pictures).
+**Not as good as before, or still ugly** (judged from the pictures).
 
-- The man from the rear: the hair's lower edge reads as a level line with stubble under it. Before, the cap's own strands ran into a darker stubble; before also had a star on the crown.
-- The man's front and top are smoother and rounder than before: less volume and fewer separate strands. His hairline has a short step before the sideburn.
-- Her hairline is even and, in the middle, nearly level: it can read as a short fringe or a cap, mostly with the ponytail. Before, it was higher and more feathery.
-- The bun from the side is two lumps, less smooth than before.
-- Her sideburn wisp before the ear is a dark, pointed stripe.
+- The man's temple, in the three-quarter and side views: the hair's front edge is nearly upright and the sideburn ends in a small notch; before, a soft slanting line ran to above the ear. Before had no sideburn, so it was not taken back.
+- The man's front: close to before, but with fewer standing strands; the single hairs at his hairline can read as a comb's teeth close up. From the side, a faint kink in the shading at the upper front.
+- The man from behind: the stubble under the ends is lighter and shorter than the fade of before.
+- Her single hairs at the hairline are a little bristly close up; before they were finer at the middle.
 - The ponytail's tail is unchanged, with its thin separate ribbons.
 
-**Checks** (on ticket 44's head). `cargo fmt --check` and clippy (`-D warnings`) pass; `cargo test --release -p toile-avatar` 60 of 60; `npm run build:deps` and `npm run build` pass; `npm run check` 0 errors; app tests 645 of 645; the size check passes; the person's browser checks 6 of 6. Looked at: front, three quarters, side, rear and rear three quarters at 64 samples for both sexes, bun and ponytail; half and full length; the live view. S, XL and plus: faces only, on the head from before ticket 44, not repeated on the new one. Not run: the other crates' tests, other browser checks, a real GPU.
+**Checks.** `cargo fmt --check` and clippy (`-D warnings`) pass; `cargo test --release -p toile-avatar` 60 of 60; `npm run build:deps` and `npm run build` pass; `npm run check` 0 errors; the size check passes; the person's browser checks 6 of 6. App tests: 643 of 645 in the full run; the two in `Drafting.test.ts` passed the 5 s time limit on the loaded machine, and the file alone passes (12 of 12). Looked at: front, three quarters, side, rear and rear three quarters for bun, short cut and ponytail; the live view; front and side faces at S, XL and plus (at XL the man's crown is outside the frame of those two views). Not looked at again in step 3: half and full length. Not run: the other crates' tests, other browser checks, a real GPU.
