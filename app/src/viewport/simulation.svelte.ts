@@ -36,6 +36,8 @@ export type SimulationState = 'off' | 'waiting' | 'running' | 'paused' | 'rest';
 /** The part of the wasm ViewportCanvas that the simulation uses. */
 export interface ClothCanvas {
   readonly hasCloth: boolean;
+  /** The cloth is in the first stage of a staged drape (v2 ticket 47). */
+  readonly clothStaging: boolean;
   buildCloth(engine: Engine): ClothInfo;
   clothSync(engine: Engine): ClothSync;
   /** Keeps the cloth as the drape of its design (v2 ticket 12). The cloth can be removed at once. */
@@ -234,6 +236,11 @@ export class Simulation {
   }
 
   /** Running or about to run (the Simulate button shows Pause). */
+  /** The cloth is in the first stage of a staged drape (v2 ticket 47): nothing is kept of it. */
+  get staging(): boolean {
+    return this.#current()?.clothStaging ?? false;
+  }
+
   get running(): boolean {
     return this.state === 'running' || this.state === 'waiting';
   }

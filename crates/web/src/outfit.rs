@@ -338,6 +338,7 @@ mod tests {
     fn drape(core: &toile_engine::Engine, design: DesignId) -> Drape {
         let pieces = core.placed_pieces_of(design).into_iter();
         Drape {
+            laid: Vec::new(),
             setup: ClothSetup {
                 pieces: pieces
                     .map(|piece| PieceSlots {

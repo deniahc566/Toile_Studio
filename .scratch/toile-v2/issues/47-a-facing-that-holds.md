@@ -15,13 +15,23 @@
 
 ### Built
 
-- **The flip** (`crates/engine/src/laid.rs`). The test's facing was sewn turned over (below). The command that lays a piece of another layer over the piece it is sewn to, with the sewn points crossed, now flips it in the same undo step. A loaded file, a template's piece and a flip set by hand are left alone. The fixture and the limits of the existing test are not changed.
+- **The flip** (`crates/engine/src/laid.rs`). The test's facing was sewn turned over (below). The command that lays a piece of another layer over the piece it is sewn to, with the sewn points crossed, now flips it in the same undo step. A loaded file, a template's piece, a pair crossed before the command (near or not) and a flip set by hand are left alone. An automatic flip is taken back when the piece's layer is no longer above the pieces it is sewn to; after a reload it stays. The fixture and the limits of the existing test are not changed.
 - **The stage** (`crates/sim/src/stage.rs`, `lay` in `cpu.rs`, `lay_stage` in `solver.wgsl`). 150 frames without contacts between the two pieces, then the upper one is put on the lower one by the pattern. The layers decide the side of vertex–face contacts of these pairs only (for every pair it broke ticket 46's facing test without the stage: 4.35 mm inside).
 - **The app.** No drape is kept during the stage; a pair that is new or placed again drapes from the start, so the user sees the cloth begin again, and at frame 150 the upper piece moves onto the lower one in one frame.
 - **Tests.** `the_facing_stays_outside_on_other_meshes_and_sizes`: meshes 95, 98, 100, 102, 105 % and sizes S, M, XL (the chart's bodies, the sample scaled by bust and height), the existing test's limits, rest by the app's rule (`RestWatch`). Without the fix 3 of the 8 fail (meshes 98, 102, 105 %; on 102 % a vertex 16 mm under the front). With the arms at 39 and 35° (armpit folds as at 40°, a local change not committed) it and the existing test pass; at 30° the new test passes and the existing one does not (Left).
 - **CPU and GPU:** 0 m after 170 to 200 frames of the bodice with the facing, through the stage (browser check "facing (ticket 47)").
 - **Unchanged garments:** the jacket (collision off and on), the waistcoat and the lined shift dress give the same position hash after 220 frames with main's crates and with these. The full release tests of `toile-sim`, `toile-engine` and `toile-web` pass.
 - **Seen in the browser** (the cloth worker): at frame 140 the front shows through the facing in places, at frame 152 the facing lies on the front; nothing looks torn or thrown. [facing](../pictures/47/facing.jpg), [jacket, waistcoat, lined shift](../pictures/47/jacket-waistcoat-shift.jpg).
+
+### After the review
+
+- **No stage across the body.** The sample bodice or T-shirt with the front or the back on layer 1 got a stage (they fit in the pattern), which put one through the body at frame 150. A stage now needs one arrangement point and every point starting within 10 cm of its place.
+- **Kept drapes** say what their cloth laid, so switching designs goes on from them again.
+- **Three layers:** laid in layer order, one lay pass for each layer (cheap on the GPU: a snapshot and a lay more).
+- **A line sheet** waits for a cloth paused in its first stage.
+- The staging `find_contacts` is compiled for the first cloth with a stage only. The new multi-case test stops at rest.
+- **In the browser** (the cloth worker), the bodice with the facing: a point of the front edited and the bust changed, during the stage (the cloth starts again) and at rest (it goes on from its state); Final pictures asked for during the stage and at rest, with the finer cloth. The facing lies on the front in each.
+- **Rerun on the final code:** `toile-engine`, `toile-web` and the app tests pass, and every `toile-sim` test run passes; 14 of the 39 `shirts` tests were not run again (the shared machine). The browser checks of ticket 46 (4), of the facing and of the two neck facings pass, CPU and GPU 0 m. The hashes of the jacket, the waistcoat and the lined shift dress are the same as with main.
 
 ### Left
 

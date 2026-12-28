@@ -19,7 +19,9 @@
 //! lies over the lower one: a rotation or a mirror image (a facing turned over) and a shift take
 //! its sewn points to the lower piece's within [`FIT`], and then [`LIES_OVER`] of its other
 //! points fall inside the lower piece. A gathered ruffle does not fit, and a collar stand goes on
-//! beyond the seam: neither has a stage.
+//! beyond the seam: neither has a stage. Both are placed on one arrangement point, and each point
+//! of the upper one starts close to its place: a front and a back of one shape fit in the pattern
+//! but lie on opposite sides of the body.
 
 use bytemuck::{Pod, Zeroable};
 use glam::{DVec2, Vec3};
@@ -41,6 +43,9 @@ const FIT: f64 = 8.0;
 const LIES_OVER: f64 = 0.75;
 /// A point beyond the lower piece's outline by no more than this, mm, is laid too.
 const OVERHANG: f64 = 10.0;
+/// The farthest any point of the upper piece may start from the place where it is laid, m: the
+/// lay puts it there in one frame.
+const START_NEAR: f32 = 0.1;
 
 /// A point of an upper piece and the place of the lower piece under it.
 #[repr(C)]
@@ -100,10 +105,8 @@ fn lies_over(
         let found: Vec<Under> = (0..above.mesh.vertex_count() as u32)
             .map(|v| {
                 let p = turn.apply(mirror(pattern(above, v), mirrored));
-                let found = under(below, p).filter(|&(t, [wb, wc], inside)| {
+                let found = under(below, p).filter(|&(t, _, inside)| {
                     let [a, b, c] = t.map(|i| pattern(below, i));
-                    let q = a + (b - a) * wb + (c - a) * wc;
-                    debug_assert!(!inside || q.distance(p) < 1.0);
                     inside
                         || [[a, b], [b, c], [c, a]]
                             .iter()
@@ -137,9 +140,13 @@ impl Stage {
         let mut stage = Stage::default();
         let slots_of = |i: usize| built.iter().position(|b| b.piece == pieces[i].piece);
         let mut laid = vec![false; built.iter().map(|b| b.slots.len()).sum()];
+        // The pieces under, the highest first: a point over two of them is laid on the nearer.
+        let mut unders: Vec<usize> = (0..pieces.len()).collect();
+        unders.sort_by_key(|&i| std::cmp::Reverse(pieces[i].layer));
         for (upper, above) in pieces.iter().enumerate() {
-            for (lower, below) in pieces.iter().enumerate() {
-                if above.layer <= below.layer {
+            for &lower in &unders {
+                let below = &pieces[lower];
+                if above.layer <= below.layer || above.placed_on != below.placed_on {
                     continue;
                 }
                 let (Some(u), Some(l)) = (slots_of(upper), slots_of(lower)) else {
@@ -180,6 +187,17 @@ impl Stage {
                 let Some(found) = lies_over(above, below, &sewn, &on_seam) else {
                     continue;
                 };
+                // Where it lies on the body now, not only in the pattern.
+                let far = found.iter().enumerate().any(|(v, found)| {
+                    found.is_some_and(|(t, [wb, wc], _)| {
+                        let [a, b, c] = t.map(|i| below.positions[i as usize]);
+                        let q = a + (b - a) * wb as f32 + (c - a) * wc as f32;
+                        above.positions[v].distance(q) > START_NEAR
+                    })
+                });
+                if far {
+                    continue;
+                }
                 stage.pairs.push([u as u32, l as u32]);
                 for (v, found) in found.iter().enumerate() {
                     let Some((triangle, weights, _)) = *found else {

@@ -85,6 +85,7 @@ fn piece(mesh: &Mesh, x0: f32, fabric: Fabric, pins: Pins) -> ClothPiece<'_> {
         on_arm: false,
         on_back: false,
         on_torso: false,
+        placed_on: None,
     }
 }
 

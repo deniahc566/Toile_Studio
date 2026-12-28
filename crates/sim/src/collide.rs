@@ -311,6 +311,24 @@ impl Collision {
         self.patches.len().div_ceil(32)
     }
 
+    /// The passes of the lay of the staged drape (v2 ticket 47): the most pieces that lie on one
+    /// another by its pairs, above the lowest.
+    pub fn lays(&self) -> u32 {
+        let mut level = [0u32; 1 << 8];
+        let mut most = 0;
+        // As many rounds as there are pairs reach the top of the longest chain.
+        for _ in 0..self.stage_pairs.len() {
+            for &pair in &self.stage_pairs {
+                let (upper, lower) = ((pair & 0xffff) as usize, (pair >> 16) as usize);
+                let above = level[lower % level.len()] + 1;
+                let slot = &mut level[upper % level.len()];
+                *slot = (*slot).max(above);
+                most = most.max(*slot);
+            }
+        }
+        most
+    }
+
     /// The parts of the GPU buffer ([`Collision::words`]), in order: per slot its 4 words, per
     /// slot its seams, per triangle its flags, per patch its 6 words, the patches' slots, their
     /// triangles, the links of the patches, the patches' regions.
@@ -417,7 +435,6 @@ const _: () = assert!(
     "a layer has 4 bits of a slot's word"
 );
 
-/// The piece (its index in `setup.pieces`) of each slot.
 /// The pairs of the setup's stage whose upper piece is not held.
 fn stage_pairs(setup: &ClothSetup) -> Vec<u32> {
     setup
@@ -442,6 +459,7 @@ fn stage_points(setup: &ClothSetup) -> Vec<[u32; 8]> {
         .collect()
 }
 
+/// The piece (its index in `setup.pieces`) of each slot.
 fn piece_of_slots(setup: &ClothSetup) -> Vec<u32> {
     let mut piece = vec![0u32; setup.vertex_count()];
     for (index, p) in setup.pieces.iter().enumerate() {

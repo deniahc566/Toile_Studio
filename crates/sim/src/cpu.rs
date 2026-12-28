@@ -244,18 +244,22 @@ impl CpuSolver {
         }
     }
 
-    /// Lays the upper layers of the staged drape on their pieces (v2 ticket 47): every point from
-    /// the positions before the lay, and every velocity zeroed. `lay_stage` in `solver.wgsl`.
+    /// Lays the upper layers of the staged drape on their pieces (v2 ticket 47), and zeroes every
+    /// velocity. Each pass takes the positions before it, and there is one pass for each layer of
+    /// a chain ([`Collision::lays`]): so a third layer is laid on where the second is laid.
+    /// `lay_stage` in `solver.wgsl`.
     fn lay(&mut self) {
         let (Some(contacts), Some(body)) = (&self.contacts, &self.setup.body) else {
             return;
         };
-        let before = self.x.clone();
-        for &[slot, a, b, c, wb, wc, lift, _] in &contacts.collision.stage_points {
-            let corners = [a, b, c].map(|s| before[s as usize]);
-            let weights = [wb, wc].map(f32::from_bits);
-            let out = |q| body.obstacle(q).truncate();
-            self.x[slot as usize] = stage::lay_at(corners, weights, f32::from_bits(lift), out);
+        for _ in 0..contacts.collision.lays() {
+            let before = self.x.clone();
+            for &[slot, a, b, c, wb, wc, lift, _] in &contacts.collision.stage_points {
+                let corners = [a, b, c].map(|s| before[s as usize]);
+                let weights = [wb, wc].map(f32::from_bits);
+                let out = |q| body.obstacle(q).truncate();
+                self.x[slot as usize] = stage::lay_at(corners, weights, f32::from_bits(lift), out);
+            }
         }
         self.v.fill(Vec3::ZERO);
     }
