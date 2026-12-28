@@ -462,24 +462,6 @@ def edge_hairs(head, comb, thickness, count, seed, span, reach, length, width, l
     return strands(head, lines, seed + 3)
 
 
-def front_strands(head, count, seed, reach, off=0.0011, span=50):
-    """The roots of the hair along the hairline over the face: each comes out of the skin at its
-    own depth and runs back into the hair. `reach`: how far (degrees) they begin outside the
-    line and inside it."""
-    rng = np.random.default_rng(seed)
-    lines = []
-    for k in range(count):
-        az = np.radians(span * (k // 2 + rng.uniform()) / (count // 2))
-        side = 1 if k % 2 else -1
-        line = np.interp(az, head.line_azimuth, head.line_elevation)
-        tip = line - np.radians(rng.uniform(-reach[1], reach[0]))
-        root = max(tip, line) + np.radians(rng.uniform(5.0, 12.0))
-        turn = side * (az + np.radians(rng.normal(0, 0.5)) * np.array([1.0, 0.3, 0.0]))
-        d = direction(turn, np.array([root, (root + tip) / 2, tip]))
-        lines.append((d, rng.uniform(0.0003, 0.0009), np.array([off + 0.0006, off, 0.0003])))
-    return strands(head, lines, seed + 1)
-
-
 # ---- The styles -------------------------------------------------------------------------------
 
 # Where the hair of each style goes to: azimuth and elevation from the head's middle, degrees.
@@ -504,7 +486,8 @@ def pulled_back(head, flow, pole, seed, clip):
         return (1 - smoothstep(0.0, wide, head.inside(d))) * face
 
     hair = cap(head, flow, base, 0.025, seed, clip, rows=44, thin=thin, reach=0.985, fade=0.2)
-    return join(hair, front_strands(head, 170, 7, (1.8, 3.2)))
+    fine = edge_hairs(head, flow.pole, base, 520, 7, 57, (1.0, 3.5), (2.5, 9.0), (0.00007, 0.00024))
+    return join(hair, fine)
 
 
 def volume(flow, sides, crown, pole):
