@@ -32,7 +32,7 @@ The arms stay at 40°. Ticket 47 removed the block it was about (the bodice with
 | A piece meshed again (finer mesh): fastest vertex, or stretch | 0.69 m/s | passes | **stretch 0.855** | passes | 0.6 m/s, 0.9 |
 | T-shirt with a turned hem at rest | never | frame 1854 | frame 1257 | **never** | 2000 frames |
 
-With the collar fixed (below), 36°, 37° and 38° still fail one test each (bold). 36° to 38° had only these four tests run, except 38°, where the avatar, engine and web tests, the app's checks and part of the sim suite also passed.
+With the collar fixed (below), 36°, 37° and 38° still fail one test each (bold). 36° and 37° had only these four tests run. At 38° the whole release suites of `toile-avatar` and `toile-sim` ran: the only failures are the turned hem and, without its fix, the collar. So the closest angle is 38°, one test short.
 
 **(b), the yoke.** The test compares two drapes of the same run, not recorded numbers. It is chance with the mesh, at 40° too: one of 9 meshes (95 to 105 %) fails there (20.4 mm at 95 %; the other eight are 13.9 to 18.2 mm). At 35° two of the 9 are over 20 mm (21.7 and 22.4) and one more leaves a corner seam 1.52 mm open (limit 1.5); the other six are 14.0 to 17.4 mm. No body-wide shift: the pieces move 2 to 5 mm on average, and folds that form differently make the far end of the spread. Not fixed.
 
