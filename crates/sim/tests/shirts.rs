@@ -62,11 +62,25 @@ fn choice(value: &str) -> OptionValue {
 /// 1 mm) and no vertex inside the body. With `TOILE_DUMP` set to a folder, it writes the cloth's
 /// triangles there, one `<piece name> x y z x y z x y z` a line, to look at.
 fn rests(engine: &Engine, body: Measurements, pieces_wanted: usize, label: &str) -> CpuSolver {
+    rests_meshed(engine, body, pieces_wanted, label, 1.0)
+}
+
+/// [`rests`] with the pieces' mesh size `scale` times its own.
+fn rests_meshed(
+    engine: &Engine,
+    body: Measurements,
+    pieces_wanted: usize,
+    label: &str,
+    scale: f64,
+) -> CpuSolver {
     let avatar = Avatar::new(body);
     let field = Arc::new(Body::of_shape(avatar.shape()));
     let meshes: Vec<_> = mesh_inputs(engine)
         .into_iter()
-        .map(|(id, input)| (id, mesh(&input).unwrap()))
+        .map(|(id, mut input)| {
+            input.edge_length *= scale;
+            (id, mesh(&input).unwrap())
+        })
         .collect();
     let preset = |id| {
         let fabric = engine.piece(id).unwrap().fabric();
@@ -183,6 +197,10 @@ fn dump(engine: &Engine, solver: &CpuSolver, label: &str) {
     let file = format!("{folder}/{}.txt", label.replace(' ', "-"));
     std::fs::write(file, out).unwrap();
 }
+
+/// The most sharp folds beside the armholes, m (the test of v2 ticket 46; before it, 1.0 to 1.5 m,
+/// after it 0.6 to 0.7 m).
+const ARMHOLE_FOLDS: f32 = 0.85;
 
 /// The seam allowance of the collar pieces, mm.
 const SEAM_ALLOWANCE: f32 = 10.0;
@@ -797,6 +815,80 @@ fn upper_back_is_smooth(engine: &Engine, solver: &CpuSolver, label: &str) {
     assert!(
         count > 500 && unlike < 6e-3,
         "{label}: left and right of the upper back are unlike"
+    );
+}
+
+/// The length (m) of the edges folded by more than 30 degrees within 6 cm of the seams that sew
+/// the sleeves into the armholes.
+fn folded_at_the_armholes(engine: &Engine, solver: &CpuSolver) -> f32 {
+    let setup = solver.setup();
+    let sleeve: BTreeSet<u32> = setup
+        .pieces
+        .iter()
+        .filter(|p| {
+            engine
+                .piece(p.piece)
+                .is_some_and(|q| q.name().starts_with("sleeve"))
+        })
+        .flat_map(|p| p.slots.iter().copied())
+        .collect();
+    let cuff: BTreeSet<u32> = setup
+        .pieces
+        .iter()
+        .filter(|p| {
+            engine
+                .piece(p.piece)
+                .is_some_and(|q| q.name().starts_with("cuff"))
+        })
+        .flat_map(|p| p.slots.iter().copied())
+        .collect();
+    let at = |v: u32| solver.x[v as usize];
+    let armholes: Vec<Vec3> = setup
+        .springs
+        .iter()
+        .filter(|s| {
+            sleeve.contains(&s.v[0]) != sleeve.contains(&s.v[1])
+                && !s.slots().iter().any(|v| cuff.contains(v))
+        })
+        .flat_map(|s| s.slots().iter().map(|&v| at(v)))
+        .collect();
+    // With no seam found there would be no fold to count.
+    assert!(
+        armholes.iter().any(|p| p.x < -0.1) && armholes.iter().any(|p| p.x > 0.1),
+        "no armhole seam on one side or both"
+    );
+    setup
+        .hinges
+        .iter()
+        .filter(|h| !fold::is_fold(h))
+        .filter_map(|h| {
+            let [a, b, c, d] = h.v.map(at);
+            let middle = (a + b) / 2.0;
+            let folded = armholes.iter().any(|p| p.distance(middle) < 0.06)
+                && fold::fold_angle([a, b, c, d]).abs() > 30f32.to_radians();
+            folded.then_some(a.distance(b))
+        })
+        .sum()
+}
+
+/// v2 ticket 46: the cloth beside the armholes is not crushed, on more than one mesh. A drape
+/// that is smooth by luck on one mesh is not on the next: at 95, 100 and 105 % of the mesh size,
+/// the women's S shirt has less than [`ARMHOLE_FOLDS`] of sharp folds there, and its upper back
+/// keeps the limit of ticket 39.
+#[test]
+fn the_armholes_are_not_crushed_on_three_meshes() {
+    let engine = design("shirt", chart("vn-women", "S"), &[]);
+    let folded = [0.95, 1.0, 1.05].map(|scale| {
+        let label = format!("shirt vn-women S mesh {scale}");
+        let solver = rests_meshed(&engine, engine.mannequin(), 10, &label, scale);
+        upper_back_is_smooth(&engine, &solver, &label);
+        let folded = folded_at_the_armholes(&engine, &solver);
+        println!("{label}: {:.0} cm folded at the armholes", folded * 100.0);
+        folded
+    });
+    assert!(
+        folded.iter().all(|&f| f < ARMHOLE_FOLDS),
+        "the armholes are crushed: {folded:?} m"
     );
 }
 

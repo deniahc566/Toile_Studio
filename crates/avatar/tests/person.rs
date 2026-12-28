@@ -3,13 +3,14 @@
 //! no covered skin outside the shape, a few millimetres inside it where cloth lies close, the
 //! person's own form elsewhere, no triangle folded over, the left and the right side alike.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::OnceLock;
 
 use glam::{DVec3, Vec3};
 use toile_avatar::person::{Frame, Material, Person};
 use toile_avatar::person_mesh::{PersonMesh, VERTEX_FLOATS, bleed};
-use toile_avatar::{BodyKind, Measurement, Measurements, Shape, json};
+use toile_avatar::refine::refine;
+use toile_avatar::{Avatar, BodyKind, Measurement, Measurements, Shape, json, mannequin::Factors};
 
 fn person(kind: BodyKind) -> &'static Person {
     static FEMALE: OnceLock<Person> = OnceLock::new();
@@ -169,6 +170,10 @@ struct Report {
     /// Covered triangles that are folded over: they face the other way than before the fit.
     flipped: usize,
     triangles: usize,
+    /// The triangles of the split head; those of covered skin; those folded over.
+    split: usize,
+    split_covered: usize,
+    split_flipped: usize,
     /// The largest difference between a vertex and the mirror of its twin, metres.
     lopsided: f64,
 }
@@ -255,6 +260,8 @@ fn measure(person: &Person, shape: &Shape) -> Report {
         }
     }
 
+    split_head(person, &positions, &warped, &mut report);
+
     // Each vertex and the vertex at the mirrored place of the asset.
     let key = |p: Vec3| [p.x, p.y, p.z].map(|v| (v * 1e4).round() as i32);
     let at: HashMap<[i32; 3], usize> = body
@@ -271,6 +278,50 @@ fn measure(person: &Person, shape: &Shape) -> Report {
         }
     }
     report
+}
+
+/// The head as it is drawn, split finer ([`refine`]): no new triangle is folded over against the
+/// triangle it was cut from, and none is of covered skin (so the rule that covered skin stays in
+/// the shape has nothing new to hold).
+fn split_head(person: &Person, positions: &[Vec3], warped: &[Vec3], report: &mut Report) {
+    let body = &person.body;
+    let skin = &person.surfaces()[0];
+    let point = person.render_points();
+    let fine = person.head_points();
+    let mut vertices = vec![0.0; point.len() * VERTEX_FLOATS];
+    for (i, &p) in point.iter().enumerate() {
+        positions[p as usize].write_to_slice(&mut vertices[i * VERTEX_FLOATS..][..3]);
+    }
+    let (full, _) = refine(&mut vertices, point, &fine, &skin.indices, &[]);
+    let at = |i: u32| Vec3::from_slice(&vertices[i as usize * VERTEX_FLOATS..][..3]);
+    let mut children = full.chunks_exact(3);
+    for parent in skin.indices.chunks_exact(3) {
+        let points = [0, 1, 2].map(|k| point[parent[k] as usize] as usize);
+        // One child more for each edge of the head.
+        let split = (0..3)
+            .filter(|&k| fine[points[k]] && fine[points[(k + 1) % 3]])
+            .count();
+        let cut: Vec<&[u32]> = children.by_ref().take(split + 1).collect();
+        if split == 0 {
+            continue;
+        }
+        let [x, y, z] = points.map(|i| warped[i]);
+        let [a, b, c] = points.map(|i| positions[i]);
+        // As the parent faces after the fit; the parent itself against the unfitted one.
+        let face = (b - a).cross(c - a);
+        let folded_parent = face.dot((y - x).cross(z - x)) <= 0.0;
+        let covered = points.iter().all(|&i| body.covered[i]);
+        for child in cut {
+            let [a, b, c] = [0, 1, 2].map(|k| at(child[k]));
+            let new = (b - a).cross(c - a);
+            report.split += 1;
+            if !folded_parent && new.length() > 1e-9 && new.dot(face) <= 0.0 {
+                report.split_flipped += 1;
+            }
+            report.split_covered += usize::from(covered);
+        }
+    }
+    assert!(children.next().is_none(), "the children are not in order");
 }
 
 #[test]
@@ -305,6 +356,10 @@ fn the_person_fits_the_body() {
             r.triangles,
             r.lopsided * 1e3,
         );
+        println!(
+            "  split head: {} triangles, {} of covered skin, {} folded",
+            r.split, r.split_covered, r.split_flipped
+        );
     }
     for (name, r) in &reports {
         assert!(r.outside <= 0.0, "{name}: skin outside, {r:?}");
@@ -312,6 +367,12 @@ fn the_person_fits_the_body() {
         // come out by less than a millimetre.
         assert!(r.outside_live < 0.001, "{name}: live skin outside, {r:?}");
         assert_eq!(r.flipped, 0, "{name}: folded skin, {r:?}");
+        assert!(r.split > 25_000, "{name}: the head is not split, {r:?}");
+        assert_eq!(r.split_flipped, 0, "{name}: folded split head, {r:?}");
+        assert_eq!(
+            r.split_covered, 0,
+            "{name}: covered skin on the head, {r:?}"
+        );
         assert!(r.lopsided < 5e-4, "{name}: the sides differ, {r:?}");
         // Where cloth lies close the skin is a few millimetres under the surface; elsewhere
         // it keeps the person's form and may lie deeper. The default bodies and the sizes of
@@ -594,6 +655,9 @@ fn the_base_layer_covers_the_trunk() {
     }
 }
 
+/// The most skin triangles the live view may draw.
+const LIVE_MOST: usize = 40_000;
+
 #[test]
 fn a_fitted_person_goes_to_bytes_and_back() {
     let shape = toile_avatar::Avatar::sample().to_bytes();
@@ -607,8 +671,12 @@ fn a_fitted_person_goes_to_bytes_and_back() {
     assert_eq!(skin.material, Material::Skin);
     assert_eq!(skin.vertices.len() % VERTEX_FLOATS, 0);
     let live = skin.live.len() / 3;
-    assert!((8_000..=10_000).contains(&live), "{live} triangles");
-    assert!(skin.indices.len() > 2 * skin.live.len());
+    // Raised from 10,000 (ticket 44): the live view draws the head split finer, as the pictures
+    // do, so that the jaw, the ears and the nose have no facets; the body is as dense as before.
+    // For the same reason the full list is no longer twice the live one; it has the body's
+    // triangles that the live list leaves out.
+    assert!((8_000..=LIVE_MOST).contains(&live), "{live} triangles");
+    assert!(skin.indices.len() > skin.live.len() + 3 * 7_000);
     assert!(mesh.surfaces.iter().any(|s| s.material == Material::Hair));
     assert_eq!(PersonMesh::from_bytes(&bytes[..bytes.len() - 1]), None);
     // Files of the other kind, or damaged ones, are an error, not a panic.
@@ -628,4 +696,114 @@ fn a_cut_out_bleeds_its_color_and_keeps_its_alpha() {
         assert_eq!(pixel[..3], [200, 10, 10], "pixel {i}");
         assert_eq!(pixel[3], before[4 * i + 3]);
     }
+}
+
+/// The head is drawn finer than the files have it, in the live view too: no crack at the border,
+/// the eyes' and the mouth's rims where they were, no new triangle turned against the surface, and
+/// the same bytes from two fits.
+#[test]
+fn the_drawn_head_is_split_finer_without_cracks() {
+    for kind in [BodyKind::Female, BodyKind::Male] {
+        let shape = Shape::with_factors(kind.default_body(), Factors::ONE);
+        let avatar = Avatar::of(shape.clone()).to_bytes();
+        let (bytes, hair) = files(kind);
+        let mesh = PersonMesh::fit(bytes, hair[0], &avatar).expect("a person");
+        let again = PersonMesh::fit(bytes, hair[0], &avatar).expect("a person");
+        assert!(
+            mesh.to_bytes() == again.to_bytes(),
+            "{kind:?}: two fits differ"
+        );
+        split_without_cracks(kind, &shape, &mesh);
+    }
+}
+
+fn split_without_cracks(kind: BodyKind, shape: &Shape, mesh: &PersonMesh) {
+    let person = person(kind);
+    let skin = &mesh.surfaces[0];
+    let coarse = &person.surfaces()[0];
+    assert!(skin.indices.len() > coarse.indices.len() + 3 * 15_000);
+
+    // The live list draws the head as the full one does: every piece of a head triangle is in it.
+    let (point, head) = (person.render_points(), person.head_points());
+    let live: HashSet<&[u32]> = skin.live.chunks_exact(3).collect();
+    let mut children = skin.indices.chunks_exact(3);
+    for parent in coarse.indices.chunks_exact(3) {
+        let of = [0, 1, 2].map(|k| head[point[parent[k] as usize] as usize]);
+        let split = (0..3).filter(|&k| of[k] && of[(k + 1) % 3]).count();
+        for child in children.by_ref().take(split + 1) {
+            assert!(
+                split == 0 || live.contains(child),
+                "{kind:?}: the live view lacks a piece of the head"
+            );
+        }
+    }
+
+    let at = |i: u32| Vec3::from_slice(&skin.vertices[i as usize * VERTEX_FLOATS..][..3]);
+    // The edges that belong to one triangle only, by place: the holes of the eyes and the mouth.
+    let open = |indices: &[u32]| {
+        let key = |i: u32| at(i).to_array().map(|v| (v * 1e5).round() as i32);
+        let mut edges: HashMap<_, i32> = HashMap::new();
+        for t in indices.chunks_exact(3) {
+            for k in 0..3 {
+                let (a, b) = (key(t[k]), key(t[(k + 1) % 3]));
+                if a != b {
+                    *edges.entry((a.min(b), a.max(b))).or_default() += 1;
+                }
+            }
+        }
+        let mut length = 0.0;
+        for ((a, b), count) in edges {
+            if count == 1 {
+                let p = |v: [i32; 3]| Vec3::from_array(v.map(|x| x as f32 * 1e-5));
+                length += p(a).distance(p(b));
+            }
+        }
+        length
+    };
+    // The rims stay where they were; a crack would add to them.
+    for (list, before, after) in [
+        ("full", &coarse.indices, &skin.indices),
+        ("live", &coarse.live, &skin.live),
+    ] {
+        let (before, after) = (open(before), open(after));
+        assert!(
+            (after - before).abs() < 0.002,
+            "{kind:?} {list}: open edges {before} m, {after} m"
+        );
+    }
+
+    // The fitted vertices before the split.
+    let fitted = &person.fit(shape)[0];
+    let unsplit: Vec<f32> = fitted
+        .positions
+        .iter()
+        .zip(&fitted.normals)
+        .flat_map(|(p, n)| {
+            let mut v = [0.0; VERTEX_FLOATS];
+            v[..3].copy_from_slice(p);
+            v[3..6].copy_from_slice(n);
+            v
+        })
+        .collect();
+    let (before, after) = (
+        turned_against(&unsplit, &coarse.indices),
+        turned_against(&skin.vertices, &skin.indices),
+    );
+    assert!(
+        after <= before + 2,
+        "{kind:?}: {after} turned, {before} before"
+    );
+}
+
+/// The triangles of `indices` that face against their corners' normals.
+fn turned_against(vertices: &[f32], indices: &[u32]) -> usize {
+    let at = |i: u32| Vec3::from_slice(&vertices[i as usize * VERTEX_FLOATS..][..3]);
+    let normal = |i: u32| Vec3::from_slice(&vertices[i as usize * VERTEX_FLOATS + 3..][..3]);
+    indices
+        .chunks_exact(3)
+        .filter(|t| {
+            let face = (at(t[1]) - at(t[0])).cross(at(t[2]) - at(t[0]));
+            face.length() > 1e-7 && face.dot(normal(t[0]) + normal(t[1]) + normal(t[2])) < 0.0
+        })
+        .count()
 }

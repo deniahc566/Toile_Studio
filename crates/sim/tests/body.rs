@@ -355,6 +355,8 @@ fn on_a_slope(angle: f32, fabric: Fabric, frames: usize) -> (f32, f32) {
         elastic: Vec::new(),
         interfacing: Vec::new(),
         on_arm: false,
+        on_back: false,
+        on_torso: false,
     };
     let setup = ClothSetup::build(&[piece]).with_body(body);
     let first = setup.positions.clone();
