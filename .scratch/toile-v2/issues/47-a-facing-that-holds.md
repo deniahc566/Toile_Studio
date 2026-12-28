@@ -31,6 +31,7 @@
 - **A line sheet** waits for a cloth paused in its first stage.
 - The staging `find_contacts` is compiled for the first cloth with a stage only. The new multi-case test stops at rest.
 - **In the browser** (the cloth worker), the bodice with the facing: a point of the front edited and the bust changed, during the stage (the cloth starts again) and at rest (it goes on from its state); Final pictures asked for during the stage and at rest, with the finer cloth. The facing lies on the front in each.
+- **Rerun on the final code:** `toile-engine`, `toile-web` and the app tests pass, and every `toile-sim` test run passes; 14 of the 39 `shirts` tests were not run again (the shared machine). The browser checks of ticket 46 (4), of the facing and of the two neck facings pass, CPU and GPU 0 m. The hashes of the jacket, the waistcoat and the lined shift dress are the same as with main.
 
 ### Left
 
