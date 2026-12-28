@@ -251,56 +251,83 @@ pub struct ClothPiece<'a> {
     pub interfacing: Vec<Added>,
     /// It is placed on an arm: a sleeve or a part of one (v2 ticket 39, see [`SLEEVED_STRETCH`]).
     pub on_arm: bool,
+    /// It is placed on the back of the torso (v2 ticket 46, see [`BACK_BEND`]).
+    pub on_back: bool,
 }
 
 /// A woven garment with sleeves (v2 ticket 39). A woven hardly stretches (cotton poplin:
 /// 3 100 N/m along the warp), and a mesh of 2 cm triangles of such cloth cannot take the round of
 /// the back between the armholes: it stays in sharp folds, the left side unlike the right. Its
 /// pieces drape with a stretch stiffness of at most [`SLEEVED_STRETCH`] and a bending stiffness of
-/// at least [`SLEEVED_BEND`] (warp, weft): cloth that lies smooth, as a pressed shirt does. Both
-/// numbers are chosen by the drape, not measured. The shear, the mass, the friction and the
-/// seams stay the fabric's. A knit (at most [`WOVEN_STRETCH`]), and any garment without a sleeve,
-/// drapes as its fabric says.
+/// at least [`SLEEVED_BEND`], or more round an armhole ([`ARMHOLE_BEND`], [`BACK_BEND`]; warp,
+/// weft): cloth that lies smooth, as a pressed shirt does. The numbers are chosen by the drape,
+/// not measured. The shear, the mass, the friction and the seams stay the fabric's. A knit (at
+/// most [`WOVEN_STRETCH`]), and any garment without a sleeve, drapes as its fabric says.
 pub const SLEEVED_STRETCH: f32 = 300.0;
 /// N·m, warp and weft.
 pub const SLEEVED_BEND: [f32; 2] = [5.0e-5, 3.2e-5];
+/// The same for the sleeves and the back where a sleeve is sewn into the rest of a garment
+/// without a pressed fold (v2 ticket 46). With less, the folds beside the back armholes are
+/// narrower than the mesh can hold: their shape, and on which side they are, changed with a few
+/// percent of the mesh size or two degrees of the arm.
+pub const BACK_BEND: [f32; 2] = [4.0e-4, 2.6e-4];
+/// And for the other pieces of such a garment (the fronts): with [`BACK_BEND`] on them too, the
+/// front covers a Peter Pan collar at size XL. A garment with a pressed fold keeps
+/// [`SLEEVED_BEND`] all over: the stiffer cloth opens the jacket's lapel past the limit of its
+/// test.
+pub const ARMHOLE_BEND: [f32; 2] = [1.5e-4, 9.6e-5];
 /// A fabric stiffer than this along a thread, N/m, is a woven here (the knits of the presets are
 /// at most 1 230).
 const WOVEN_STRETCH: f32 = 1500.0;
 
-/// The fabric of a piece's triangles and bending hinges.
-fn draped(fabric: &Fabric, sleeved: bool) -> Fabric {
-    if !sleeved || fabric.stretch_warp.max(fabric.stretch_weft) <= WOVEN_STRETCH {
-        return *fabric;
-    }
-    Fabric {
-        stretch_warp: fabric.stretch_warp.min(SLEEVED_STRETCH),
-        stretch_weft: fabric.stretch_weft.min(SLEEVED_STRETCH),
-        bend_warp: fabric.bend_warp.max(SLEEVED_BEND[0]),
-        bend_weft: fabric.bend_weft.max(SLEEVED_BEND[1]),
-        ..*fabric
+/// The fabric of a piece's triangles and bending hinges: `bend` is the least bending stiffness of
+/// a piece of a garment with sleeves, `None` for any other.
+fn draped(fabric: &Fabric, bend: Option<[f32; 2]>) -> Fabric {
+    match bend {
+        Some(bend) if fabric.stretch_warp.max(fabric.stretch_weft) > WOVEN_STRETCH => Fabric {
+            stretch_warp: fabric.stretch_warp.min(SLEEVED_STRETCH),
+            stretch_weft: fabric.stretch_weft.min(SLEEVED_STRETCH),
+            bend_warp: fabric.bend_warp.max(bend[0]),
+            bend_weft: fabric.bend_weft.max(bend[1]),
+            ..*fabric
+        },
+        _ => *fabric,
     }
 }
 
-/// Which pieces are part of a garment with a sleeve: a piece on an arm, and every piece that
-/// seams join to one.
-fn sleeved(pieces: &[ClothPiece<'_>], seams: &[ClothSeam]) -> Vec<bool> {
-    let mut sleeved: Vec<bool> = pieces.iter().map(|p| p.on_arm).collect();
+/// The pieces of `from`, and every piece that seams join to one: of a piece on an arm, the
+/// pieces of a garment with a sleeve.
+fn joined(mut from: Vec<bool>, seams: &[ClothSeam]) -> Vec<bool> {
     loop {
         let mut grew = false;
         for seam in seams {
             let (a, b) = (seam.a.piece, seam.b.piece);
-            if let (Some(&x), Some(&y)) = (sleeved.get(a), sleeved.get(b))
+            if let (Some(&x), Some(&y)) = (from.get(a), from.get(b))
                 && x != y
             {
-                (sleeved[a], sleeved[b]) = (true, true);
+                (from[a], from[b]) = (true, true);
                 grew = true;
             }
         }
         if !grew {
-            return sleeved;
+            return from;
         }
     }
+}
+
+/// The pieces at an armhole: the two sides of each seam between a piece on an arm and one that
+/// is not.
+fn armhole_sides(pieces: &[ClothPiece<'_>], seams: &[ClothSeam]) -> Vec<bool> {
+    let mut at = vec![false; pieces.len()];
+    for seam in seams {
+        let (a, b) = (seam.a.piece, seam.b.piece);
+        if let (Some(x), Some(y)) = (pieces.get(a), pieces.get(b))
+            && x.on_arm != y.on_arm
+        {
+            (at[a], at[b]) = (true, true);
+        }
+    }
+    at
 }
 
 /// An elastic's stiffness along its edge, N/m (on the Green strain): a soft knit elastic, about
@@ -413,6 +440,7 @@ impl<'a> ClothPiece<'a> {
             on_arm: piece
                 .placement()
                 .is_some_and(|p| p.point.starts_with("arm-")),
+            on_back: piece.placement().is_some_and(|p| p.point == "torso-back"),
         }
     }
 }
@@ -540,7 +568,16 @@ impl ClothSetup {
         // 1. All vertices in piece order ("global" indices), elements on them.
         let mut globals = Builder::default();
         let mut bases = Vec::with_capacity(pieces.len());
-        let sleeved = sleeved(pieces, seams);
+        let sleeved = joined(pieces.iter().map(|p| p.on_arm).collect(), seams);
+        let folded = |i| {
+            folds
+                .creases
+                .iter()
+                .chain(&folds.bridges)
+                .any(|c| c.piece == i)
+        };
+        let pressed = joined((0..pieces.len()).map(folded).collect(), seams);
+        let armholes = joined(armhole_sides(pieces, seams), seams);
         for (index, piece) in pieces.iter().enumerate() {
             if piece.positions.len() != piece.mesh.vertex_count() {
                 bases.push(None);
@@ -564,7 +601,14 @@ impl ClothSetup {
                 .map(|c| &c.1)
                 .collect();
             let first = globals.triangles.len();
-            globals.add_piece(piece, sleeved[index], &creased, &contacts);
+            let bend = sleeved[index].then_some(if !armholes[index] || pressed[index] {
+                SLEEVED_BEND
+            } else if piece.on_arm || piece.on_back {
+                BACK_BEND
+            } else {
+                ARMHOLE_BEND
+            });
+            globals.add_piece(piece, bend, &creased, &contacts);
             for crease in creases {
                 mark_side(
                     &mut globals.triangles[first..],
@@ -1206,7 +1250,7 @@ impl Builder {
     fn add_piece(
         &mut self,
         piece: &ClothPiece<'_>,
-        sleeved: bool,
+        bend: Option<[f32; 2]>,
         creased: &HashMap<(u32, u32), (f32, f32)>,
         contacts: &[&LayerContact],
     ) {
@@ -1250,7 +1294,7 @@ impl Builder {
         // number below is as it was.
         let added = |t: usize| piece.interfacing.get(t).copied().unwrap_or(Added::NONE);
         // The cloth as it stretches and bends (its mass and contacts stay the fabric's).
-        let mut cloth = draped(fabric, sleeved);
+        let mut cloth = draped(fabric, bend);
         // A piece with a pressed fold keeps its own stretch: with the softer one, the folded layers
         // of a turned hem did not come to rest.
         if !creased.is_empty() {

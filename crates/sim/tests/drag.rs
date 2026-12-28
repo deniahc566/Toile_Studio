@@ -83,6 +83,7 @@ fn piece(mesh: &Mesh, x0: f32, fabric: Fabric, pins: Pins) -> ClothPiece<'_> {
         elastic: Vec::new(),
         interfacing: Vec::new(),
         on_arm: false,
+        on_back: false,
     }
 }
 
