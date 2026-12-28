@@ -42,12 +42,13 @@ CROWN = 0.110
 FRONTS = {
     # A rounded arch that comes down smoothly at the temples.
     "female": [(0, 0.0675), (14, 0.0660), (28, 0.0605), (39, 0.0520), (48, 0.0415), (55, 0.0305)],
-    "male": [(0, 0.0555), (14, 0.0575), (28, 0.0580), (36, 0.0545), (44, 0.0475), (50, 0.0400), (55, 0.0320)],
+    # The temple recedes in one soft curve, into the sideburn.
+    "male": [(0, 0.0525), (12, 0.0550), (24, 0.0620), (34, 0.0665), (42, 0.0635), (49, 0.0520), (55, 0.0390), (60, 0.0250)],
 }
 # Down the temple before the ear: (degrees before the ear's front, height over the ear's middle).
 SIDE_LOCK = {
     "female": [(-10, 0.031), (-5, 0.024), (-1, 0.025), (3, 0.033)],
-    "male": [(-11, 0.026), (-7, 0.012), (-3, 0.001), (1, 0.004), (3, 0.028)],
+    "male": [(-2, 0.018), (1, 0.011), (3, 0.028)],
 }
 OVER_EAR = {"female": 0.0325, "male": 0.0335}
 # Behind the ear down to the nape: (part of the way from the ear's back to the neck's middle
@@ -168,9 +169,14 @@ class Head:
         assert np.all(np.diff(angles) > 0), angles
         az = np.radians(np.linspace(0, 180, 721))
         y = np.interp(np.degrees(az), angles, heights)
+        if kind == "male":
+            # No corner where the straight parts of the line meet.
+            bell = np.exp(-0.5 * (np.arange(-48, 49) / 18.0) ** 2)
+            soft = np.convolve(np.pad(y, 48, mode="edge"), bell / bell.sum(), mode="valid")
+            y += (soft - y) * (1 - smoothstep(58, 70, np.degrees(az)))
         # Not ruled: a little irregular over the face.
         uneven = 1 - smoothstep(40, 55, np.degrees(az))
-        amount, fine, seed = (0.0030, 0.0016, 57) if kind == "male" else (0.0009, 0.0009, 61)
+        amount, fine, seed = (0.0030, 0.0022, 57) if kind == "male" else (0.0009, 0.0009, 61)
         y += amount * uneven * np.interp(np.degrees(az), np.arange(0, 185, 5), noise(37, seed, 0))
         y += fine * uneven * np.interp(np.degrees(az), np.arange(0, 182, 2), noise(91, seed + 1, 0))
         el = np.linspace(-np.pi / 2 + 0.01, np.pi / 2 - 0.01, 600)
@@ -257,7 +263,7 @@ class Flow:
         return np.arctan2(d @ self.e2, d @ self.e1)
 
 
-def cap(head, flow, thickness, ridges, seed, clip, *, thin, rows=40, reach=0.93, fade=0.2, steady=True):
+def cap(head, flow, thickness, ridges, seed, clip, *, thin, margin=lambda d: 0.035, rows=40, reach=0.93, fade=0.2, steady=True):
     """The cap: a grid from the flow's pole, cut along the hairline. `thickness(d, inside)`: how
     far off the scalp it lies. `ridges`: how deep its locks are (a part of the thickness).
     `thin(d)`: how much it thins out, 0 to 1. `fade`: how far inside the hairline the strands
@@ -290,7 +296,10 @@ def cap(head, flow, thickness, ridges, seed, clip, *, thin, rows=40, reach=0.93,
             v = 0.80 - 0.66 * a / np.pi
             # Gently up to the ends' part, so that they are not pressed short, then into them.
             v = v + (0.84 - v) * (1 - smoothstep(fade, 3 * fade, inside))
-            v = v + (1 - v) * (1 - smoothstep(0.0, 1.3 * fade, inside))
+            # Over the face the strands stay whole to nearer the line: sparse ones that stand off
+            # the head show pale against a light ground.
+            near = 1.3 * fade * (1 - 0.55 * smoothstep(0.1, 0.65, d[..., 2]))
+            v = v + (1 - v) * (1 - smoothstep(0.0, near, inside))
         # Toward the single strands at the texture's end: the cap thins out there.
         gone = thin(d)
         if steady:
@@ -305,8 +314,8 @@ def cap(head, flow, thickness, ridges, seed, clip, *, thin, rows=40, reach=0.93,
         m = mesh(p.reshape(-1, 3), np.stack([u, v], -1).reshape(-1, 2), grid_tris(rows, columns))
         pieces.append(m)
     out = join(*pieces)
-    # Cut just outside the hairline: the texture's strands end there, one after the other.
-    cut = lambda q: -(head.inside(unit(q - head.center)) + 0.035)
+    # Cut just outside the hairline (`margin`, radians): the texture's strands end there, one after the other.
+    cut = lambda q: -(head.inside(unit(q - head.center)) + margin(unit(q - head.center)))
     return clip(clip(out, cut), lambda q: 1 - ear_reach(head, q))
 
 
@@ -411,6 +420,46 @@ def strands(head, lines, seed):
         a = base + 2 * (n - 2)
         tris.append((a, a + 1, a + 2))
     return mesh(p, uv, tris)
+
+
+def edge_hairs(head, comb, thickness, count, seed, span, reach, length, width, lift=0.0002):
+    """The hairs that grow along the hairline over the face: each comes out of the skin and runs
+    back the way the hair is combed, its own length, at its own angle, thicker on the skin in
+    some places than in others. `span`: how far to each side (degrees). `reach`: how far
+    (degrees) their ends lie outside the line and inside it. `length`, `width`: the least and
+    the most (degrees, m)."""
+    rng = np.random.default_rng(seed)
+    dense = noise(64, seed + 1, 1)
+    bend = noise(64, seed + 2, 2)
+    lines = []
+    while len(lines) < count:
+        turn = rng.uniform(-span, span)
+        at = (turn + 180) / 360 * 64
+        thick = np.interp(at * 2.3 % 64, np.arange(64), dense, period=64)
+        if rng.uniform() > 0.6 + 0.4 * thick:
+            continue
+        az = np.radians(abs(turn))
+        line = direction(np.radians(turn), np.interp(az, head.line_azimuth, head.line_elevation))
+        back = unit(comb - line * (line @ comb))
+        # Most ends lie close to the line; a few single hairs well outside it.
+        out = np.radians(rng.triangular(-reach[1], 0.0, reach[0]))
+        # Longer in one tuft than in the next.
+        out *= 1.0 + 0.8 * np.interp(at * 3.7 % 64, np.arange(64), bend, period=64)
+        tip = unit(line * np.cos(out) - back * np.sin(out))
+        back = unit(comb - tip * (tip @ comb))
+        side = np.cross(tip, back)
+        angle = np.radians(13 * np.interp(at * 3 % 64, np.arange(64), bend, period=64) + rng.normal(0, 7))
+        curl = np.radians(rng.normal(0, 14))
+        t = np.array([1.0, 0.45, 0.0])  # from the root to the tip
+        long = np.radians(length[0] + (length[1] - length[0]) * rng.uniform() ** 1.6) + max(out, 0.0)
+        way = np.cos(angle + curl * t)[:, None] * back + np.sin(angle + curl * t)[:, None] * side
+        d = unit(np.cos(long * t)[:, None] * tip + np.sin(long * t)[:, None] * way)
+        # On the cap where the hair is, on the skin at the end.
+        over = np.maximum(thickness(d, head.inside(d)), 0.0004)
+        off = lift + over * smoothstep(0.0, 0.5, t) + rng.uniform(0.0, 0.0005) * t
+        off[-1] = 0.0002
+        lines.append((d, rng.uniform(*width), off))
+    return strands(head, lines, seed + 3)
 
 
 def front_strands(head, count, seed, reach, off=0.0011, span=50):
@@ -544,27 +593,36 @@ def short_cut(head, clip):
         up = smoothstep(0.3, 0.9, d[..., 1])
         front = smoothstep(0.2, 0.75, d[..., 2])
         full = 0.0014 + (0.0092 + 0.0058 * front) * up
-        rise = smoothstep(0.0, 0.08 + 0.36 * front, inside) ** (1 + 0.5 * front)
+        rise = smoothstep(0.0, 0.08 + 0.26 * front, inside) ** (1 + 0.3 * front)
+        # The hair over the forehead is brushed up and back: a wave a little behind the line.
+        wave = 0.0085 * front * up * smoothstep(0.05, 0.24, inside) * (1 - smoothstep(0.28, 0.75, inside))
         # Flat on the head well before the fade: nothing stands out over the ears.
         fade = side_fade(d)
         lain = 1 - smoothstep(0.0, 0.3, fade)
         # Two millimetres off the scalp even where it lies flat (the skin came through there),
         # down to nothing at its lower edge: no step, no shadow line.
         flat = 0.0019 * smoothstep(-0.01, 0.06, inside) * (1 - smoothstep(0.45, 0.76, fade))
-        return 0.0004 + flat + full * rise * lain
+        return 0.0004 + flat + (full * rise + wave) * lain
 
     # No cap below the fade. Toward that edge its strands end, one after another, over the
     # stubble that goes on from there.
     low = lambda q: (side_fade(unit(q - head.center)) - 0.76) * 0.05
-    thin = lambda d: smoothstep(0.3, 0.76, side_fade(d))
-    hair = clip(cap(head, flow, thickness, 0.042, 31, clip, rows=38, thin=thin, reach=0.985, fade=0.2, steady=False), low)
-    parts = [hair, front_strands(head, 44, 41, (0.5, 2.8), off=0.0012, span=48)]
+    # Over the face too: the cap ends in single strands, not in an edge.
+    thin = lambda d: np.maximum(
+        smoothstep(0.3, 0.76, side_fade(d)),
+        (1 - smoothstep(-0.01, 0.11, head.inside(d))) * smoothstep(0.1, 0.65, d[..., 2]),
+    )
+    # Over the face the cap stops at the line: its faint ends showed pale against the light,
+    # and the edge is the single hairs'.
+    margin = lambda d: 0.035 - 0.042 * smoothstep(0.1, 0.65, d[..., 2])
+    hair = clip(cap(head, flow, thickness, 0.042, 31, clip, rows=38, thin=thin, margin=margin, reach=0.985, fade=0.2, steady=False), low)
+    parts = [hair, edge_hairs(head, direction(np.pi, np.radians(35)), thickness, 760, 41, 66, (1.3, 3.5), (3.0, 13.0), (0.00008, 0.00028))]
     rng = np.random.default_rng(43)
     # Locks brushed back over the front and the top: the grain of the cut. They lie well inside
     # the outline and the hairline.
     made = 0
     for _ in range(4000):
-        if made == 55:
+        if made == 80:
             break
         beta = rng.uniform(-np.pi, np.pi)
         far = np.linspace(0.3, 3.05, 120)
