@@ -18,6 +18,7 @@ use bytemuck::Pod;
 use glam::Vec3;
 use toile_engine::PieceId;
 use toile_sim::drag::DragPoint;
+use toile_sim::stage::Stage;
 use toile_sim::{
     ClothSetup, ClothState, Contact, Drag, Hinge, KIND_HINGE, KIND_SPRING, KIND_TRIANGLE,
     PieceSlots, SeamSide, SimParams, Spring, Triangle, split_entry,
@@ -451,6 +452,7 @@ fn write_setup(w: &mut Writer, s: &ClothSetup) {
     for side in &s.seam_sides {
         w.u32(side.seam).list(&side.slots).list(&side.along);
     }
+    w.list(&s.stage.pairs).list(&s.stage.points);
 }
 
 fn read_setup(r: &mut Reader<'_>) -> Result<ClothSetup, WireError> {
@@ -489,6 +491,10 @@ fn read_setup(r: &mut Reader<'_>) -> Result<ClothSetup, WireError> {
             along: r.list()?,
         });
     }
+    let stage = Stage {
+        pairs: r.list()?,
+        points: r.list()?,
+    };
     let setup = ClothSetup {
         positions,
         pattern,
@@ -506,6 +512,7 @@ fn read_setup(r: &mut Reader<'_>) -> Result<ClothSetup, WireError> {
         adjacency,
         pieces,
         collide,
+        stage,
         // Only the page draws the cloth; the worker sends the solver's positions.
         lifts: Vec::new(),
         covers: Vec::new(),
@@ -541,6 +548,12 @@ fn check_setup(s: &ClothSetup) -> Result<(), WireError> {
         return wrong("adjacency");
     }
     let slot = |v: u32| (v as usize) < n;
+    let piece = |p: u32| (p as usize) < s.pieces.len();
+    if !(s.stage.pairs.iter().all(|p| p.iter().all(|&p| piece(p)))
+        && (s.stage.points.iter()).all(|p| slot(p.slot) && p.triangle.iter().all(|&v| slot(v))))
+    {
+        return wrong("stage");
+    }
     if !s
         .triangles
         .iter()

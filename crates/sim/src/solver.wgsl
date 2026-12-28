@@ -47,6 +47,12 @@ struct Params {
     bounds_at: u32,
     candidates_at: u32,
     boxes_at: u32,
+    // The staged drape (v2 ticket 47, collide.rs): its pairs and its points, and where they are
+    // in `shape`; 0 for a cloth without one.
+    stage_pairs: u32,
+    stage_pairs_at: u32,
+    stage_points: u32,
+    stage_points_at: u32,
 }
 
 // The slots of one colour (one per colour, at a dynamic offset).
@@ -191,6 +197,9 @@ override COLLIDE: bool = true;
 // The cloth has creases or layer contacts (v2 ticket 23): `solve` and `element_energy` run their
 // code (fold.rs). False by default: a cloth without them runs the same kernels as before.
 override FOLDS: bool = false;
+// The staged drape (v2 ticket 47): `find_contacts` of the frames before the upper layers are
+// laid, with no contacts between the two pieces of a pair.
+override STAGING: bool = false;
 // fold.rs `REACH`: beyond this many radians from the fold angle a crease's force stops growing.
 const FOLD_REACH: f32 = 0.5;
 // fold.rs `SLIDE`: how far beside its point a layer contact still acts, m.
@@ -1758,6 +1767,24 @@ fn neighbours(a: RestPoint, b: RestPoint, reach: f32) -> bool {
     return false;
 }
 
+// collide.rs `Collision::staged`.
+fn staged(a: u32, b: u32) -> bool {
+    if params.stage_pairs == 0u {
+        return false;
+    }
+    let pa = piece_of(a);
+    let pb = piece_of(b);
+    let one = pa | (pb << 16u);
+    let other = pb | (pa << 16u);
+    for (var k = 0u; k < params.stage_pairs; k++) {
+        let p = shape[params.stage_pairs_at + k];
+        if p == one || p == other {
+            return true;
+        }
+    }
+    return false;
+}
+
 // collide.rs `Scene::layer_side`: 1 or −1, 0 for none.
 fn layer_side(a: u32, b: u32, x: vec3<f32>, n: vec3<f32>) -> f32 {
     let la = layer_of(a);
@@ -1806,6 +1833,7 @@ struct Points {
     span1: vec3<f32>,
     at: vec3<f32>,
     along_gap: bool,
+    face: bool,
 }
 
 // collide.rs `within`.
@@ -1842,7 +1870,16 @@ fn contact_tail(c: Points, margin: f32) -> Found {
         return out;
     }
     let f = f0 / sqrt(ff);
-    let side = layer_side(c.side_a.x, c.side_b.x, c.at, f);
+    // v2 ticket 47: a staged pair does not collide yet, and after the lay only its face
+    // contacts take the layers' side.
+    let between = staged(c.side_a.x, c.side_b.x);
+    if between && STAGING {
+        return out;
+    }
+    var side = 0.0;
+    if c.face || !between {
+        side = layer_side(c.side_a.x, c.side_b.x, c.at, f);
+    }
     var n: vec3<f32>;
     if side != 0.0 {
         n = f * side;
@@ -1890,7 +1927,8 @@ fn vertex_triangle(p: u32, t: u32, margin: f32) -> Found {
     }
     let wa = 1.0 - near.v - near.w;
     return contact_tail(Points(vec4<u32>(p, v.x, v.y, v.z), vec4<f32>(1.0, -wa, -near.v, -near.w), g, dot(g, g),
-        vec3<u32>(p, p, p), vec2<f32>(0.0, 0.0), v.xyz, vec2<f32>(near.v, near.w), ab, ac, x, near.region != 0u), margin);
+        vec3<u32>(p, p, p), vec2<f32>(0.0, 0.0), v.xyz, vec2<f32>(near.v, near.w), ab, ac, x, near.region != 0u,
+        near.region == 0u), margin);
 }
 
 // collide.rs `Scene::edge_edge`: the two edges in a fixed order.
@@ -1932,7 +1970,7 @@ fn edge_edge(ea: u32, eb: u32, fa: u32, fb: u32, margin: f32) -> Found {
     let g = (p1 + d1 * s) - (p2 + d2 * t);
     return contact_tail(Points(vec4<u32>(e.x, e.y, f.x, f.y), vec4<f32>(1.0 - s, s, -(1.0 - t), -t), g, dot(g, g),
         vec3<u32>(e.x, e.y, e.x), vec2<f32>(s, 0.0), vec3<u32>(f.x, f.y, f.x), vec2<f32>(t, 0.0), d1, d2, p1 + d1 * s,
-        false), margin);
+        false, false), margin);
 }
 
 // The list being made (collide.rs `Finder`), per thread of `find_contacts`.
@@ -2160,4 +2198,36 @@ fn snapshot(@builtin(global_invocation_id) id: vec3<u32>) {
         return;
     }
     collisions[params.snapshot_at + i] = bitcast<vec4<u32>>(positions[i]);
+}
+
+// The upper layers of the staged drape laid on their pieces (v2 ticket 47, cpu.rs `lay` and
+// stage.rs `lay_at`), once, after `snapshot`: every point from the positions before the lay, and
+// every velocity zeroed.
+@compute @workgroup_size(WORKGROUP)
+fn lay_stage(@builtin(global_invocation_id) id: vec3<u32>) {
+    let i = id.x;
+    if i < params.count {
+        slots[i].velocity = vec4<f32>(0.0, 0.0, 0.0, slots[i].velocity.w);
+    }
+    if i >= params.stage_points {
+        return;
+    }
+    let at = params.stage_points_at + 8u * i;
+    let slot = shape[at];
+    let a = bitcast<vec4<f32>>(collisions[params.snapshot_at + shape[at + 1u]]).xyz;
+    let b = bitcast<vec4<f32>>(collisions[params.snapshot_at + shape[at + 2u]]).xyz;
+    let c = bitcast<vec4<f32>>(collisions[params.snapshot_at + shape[at + 3u]]).xyz;
+    let wb = bitcast<f32>(shape[at + 4u]);
+    let wc = bitcast<f32>(shape[at + 5u]);
+    let lift = bitcast<f32>(shape[at + 6u]);
+    let q = a + (b - a) * wb + (c - a) * wc;
+    var n = cross3(b - a, c - a);
+    let nn = dot(n, n);
+    if nn > 0.0 {
+        n = n / sqrt(nn);
+    }
+    if dot(n, obstacle(q).xyz) < 0.0 {
+        n = -n;
+    }
+    positions[slot] = vec4<f32>(q + n * lift, 1.0);
 }

@@ -68,10 +68,11 @@ use crate::energy::{
     spring_force, spring_gap,
 };
 use crate::gpu::Motion;
-use crate::params::{Marks, SimParams};
+use crate::params::{Marks, REST_MAX_SPEED, SimParams};
 use crate::remesh::ClothState;
 use crate::setup::{ClothSetup, KIND_HINGE, KIND_SPRING, KIND_TRIANGLE, Spring, split_entry};
 use crate::sew::seam_ramp;
+use crate::stage::{self, STAGE_FRAMES};
 
 /// The partial sums of the energy check (ticket 42): the threads of `limit_energy`'s one
 /// workgroup on the GPU.
@@ -102,6 +103,9 @@ pub struct CpuSolver {
     /// The cloth's contacts with itself in the step and the broad phase's data (ticket 46, made
     /// with the solver), if it collides with itself.
     contacts: Option<ClothContacts>,
+    /// The frames before the upper layers are laid (v2 ticket 47, [`crate::stage`]); 0 once they
+    /// are, and for a cloth without a stage.
+    stage: u32,
 }
 
 impl CpuSolver {
@@ -112,7 +116,12 @@ impl CpuSolver {
 
     /// The solver at the setup's first positions, with the broad phase's data made already.
     fn start(setup: ClothSetup, params: SimParams, collision: Option<Arc<Collision>>) -> Self {
+        let stage = match &collision {
+            Some(c) if setup.body.is_some() && !c.stage_points.is_empty() => STAGE_FRAMES,
+            _ => 0,
+        };
         Self {
+            stage,
             contacts: collision.map(|c| ClothContacts::new(&setup, c)),
             x: setup.positions.clone(),
             v: vec![Vec3::ZERO; setup.vertex_count()],
@@ -144,6 +153,14 @@ impl CpuSolver {
         self.marks = Marks::new(&state.positions);
         self.frames = 0;
         self.excess = 0.0;
+        // A cloth that goes on from a drape has its layers where they are.
+        self.stage = 0;
+    }
+
+    /// True until the upper layers are laid on their pieces (v2 ticket 47): the cloth is not at
+    /// rest before that.
+    pub fn staging(&self) -> bool {
+        self.stage > 0
     }
 
     /// The state now (positions, velocities, seams).
@@ -176,11 +193,12 @@ impl CpuSolver {
     /// A reading of the cloth's motion for the rest rule ([`crate::gpu::RestWatch`]). It sets the
     /// marks that the cloth has left again, so each reading goes to the watch.
     pub fn motion(&mut self) -> Motion {
+        let moved = self.marks.measure(&self.x);
         Motion {
             frame: self.frames,
             rms_speed: self.rms_speed(),
             max_speed: self.max_speed(),
-            moved: self.marks.measure(&self.x),
+            moved: if self.staging() { [f32::MAX; 2] } else { moved },
         }
     }
 
@@ -218,6 +236,28 @@ impl CpuSolver {
             self.step(self.params.step());
         }
         self.frames += 1;
+        if self.stage > 0 {
+            self.stage -= 1;
+            if self.stage == 0 {
+                self.lay();
+            }
+        }
+    }
+
+    /// Lays the upper layers of the staged drape on their pieces (v2 ticket 47): every point from
+    /// the positions before the lay, and every velocity zeroed. `lay_stage` in `solver.wgsl`.
+    fn lay(&mut self) {
+        let (Some(contacts), Some(body)) = (&self.contacts, &self.setup.body) else {
+            return;
+        };
+        let before = self.x.clone();
+        for &[slot, a, b, c, wb, wc, lift, _] in &contacts.collision.stage_points {
+            let corners = [a, b, c].map(|s| before[s as usize]);
+            let weights = [wb, wc].map(f32::from_bits);
+            let out = |q| body.obstacle(q).truncate();
+            self.x[slot as usize] = stage::lay_at(corners, weights, f32::from_bits(lift), out);
+        }
+        self.v.fill(Vec3::ZERO);
     }
 
     /// Puts pinned slots at other places, as [`crate::gpu::GpuCloth::move_slots`] does.
@@ -233,6 +273,7 @@ impl CpuSolver {
     /// Nothing if the cloth does not collide with itself.
     fn find_contacts(&mut self) {
         if let Some(contacts) = &mut self.contacts {
+            contacts.staging = self.stage > 0;
             contacts.detect(&self.setup, &self.x, &self.v, self.params.frame_time);
         }
     }
@@ -508,9 +549,15 @@ impl CpuSolver {
         }
     }
 
-    /// The fastest vertex, m/s.
+    /// The fastest vertex, m/s; while the drape is staged ([`CpuSolver::staging`]), at least
+    /// [`REST_MAX_SPEED`], so that no rest rule takes the cloth before its layers are laid.
     pub fn max_speed(&self) -> f32 {
-        self.v.iter().map(|v| v.length()).fold(0.0, f32::max)
+        let fastest = self.v.iter().map(|v| v.length()).fold(0.0, f32::max);
+        if self.staging() {
+            fastest.max(REST_MAX_SPEED)
+        } else {
+            fastest
+        }
     }
 
     /// The elastic energy (membrane, bending and seams at their stiffness now), J.

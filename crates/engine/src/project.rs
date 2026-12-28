@@ -76,6 +76,10 @@ pub(crate) struct Project {
     /// saved).
     #[serde(skip)]
     pub(crate) smoothed: f64,
+    /// The pieces whose flip the user has set by hand since the project was opened (laid.rs):
+    /// they keep it. Not saved.
+    #[serde(skip)]
+    pub(crate) hand_flipped: std::collections::BTreeSet<PieceId>,
 }
 
 impl Project {
@@ -100,6 +104,7 @@ impl Project {
             shown: None,
             lost_seams: 0,
             smoothed: 0.0,
+            hand_flipped: Default::default(),
         }
     }
 
@@ -142,6 +147,8 @@ impl Project {
         let graded = self.pieces.iter().any(|p| p.size_count() > 0);
         let watched = (!is_design_command && self.has_live_designs())
             .then(|| (self.pieces.clone(), self.seams.clone()));
+        // A facing laid over the piece it is sewn to is flipped in the same step (laid.rs).
+        let laid = self.before_laying(&command);
         let label = match command {
             Command::RenameProject { name } => self.rename(&name),
             Command::AddPiece { points, name } => self.add_piece(&points, &name, ids).map(Some),
@@ -274,6 +281,9 @@ impl Project {
         // of a deleted piece, and the colorways follow the pieces (print.rs, colorway.rs).
         if label.is_some() {
             self.remove_broken_seams();
+            if let Some(laid) = &laid {
+                self.flip_laid(laid);
+            }
             self.follow_design_edits(
                 watched
                     .as_ref()

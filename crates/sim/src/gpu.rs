@@ -79,10 +79,11 @@ use crate::collide::{BOUNDS, CANDIDATES, Collision, LIST};
 use crate::drag::{Drag, MAX_POINTS};
 use crate::drawn::Drawn;
 use crate::energy::energy_slack;
-use crate::params::{REST_TIME, STILL_REACH, STILL_TIME, SimParams, is_calm};
+use crate::params::{REST_MAX_SPEED, REST_TIME, STILL_REACH, STILL_TIME, SimParams, is_calm};
 use crate::remesh::ClothState;
 use crate::setup::{ClothSetup, Contact, Spring};
 use crate::sew::seam_ramp;
+use crate::stage::STAGE_FRAMES;
 
 /// The WGSL source of the solver.
 pub const SHADER: &str = include_str!(concat!(env!("OUT_DIR"), "/solver.wgsl"));
@@ -152,6 +153,12 @@ pub struct ParamsUniform {
     pub bounds_at: u32,
     pub candidates_at: u32,
     pub boxes_at: u32,
+    /// The staged drape (v2 ticket 47, [`Collision::stage_pairs`] and
+    /// [`Collision::stage_points`]): their counts and where they are in `shape`.
+    pub stage_pairs: u32,
+    pub stage_pairs_at: u32,
+    pub stage_points: u32,
+    pub stage_points_at: u32,
 }
 
 impl ParamsUniform {
@@ -175,7 +182,22 @@ impl ParamsUniform {
             ..Self::zeroed()
         };
         if let Some(c) = collision {
-            let [_, seams, flags, patches, slots, triangles, links, regions] = c.starts();
+            let [
+                _,
+                seams,
+                flags,
+                patches,
+                slots,
+                triangles,
+                links,
+                regions,
+                pairs,
+                points,
+            ] = c.starts();
+            uniform.stage_pairs = c.stage_pairs.len() as u32;
+            uniform.stage_pairs_at = pairs;
+            uniform.stage_points = c.stage_points.len() as u32;
+            uniform.stage_points_at = points;
             let layout = CollisionsLayout::new(setup, c);
             uniform.seams_at = seams;
             uniform.flags_at = flags;
@@ -399,6 +421,9 @@ pub struct ClothPipelines {
     pairs: Kernel,
     find: Kernel,
     snapshot: Kernel,
+    /// The staged drape (v2 ticket 47): `find` without the contacts of its pairs, and the lay.
+    find_staging: Kernel,
+    lay: Kernel,
     /// `predict`, `solve` and `update` without the code of the cloth's contacts (`COLLIDE` false
     /// in the shader; ticket 46), for a cloth that does not collide with itself. Their layouts are
     /// those of the kernels with it, so the same bind groups serve both.
@@ -633,7 +658,14 @@ impl ClothPipelines {
         let predict = kernel("predict", &PREDICT);
         let solve = kernel("solve", &SOLVE);
         let update = kernel("update", &UPDATE);
+        let find = kernel("find_contacts", &FIND_CONTACTS);
+        let find_staging = Kernel {
+            pipeline: pipeline("find_contacts", &find.layout, &[("STAGING", 1.0)]),
+            ..find.clone()
+        };
         Ok(Self {
+            find_staging,
+            lay: kernel("lay_stage", &LAY_STAGE),
             predict_alone: alone("predict", &predict),
             solve_alone: alone("solve", &solve),
             update_alone: alone("update", &update),
@@ -647,7 +679,7 @@ impl ClothPipelines {
             motion: kernel("measure_motion", &MOTION),
             bounds: kernel("patch_bounds", &PATCH_BOUNDS),
             pairs: kernel("patch_pairs", &PATCH_PAIRS),
-            find: kernel("find_contacts", &FIND_CONTACTS),
+            find,
             snapshot: kernel("snapshot", &SNAPSHOT),
             folds: Arc::default(),
             lift: Arc::default(),
@@ -729,6 +761,7 @@ pub const PATCH_BOUNDS: [u32; 6] = [0, 2, 3, 6, COLLISIONS_BINDING, SHAPE_BINDIN
 pub const PATCH_PAIRS: [u32; 3] = [0, COLLISIONS_BINDING, SHAPE_BINDING];
 pub const FIND_CONTACTS: [u32; 9] = [0, 2, 5, 6, 10, 11, 12, COLLISIONS_BINDING, SHAPE_BINDING];
 pub const SNAPSHOT: [u32; 3] = [0, 2, COLLISIONS_BINDING];
+pub const LAY_STAGE: [u32; 7] = [0, 2, 3, 10, 11, COLLISIONS_BINDING, SHAPE_BINDING];
 
 /// One reading of the cloth's motion (at the end of a frame).
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -936,6 +969,11 @@ pub struct GpuCloth {
     pairs_group: wgpu::BindGroup,
     find_group: wgpu::BindGroup,
     snapshot_group: wgpu::BindGroup,
+    lay_group: wgpu::BindGroup,
+    /// The frames of the staged drape of this cloth (v2 ticket 47; 0: it has none), and the
+    /// frame count at which its upper layers are laid since the last start (0: they are).
+    stage_frames: u64,
+    staged_until: u64,
     patches: u32,
     /// The dynamic offset of each colour's range.
     range_offsets: Vec<u32>,
@@ -996,6 +1034,12 @@ impl GpuCloth {
         let shape = collision.as_ref().map(Collision::words).unwrap_or_default();
         let patches = collision.as_ref().map_or(0, |c| c.patch_count() as u32);
         let limits = device.limits();
+        let stage_frames = match &collision {
+            Some(c) if setup.body.is_some() && !c.stage_points.is_empty() => {
+                u64::from(STAGE_FRAMES)
+            }
+            _ => 0,
+        };
         let largest = [
             count * std::mem::size_of::<SlotState>(),
             setup.adjacency.len() * 4,
@@ -1228,6 +1272,7 @@ impl GpuCloth {
         let pairs_group = group(&pipelines.pairs);
         let find_group = group(&pipelines.find);
         let snapshot_group = group(&pipelines.snapshot);
+        let lay_group = group(&pipelines.lay);
 
         let drawn = (!setup.lifts.is_empty()).then(|| {
             let lift = pipelines.lift_pipeline(device);
@@ -1266,6 +1311,9 @@ impl GpuCloth {
             pairs_group,
             find_group,
             snapshot_group,
+            lay_group,
+            stage_frames,
+            staged_until: stage_frames,
             patches,
             range_offsets,
             frames: 0,
@@ -1394,7 +1442,8 @@ impl GpuCloth {
             Some(f) => (&f.solve_alone, &f.elements),
             None => (solve, &pipelines.elements),
         };
-        for _ in 0..frames {
+        for k in 0..u64::from(frames) {
+            let frame = self.frames + k;
             if patches > 0 {
                 // The cloth's contacts with itself where the frame starts (ticket 46).
                 pass.set_pipeline(&pipelines.bounds.pipeline);
@@ -1403,7 +1452,11 @@ impl GpuCloth {
                 pass.set_pipeline(&pipelines.pairs.pipeline);
                 pass.set_bind_group(0, &self.pairs_group, &[]);
                 pass.dispatch_workgroups(patches.div_ceil(WORKGROUP), 1, 1);
-                pass.set_pipeline(&pipelines.find.pipeline);
+                let find = match frame < self.staged_until {
+                    true => &pipelines.find_staging,
+                    false => &pipelines.find,
+                };
+                pass.set_pipeline(&find.pipeline);
                 pass.set_bind_group(0, &self.find_group, &[]);
                 pass.dispatch_workgroups(groups, 1, 1);
             }
@@ -1444,6 +1497,15 @@ impl GpuCloth {
                     pass.dispatch_workgroups(springs.div_ceil(WORKGROUP), 1, 1);
                 }
             }
+            // The staged drape: the upper layers are laid at the end of its last frame.
+            if frame + 1 == self.staged_until {
+                pass.set_pipeline(&pipelines.snapshot.pipeline);
+                pass.set_bind_group(0, &self.snapshot_group, &[]);
+                pass.dispatch_workgroups(groups, 1, 1);
+                pass.set_pipeline(&pipelines.lay.pipeline);
+                pass.set_bind_group(0, &self.lay_group, &[]);
+                pass.dispatch_workgroups(groups, 1, 1);
+            }
         }
         let normals = self
             .folds
@@ -1471,6 +1533,11 @@ impl GpuCloth {
         }
         let [[energy, mass, fastest, _], _, [near, wide, ..]]: [[f32; 4]; 3] =
             bytemuck::pod_read_unaligned(&bytes[..MOTION_BYTES as usize]);
+        // Before the staged drape is laid the cloth is not at rest (cpu.rs `max_speed`,
+        // `motion`).
+        let staging = frame < self.staged_until;
+        let max_speed = fastest.max(0.0).sqrt();
+        let moved = [near.max(0.0).sqrt(), wide.max(0.0).sqrt()];
         Some(Motion {
             frame,
             rms_speed: if mass > 0.0 {
@@ -1478,8 +1545,12 @@ impl GpuCloth {
             } else {
                 0.0
             },
-            max_speed: fastest.max(0.0).sqrt(),
-            moved: [near.max(0.0).sqrt(), wide.max(0.0).sqrt()],
+            max_speed: if staging {
+                max_speed.max(REST_MAX_SPEED)
+            } else {
+                max_speed
+            },
+            moved: if staging { [f32::MAX; 2] } else { moved },
         })
     }
 
@@ -1508,6 +1579,13 @@ impl GpuCloth {
     /// Back to the first positions, at rest (and the normals of that shape). A drag stays.
     pub fn reset(&mut self, device: &wgpu::Device, queue: &wgpu::Queue) {
         self.set_state(device, queue, &ClothState::first(&self.setup));
+        self.staged_until = self.stage_frames;
+    }
+
+    /// True until the upper layers are laid on their pieces (v2 ticket 47): the cloth is not at
+    /// rest before that.
+    pub fn staging(&self) -> bool {
+        self.frames < self.staged_until
     }
 
     /// Starts from `state` (ticket 19: the cloth's state before a re-mesh, [`crate::carry_state`])
@@ -1545,6 +1623,8 @@ impl GpuCloth {
             bytemuck::cast_slice(&marks_start(&state.positions)),
         );
         self.frames = 0;
+        // A cloth that goes on from a drape has its layers where they are.
+        self.staged_until = 0;
         self.epoch += 1;
         let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
             label: Some("cloth state"),
@@ -1763,6 +1843,7 @@ mod tests {
             ("patch_pairs", &PATCH_PAIRS[..]),
             ("find_contacts", &FIND_CONTACTS[..]),
             ("snapshot", &SNAPSHOT[..]),
+            ("lay_stage", &LAY_STAGE[..]),
         ] {
             let index = module
                 .entry_points

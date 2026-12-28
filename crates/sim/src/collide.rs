@@ -130,7 +130,7 @@ pub const EDGE_END: f32 = 0.05;
 /// no direction.
 pub const TINY: f32 = 1.0e-12;
 /// The parts of [`Collision::words`].
-pub const SHAPE_PARTS: usize = 8;
+pub const SHAPE_PARTS: usize = 10;
 /// The `vec4`s of a slot's list in the GPU buffer: the count, then 3 per contact.
 pub const LIST: usize = 1 + 3 * MAX_CONTACTS;
 /// The `vec4`s of a patch's candidates: the count, then 4 per `vec4`.
@@ -174,6 +174,12 @@ pub struct Collision {
     pub links: Vec<u32>,
     /// The largest reach of a contact, metres ([`REACH`] times the largest contact distance).
     pub reach: f32,
+    /// The pairs of the staged drape (v2 ticket 47, [`crate::stage`]): the lower piece in the
+    /// upper 16 bits, the upper one in the lower 16.
+    pub stage_pairs: Vec<u32>,
+    /// Its points: the slot, the three slots of the lower triangle, the weights of the second and
+    /// third corner, the lift along its normal (m), all f32 as bits, and 0.
+    pub stage_points: Vec<[u32; 8]>,
 }
 
 impl Collision {
@@ -291,6 +297,8 @@ impl Collision {
             patch_regions,
             links,
             reach: REACH * (radius + radius),
+            stage_pairs: stage_pairs(setup),
+            stage_points: stage_points(setup),
         })
     }
 
@@ -316,6 +324,8 @@ impl Collision {
             &self.patch_triangles,
             &self.links,
             &self.patch_regions,
+            &self.stage_pairs,
+            bytemuck::cast_slice(&self.stage_points),
         ]
     }
 
@@ -338,6 +348,17 @@ impl Collision {
 
     fn piece(&self, slot: u32) -> u32 {
         self.slots[slot as usize][2] & 0xfff
+    }
+
+    /// True if `a` and `b` are of the two pieces of a pair of the staged drape (`staged` in
+    /// `solver.wgsl`).
+    fn staged(&self, a: u32, b: u32) -> bool {
+        if self.stage_pairs.is_empty() {
+            return false;
+        }
+        let (pa, pb) = (self.piece(a), self.piece(b));
+        let (one, other) = (pa | (pb << 16), pb | (pa << 16));
+        self.stage_pairs.iter().any(|&p| p == one || p == other)
     }
 
     fn layer(&self, slot: u32) -> u32 {
@@ -397,6 +418,34 @@ const _: () = assert!(
 );
 
 /// The piece (its index in `setup.pieces`) of each slot.
+/// The pairs of the setup's stage whose upper piece is not held.
+fn stage_pairs(setup: &ClothSetup) -> Vec<u32> {
+    let held = setup.held_slots();
+    (setup.stage.pairs.iter())
+        .filter(|[upper, _]| {
+            let slots = &setup.pieces[*upper as usize].slots;
+            slots.iter().any(|&s| !held[s as usize])
+        })
+        .map(|&[upper, lower]| upper | (lower << 16))
+        .collect()
+}
+
+/// The points of the setup's stage that are not held, their lift from the contact distance of
+/// their two sides.
+fn stage_points(setup: &ClothSetup) -> Vec<[u32; 8]> {
+    let held = setup.held_slots();
+    (setup.stage.points.iter())
+        .filter(|p| !held[p.slot as usize])
+        .map(|p| {
+            let [a, b, c] = p.triangle;
+            let radius = |s: u32| setup.contacts[s as usize].radius;
+            let lift = crate::stage::LIFT * (radius(p.slot) + radius(a)) * p.blend;
+            let [wb, wc] = p.weights.map(f32::to_bits);
+            [p.slot, a, b, c, wb, wc, lift.to_bits(), 0]
+        })
+        .collect()
+}
+
 fn piece_of_slots(setup: &ClothSetup) -> Vec<u32> {
     let mut piece = vec![0u32; setup.vertex_count()];
     for (index, p) in setup.pieces.iter().enumerate() {
@@ -765,6 +814,8 @@ pub struct ClothContacts {
     active: Vec<u32>,
     /// The positions at the start of the iteration (see the module docs).
     pub snapshot: Vec<Vec3>,
+    /// The staged drape's pairs do not collide yet (v2 ticket 47).
+    pub(crate) staging: bool,
     /// The search's buffers, kept from frame to frame.
     search: Search,
 }
@@ -780,6 +831,8 @@ pub struct Contacts<'a> {
 
 /// What the narrow phase needs of the cloth where a frame starts.
 struct Scene<'a> {
+    /// The staged drape's pairs do not collide yet (v2 ticket 47).
+    staging: bool,
     setup: &'a ClothSetup,
     collision: &'a Collision,
     x: &'a [Vec3],
@@ -808,6 +861,7 @@ impl ClothContacts {
             contacts: vec![ClothContact::zeroed(); slots * MAX_CONTACTS],
             active: Vec::new(),
             snapshot: setup.positions.clone(),
+            staging: false,
             search: Search::new(setup.triangles.len()),
             collision,
         }
@@ -827,6 +881,7 @@ impl ClothContacts {
     pub fn detect(&mut self, setup: &ClothSetup, x: &[Vec3], v: &[Vec3], frame: f32) {
         self.bound(setup, x, v, frame);
         let scene = Scene {
+            staging: self.staging,
             setup,
             collision: &self.collision,
             x,
@@ -864,6 +919,7 @@ impl ClothContacts {
     pub fn detect_by_slot(&mut self, setup: &ClothSetup, x: &[Vec3], v: &[Vec3], frame: f32) {
         self.bound(setup, x, v, frame);
         let scene = Scene {
+            staging: self.staging,
             setup,
             collision: &self.collision,
             x,
@@ -1139,6 +1195,8 @@ struct Points {
     span: [Vec3; 2],
     at: Vec3,
     along_gap: bool,
+    /// A vertex over the face of a triangle: the one contact that takes the layers' side.
+    face: bool,
 }
 
 /// True if a gap of square `gg` is within `reach` and `margin` (`within` in `solver.wgsl`).
@@ -1317,6 +1375,7 @@ impl Scene<'_> {
                 span: [ab, ac],
                 at: x,
                 along_gap: region != 0,
+                face: region == 0,
             },
             margin,
         )
@@ -1365,6 +1424,7 @@ impl Scene<'_> {
                 span: [d1, d2],
                 at: p1 + d1 * s,
                 along_gap: false,
+                face: false,
             },
             margin,
         )
@@ -1392,7 +1452,14 @@ impl Scene<'_> {
             return None;
         }
         let f = f / ff.sqrt();
-        let n = match self.layer_side(va[0], vb[0], c.at, f) {
+        // v2 ticket 47: a staged pair does not collide yet, and after the lay only its face
+        // contacts take the layers' side.
+        let staged = self.collision.staged(va[0], vb[0]);
+        if staged && self.staging {
+            return None;
+        }
+        let side = (c.face || !staged).then(|| self.layer_side(va[0], vb[0], c.at, f));
+        let n = match side.flatten() {
             Some(side) => f * side,
             None if !c.along_gap => orient(f, c.g),
             None => {

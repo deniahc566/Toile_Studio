@@ -513,6 +513,9 @@ pub struct ClothSetup {
     /// The solvers make the broad phase's data ([`crate::collide::Collision::new`]) where they
     /// run.
     pub collide: bool,
+    /// The upper layers that the drape lays on their pieces after it has begun (v2 ticket 47),
+    /// run only where the cloth collides with itself and has a body.
+    pub stage: crate::stage::Stage,
     /// How far each slot is drawn out from where the solver has it, m ([`crate::fold::DRAWN_GAP`]);
     /// empty (every other cloth): drawn where it is.
     pub lifts: Vec<Vec3>,
@@ -736,6 +739,7 @@ impl ClothSetup {
             colors: ranges,
             adjacency: Vec::new(),
             collide: false,
+            stage: Default::default(),
             lifts,
             covers: Vec::new(),
             pieces: globals
@@ -748,6 +752,7 @@ impl ClothSetup {
                 .collect(),
         };
         setup.adjacency = adjacency(count, &setup.triangles, &setup.hinges, &setup.springs);
+        setup.stage = crate::stage::Stage::new(pieces, seams, folds, &setup.pieces);
         setup
     }
 
