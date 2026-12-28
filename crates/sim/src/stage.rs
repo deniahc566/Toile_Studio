@@ -140,8 +140,12 @@ impl Stage {
         let mut stage = Stage::default();
         let slots_of = |i: usize| built.iter().position(|b| b.piece == pieces[i].piece);
         let mut laid = vec![false; built.iter().map(|b| b.slots.len()).sum()];
+        // The pieces under, the highest first: a point over two of them is laid on the nearer.
+        let mut unders: Vec<usize> = (0..pieces.len()).collect();
+        unders.sort_by_key(|&i| std::cmp::Reverse(pieces[i].layer));
         for (upper, above) in pieces.iter().enumerate() {
-            for (lower, below) in pieces.iter().enumerate() {
+            for &lower in &unders {
+                let below = &pieces[lower];
                 if above.layer <= below.layer || above.placed_on != below.placed_on {
                     continue;
                 }

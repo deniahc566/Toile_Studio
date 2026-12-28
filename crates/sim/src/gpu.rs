@@ -54,6 +54,10 @@
 //! mapped without waiting ([`GpuCloth::motion`] picks it up in a later frame; one read in
 //! flight). Nothing else comes back from the GPU in a frame.
 //!
+//! **A staged drape** (v2 ticket 47, [`crate::stage`]): in its first frames `find_contacts` is the
+//! one made with `STAGING` (no contacts between the pieces of a pair), and at the end of the last of
+//! them `snapshot` and `lay_stage` run once for each layer of a chain (cpu.rs `lay`).
+//!
 //! **A drag** (tickets 17 and 34, [`Drag`]): [`GpuCloth::set_drag`] writes the drag uniform (the
 //! held slots with their targets and stiffness, and the reach of their springs) when the pointer
 //! moves; `solve` looks for its slot among the held ones and adds their springs to its block. The
@@ -421,8 +425,9 @@ pub struct ClothPipelines {
     pairs: Kernel,
     find: Kernel,
     snapshot: Kernel,
-    /// The staged drape (v2 ticket 47): `find` without the contacts of its pairs, and the lay.
-    find_staging: Kernel,
+    /// The staged drape (v2 ticket 47): the lay, and `find` without the contacts of its pairs,
+    /// made for the first cloth with a stage.
+    find_staging: Arc<Mutex<Option<wgpu::ComputePipeline>>>,
     lay: Kernel,
     /// `predict`, `solve` and `update` without the code of the cloth's contacts (`COLLIDE` false
     /// in the shader; ticket 46), for a cloth that does not collide with itself. Their layouts are
@@ -659,12 +664,8 @@ impl ClothPipelines {
         let solve = kernel("solve", &SOLVE);
         let update = kernel("update", &UPDATE);
         let find = kernel("find_contacts", &FIND_CONTACTS);
-        let find_staging = Kernel {
-            pipeline: pipeline("find_contacts", &find.layout, &[("STAGING", 1.0)]),
-            ..find.clone()
-        };
         Ok(Self {
-            find_staging,
+            find_staging: Arc::default(),
             lay: kernel("lay_stage", &LAY_STAGE),
             predict_alone: alone("predict", &predict),
             solve_alone: alone("solve", &solve),
@@ -710,6 +711,22 @@ impl ClothPipelines {
     fn lift_pipeline(&self, device: &wgpu::Device) -> wgpu::ComputePipeline {
         lock(&self.lift)
             .get_or_insert_with(|| crate::drawn::pipeline(device))
+            .clone()
+    }
+
+    /// `find_contacts` without the contacts of the pairs of the stage (v2 ticket 47).
+    fn staging_pipeline(&self, device: &wgpu::Device) -> wgpu::ComputePipeline {
+        lock(&self.find_staging)
+            .get_or_insert_with(|| {
+                let staging = [("STAGING", 1.0)];
+                compute_pipeline(
+                    device,
+                    &self.module,
+                    "find_contacts",
+                    &self.find.layout,
+                    &staging,
+                )
+            })
             .clone()
     }
 
@@ -974,6 +991,9 @@ pub struct GpuCloth {
     /// frame count at which its upper layers are laid since the last start (0: they are).
     stage_frames: u64,
     staged_until: u64,
+    /// The `find_contacts` of the frames of the stage, and the passes of its lay.
+    find_staging: Option<wgpu::ComputePipeline>,
+    lays: u32,
     patches: u32,
     /// The dynamic offset of each colour's range.
     range_offsets: Vec<u32>,
@@ -1314,6 +1334,8 @@ impl GpuCloth {
             lay_group,
             stage_frames,
             staged_until: stage_frames,
+            find_staging: (stage_frames > 0).then(|| pipelines.staging_pipeline(device)),
+            lays: collision.as_ref().map_or(0, Collision::lays),
             patches,
             range_offsets,
             frames: 0,
@@ -1452,11 +1474,11 @@ impl GpuCloth {
                 pass.set_pipeline(&pipelines.pairs.pipeline);
                 pass.set_bind_group(0, &self.pairs_group, &[]);
                 pass.dispatch_workgroups(patches.div_ceil(WORKGROUP), 1, 1);
-                let find = match frame < self.staged_until {
-                    true => &pipelines.find_staging,
-                    false => &pipelines.find,
+                let find = match &self.find_staging {
+                    Some(staging) if frame < self.staged_until => staging,
+                    _ => &pipelines.find.pipeline,
                 };
-                pass.set_pipeline(&find.pipeline);
+                pass.set_pipeline(find);
                 pass.set_bind_group(0, &self.find_group, &[]);
                 pass.dispatch_workgroups(groups, 1, 1);
             }
@@ -1497,14 +1519,17 @@ impl GpuCloth {
                     pass.dispatch_workgroups(springs.div_ceil(WORKGROUP), 1, 1);
                 }
             }
-            // The staged drape: the upper layers are laid at the end of its last frame.
+            // The staged drape: the upper layers are laid at the end of its last frame, one pass
+            // for each layer (cpu.rs `lay`).
             if frame + 1 == self.staged_until {
-                pass.set_pipeline(&pipelines.snapshot.pipeline);
-                pass.set_bind_group(0, &self.snapshot_group, &[]);
-                pass.dispatch_workgroups(groups, 1, 1);
-                pass.set_pipeline(&pipelines.lay.pipeline);
-                pass.set_bind_group(0, &self.lay_group, &[]);
-                pass.dispatch_workgroups(groups, 1, 1);
+                for _ in 0..self.lays {
+                    pass.set_pipeline(&pipelines.snapshot.pipeline);
+                    pass.set_bind_group(0, &self.snapshot_group, &[]);
+                    pass.dispatch_workgroups(groups, 1, 1);
+                    pass.set_pipeline(&pipelines.lay.pipeline);
+                    pass.set_bind_group(0, &self.lay_group, &[]);
+                    pass.dispatch_workgroups(groups, 1, 1);
+                }
             }
         }
         let normals = self
