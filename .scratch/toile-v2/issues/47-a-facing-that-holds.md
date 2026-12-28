@@ -28,7 +28,7 @@ Sizes: the chart's women's S, M, XL bodies, the sample pattern scaled by bust (x
 1. *Sewing flips the middle of the front neckline.* The pieces start about 8 cm in front of the neck; the shoulder seams pull the neckline back in some 30 frames, and its middle and the facing crumple and cross (section pictures; the front crumples with cloth collision off too).
 2. *The collision between facing and bodice then keeps the crumple as a tangle.* It has no untangling. In failing runs the facing passes through itself (up to 111 edge crossings) and through the front, and at rest up to 51 of 187 facing-to-front edge contacts push against the side the cloth is on, up to 6.7 mm deep. That force leaves seams open, holds the bodice narrow or keeps it moving. Which tangle forms, if any, depends on small differences.
 
-With no collision between the facing and the bodice (nine cases and six meshes) every run rests, seams are at most 0.49 mm and the bodice ends wide; but the facing then lies partly inside the front, which is what the collision is for.
+With no collision between the facing and the bodice (nine cases, then six more meshes) every run rests, seams are at most 0.49 mm and the bodice ends wide. The facing then lies partly inside the front, which is what the collision is for.
 
 **The widths (197 mm at 40°, 172 mm at 30°, ticket 43)** are not the arm and not the start placement: they are whether the tangle formed. 40° ends narrow on some meshes; 35° and 39° end wide with other settings.
 
@@ -38,12 +38,13 @@ With no collision between the facing and the bodice (nine cases and six meshes) 
 |---|---|
 | 12 steps of 12 iterations | all narrow; 1 passes |
 | No friction | none rests |
-| Contact stiffness × 10; contact radius × 2 | unstable, seams 3.6 to 20 mm; none passes |
+| Contact stiffness × 10 | unstable, seams 3.6 to 20 mm; none passes |
+| Contact radius × 2 | seams 1.2 to 2.2 mm; none passes |
 | Bending × 3 on the bodice | 3 pass |
 | Air drag × 5; seam closing speed ÷ 3 | 2 pass each |
 | Layers keep the side they are on (no layer rule) | seams all under 1 mm, all rest; facing ends inside the front in most |
 | The same, with drag × 5 and speed ÷ 3 | 7 pass, but 2 of 6 other meshes: chance again |
-| Layer rule only for face contacts | wide, seams under 1 mm; facing inside or not at rest |
+| Layer rule only for face contacts | 3 pass; seams under 1 mm, facing inside or not at rest |
 | Side from the triangle's winding instead of the body | none passes |
 | Facing held on the front (no contact between them) for 240 frames | 3 pass |
 | Without front-to-back or self contacts | still fails (so the facing-to-bodice contacts) |
