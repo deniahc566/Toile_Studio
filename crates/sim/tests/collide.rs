@@ -393,48 +393,25 @@ fn bodice_with_a_facing() -> (toile_engine::Engine, PieceId) {
     (engine, id)
 }
 
-#[test]
-fn the_sample_bodice_with_a_facing_on_layer_1_rests_with_the_facing_outside() {
-    use toile_avatar::{Avatar, Shape};
-    use toile_mesher::mesh_inputs;
-    use toile_sim::{cloth_seams, is_calm, sew::seam_gaps, unpin_sewn};
-    let (engine, facing) = bodice_with_a_facing();
-    let meshes: Vec<(PieceId, Mesh)> = mesh_inputs(&engine)
-        .into_iter()
-        .map(|(id, input)| (id, mesh(&input).unwrap()))
-        .collect();
-    let mut pieces: Vec<ClothPiece<'_>> = meshes
-        .iter()
-        .filter_map(|(id, mesh)| ClothPiece::placed(engine.piece(*id)?, mesh, 1, Avatar::sample()))
-        .collect();
-    assert_eq!(pieces.len(), 3);
-    assert_eq!(pieces[2].layer, 1);
-    // The facing in silk satin (light and soft: it lies on the front; a 50 mm band of the
-    // default fabric stands off the neckline), the bodice in the default fabric.
-    pieces[2].fabric = Fabric::preset("silk-satin").unwrap();
-    let seams = cloth_seams(&engine, &pieces);
-    unpin_sewn(&mut pieces, &seams);
-    let body = Arc::new(Body::of_shape(Shape::sample()));
-    let setup = ClothSetup::sewn(&pieces, &seams)
-        .with_cloth_collision(true)
-        .with_body(body.clone());
-    let gap = contact_distance(&Fabric::default()) / 2.0
-        + contact_distance(&Fabric::preset("silk-satin").unwrap()) / 2.0;
-    let mut solver = CpuSolver::new(setup, SimParams::default());
-    let (mut calm, mut rest, mut contacts) = (0, None, 0);
-    for frame in 0..1200 {
-        solver.frame();
-        contacts = contacts.max(solver.contacts().map_or(0, |c| c.count()));
-        calm = if is_calm(solver.rms_speed(), solver.max_speed()) {
-            calm + 1
-        } else {
-            0
-        };
-        if calm >= 30 {
-            rest = Some(frame);
-            break;
-        }
-    }
+/// How the facing lies on the front, and the cloth's seams and body.
+struct FacingLies {
+    /// Its vertices over the front, and the nearest one outside it, m.
+    over: usize,
+    lowest: f32,
+    /// The most open seam, m.
+    seam: f32,
+    /// The nearest vertex to the body, m.
+    nearest: f64,
+}
+
+fn facing_lies(
+    solver: &CpuSolver,
+    meshes: &[(PieceId, Mesh)],
+    facing: PieceId,
+    shape: &toile_avatar::Shape,
+) -> FacingLies {
+    use toile_sim::sew::seam_gaps;
+    let body = solver.setup().body.clone().unwrap();
     let setup = solver.setup();
     let (front, cloth_facing) = (&setup.pieces[0], &setup.pieces[2]);
     assert_eq!(cloth_facing.piece, facing);
@@ -476,9 +453,65 @@ fn the_sample_bodice_with_a_facing_on_layer_1_rests_with_the_facing_outside() {
     }
     let nearest = x
         .iter()
-        .map(|p| Shape::sample().distance(p.as_dvec3()))
+        .map(|p| shape.distance(p.as_dvec3()))
         .fold(f64::MAX, f64::min);
     let seam = seam_gaps(setup, x).fold(0.0, f32::max);
+    FacingLies {
+        over,
+        lowest,
+        seam,
+        nearest,
+    }
+}
+
+#[test]
+fn the_sample_bodice_with_a_facing_on_layer_1_rests_with_the_facing_outside() {
+    use toile_avatar::{Avatar, Shape};
+    use toile_mesher::mesh_inputs;
+    use toile_sim::{cloth_seams, is_calm, unpin_sewn};
+    let (engine, facing) = bodice_with_a_facing();
+    let meshes: Vec<(PieceId, Mesh)> = mesh_inputs(&engine)
+        .into_iter()
+        .map(|(id, input)| (id, mesh(&input).unwrap()))
+        .collect();
+    let mut pieces: Vec<ClothPiece<'_>> = meshes
+        .iter()
+        .filter_map(|(id, mesh)| ClothPiece::placed(engine.piece(*id)?, mesh, 1, Avatar::sample()))
+        .collect();
+    assert_eq!(pieces.len(), 3);
+    assert_eq!(pieces[2].layer, 1);
+    // The facing in silk satin (light and soft: it lies on the front; a 50 mm band of the
+    // default fabric stands off the neckline), the bodice in the default fabric.
+    pieces[2].fabric = Fabric::preset("silk-satin").unwrap();
+    let seams = cloth_seams(&engine, &pieces);
+    unpin_sewn(&mut pieces, &seams);
+    let body = Arc::new(Body::of_shape(Shape::sample()));
+    let setup = ClothSetup::sewn(&pieces, &seams)
+        .with_cloth_collision(true)
+        .with_body(body.clone());
+    let gap = contact_distance(&Fabric::default()) / 2.0
+        + contact_distance(&Fabric::preset("silk-satin").unwrap()) / 2.0;
+    let mut solver = CpuSolver::new(setup, SimParams::default());
+    let (mut calm, mut rest, mut contacts) = (0, None, 0);
+    for frame in 0..1200 {
+        solver.frame();
+        contacts = contacts.max(solver.contacts().map_or(0, |c| c.count()));
+        calm = if is_calm(solver.rms_speed(), solver.max_speed()) {
+            calm + 1
+        } else {
+            0
+        };
+        if calm >= 30 {
+            rest = Some(frame);
+            break;
+        }
+    }
+    let FacingLies {
+        over,
+        lowest,
+        seam,
+        nearest,
+    } = facing_lies(&solver, &meshes, facing, Shape::sample());
     println!(
         "bodice with a facing on layer 1: at rest at frame {rest:?}, {contacts} contacts at most; {over} facing vertices over the front, \
          the nearest {:.2} mm outside it (contact distance {:.2} mm); seams {:.2} mm; nearest to the body {:.2} mm",
@@ -498,6 +531,183 @@ fn the_sample_bodice_with_a_facing_on_layer_1_rests_with_the_facing_outside() {
     );
     assert!(seam < 1.0e-3, "a seam is {seam} m open");
     assert!(nearest > 0.0, "a vertex is inside the body");
+}
+
+/// The fixture's pieces with x scaled by `sx` and y by `sy` (a size of the sample bodice), the
+/// facing where it is sewn as before.
+fn scale(engine: &mut toile_engine::Engine, facing: PieceId, sx: f64, sy: f64) {
+    use toile_engine::{Command, HandleEnd};
+    let at = |p: Point| Point::new(p.x * sx, p.y * sy);
+    let pieces: Vec<_> = engine.pieces().cloned().collect();
+    for piece in &pieces {
+        for segment in piece.outline() {
+            let position = at(piece.point(segment.start).unwrap());
+            let point = segment.start;
+            engine
+                .apply(Command::SetPointPosition { point, position })
+                .unwrap();
+        }
+        for (segment, _, curve) in piece.segments() {
+            if let Segment::Cubic { ctrl1, ctrl2, .. } = curve {
+                for (handle, position) in [(HandleEnd::Start, ctrl1), (HandleEnd::End, ctrl2)] {
+                    engine
+                        .apply(Command::MoveHandle {
+                            segment,
+                            handle,
+                            position: at(position),
+                        })
+                        .unwrap();
+                }
+            }
+        }
+    }
+    let mut placement = engine.piece(facing).unwrap().placement().unwrap().clone();
+    placement.shift.y *= sy;
+    engine
+        .apply(Command::SetPlacement {
+            piece: facing,
+            placement,
+        })
+        .unwrap();
+}
+
+/// v2 ticket 47: the facing of the test above stays where it is laid on other meshes and sizes
+/// too (it held at 100 % by chance: sewing crumpled the two together). The limits are those of
+/// that test; "at rest" is the app's own rule ([`RestWatch`], read every 6 frames), as it is
+/// what the app stops on: the stricter rule of the test above (calm for 30 frames) can miss a
+/// cloth where one or two vertices twitch just over its limit, and is printed beside it.
+#[test]
+fn the_facing_stays_outside_on_other_meshes_and_sizes() {
+    // The mesh edge lengths (times the fixture's), and a size's scale of the sample and its body.
+    let meshes = [0.95, 0.98, 1.0, 1.02, 1.05].map(|m| (format!("mesh {m}"), m, None));
+    let sizes = [
+        ("S", [157.0, 83.0, 65.0, 89.0, 32.0, 35.0, 36.0, 53.0]),
+        ("M", [162.5, 88.0, 70.0, 94.0, 33.0, 36.0, 37.0, 54.0]),
+        ("XL", [167.0, 97.0, 79.0, 102.0, 35.0, 38.0, 38.5, 56.0]),
+    ]
+    .map(|(name, m)| (format!("size {name}"), 1.0, Some(m)));
+    let cases: Vec<_> = meshes.into_iter().chain(sizes).collect();
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let failed = std::sync::Mutex::new(Vec::new());
+    std::thread::scope(|threads| {
+        for _ in 0..std::thread::available_parallelism().map_or(1, |n| n.get()) {
+            threads.spawn(|| {
+                loop {
+                    let k = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                    let Some((name, mesh_scale, size)) = cases.get(k) else {
+                        break;
+                    };
+                    if !facing_holds(name, *mesh_scale, *size) {
+                        failed.lock().unwrap().push(name.clone());
+                    }
+                }
+            });
+        }
+    });
+    let failed = failed.into_inner().unwrap();
+    assert!(failed.is_empty(), "the facing does not hold: {failed:?}");
+}
+
+/// One case of the test above: true if every limit holds where the app would stop.
+fn facing_holds(name: &str, mesh_scale: f64, size: Option<[f64; 8]>) -> bool {
+    use toile_avatar::{Avatar, Measurements};
+    use toile_engine::Command;
+    use toile_mesher::mesh_inputs;
+    use toile_sim::gpu::RestWatch;
+    use toile_sim::{cloth_seams, is_calm, unpin_sewn};
+    let mut measurements = Measurements::DEFAULT;
+    let (mut engine, facing) = bodice_with_a_facing();
+    if let Some(
+        [
+            height,
+            bust,
+            waist,
+            hip,
+            neck,
+            shoulder,
+            back_length,
+            arm_length,
+        ],
+    ) = size
+    {
+        measurements = Measurements {
+            height,
+            bust,
+            waist,
+            hip,
+            neck,
+            shoulder,
+            back_length,
+            arm_length,
+            ..measurements
+        };
+        scale(&mut engine, facing, bust / 88.0, height / 175.0);
+    }
+    let lengths: Vec<_> = engine
+        .pieces()
+        .map(|p| (p.id(), p.mesh_edge_length()))
+        .collect();
+    for (piece, length) in lengths {
+        engine
+            .apply(Command::SetMeshEdgeLength {
+                pieces: vec![piece],
+                length: length * mesh_scale,
+            })
+            .unwrap();
+    }
+    let avatar = Avatar::new(measurements);
+    let meshes: Vec<(PieceId, Mesh)> = mesh_inputs(&engine)
+        .into_iter()
+        .map(|(id, input)| (id, mesh(&input).unwrap()))
+        .collect();
+    let mut pieces: Vec<ClothPiece<'_>> = meshes
+        .iter()
+        .filter_map(|(id, mesh)| ClothPiece::placed(engine.piece(*id)?, mesh, 1, &avatar))
+        .collect();
+    pieces[2].fabric = Fabric::preset("silk-satin").unwrap();
+    let seams = cloth_seams(&engine, &pieces);
+    unpin_sewn(&mut pieces, &seams);
+    let setup = ClothSetup::sewn(&pieces, &seams)
+        .with_cloth_collision(true)
+        .with_body(Arc::new(Body::of_shape(avatar.shape())));
+    let gap = contact_distance(&Fabric::default()) / 2.0
+        + contact_distance(&Fabric::preset("silk-satin").unwrap()) / 2.0;
+    let params = SimParams::default();
+    let mut solver = CpuSolver::new(setup, params);
+    let mut watch = RestWatch::default();
+    let (mut calm, mut strict, mut rest) = (0, None, None);
+    for frame in 1..=1200 {
+        solver.frame();
+        calm = if is_calm(solver.rms_speed(), solver.max_speed()) {
+            calm + 1
+        } else {
+            0
+        };
+        if calm >= 30 {
+            strict.get_or_insert(frame);
+        }
+        // The limits are read where the app stops; the run goes on only for the strict rule.
+        if rest.is_none() && frame % 6 == 0 && watch.observe(&solver.motion(), params.frame_time) {
+            let lies = facing_lies(&solver, &meshes, facing, avatar.shape());
+            rest = Some((frame, lies));
+        }
+        if rest.is_some() && strict.is_some() {
+            break;
+        }
+    }
+    let Some((rest, lies)) = rest else {
+        println!("facing, {name}: not at rest (calm for 30 frames: {strict:?})");
+        return false;
+    };
+    println!(
+        "facing, {name}: at rest at frame {rest} (calm for 30 frames: {strict:?}); {} vertices \
+         over the front, the nearest {:.2} mm outside it; seams {:.2} mm; body {:.2} mm",
+        lies.over,
+        lies.lowest * 1.0e3,
+        lies.seam * 1.0e3,
+        lies.nearest * 1.0e3
+    );
+    lies.over >= 10 && lies.lowest > gap - 0.5e-3 && lies.seam < 1.0e-3 && lies.nearest > 0.0
 }
 
 /// The cloth of a sample (`bodice`, `t-shirt`) on the sample avatar, sewn, with its body.
