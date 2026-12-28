@@ -529,23 +529,58 @@ def ponytail(head, clip):
     back = flow.pole
     side = unit(np.cross([0, 1, 0], back))
     up = np.cross(back, side)
+    # One full tail: a soft core, locks over it that end at their own lengths, and a few loose
+    # hairs at the end.
     parts = [hair]
-    for k in range(16):
-        angle = 2 * np.pi * k / 16 + rng.uniform(-0.2, 0.2)
-        ring = 0.004 + 0.010 * rng.uniform(0.3, 1)
-        offset = side * np.cos(angle) * ring + up * np.sin(angle) * ring
-        length = rng.uniform(0.22, 0.30)
-        s = np.linspace(0, 1, 18)
+    def middle(s):
         out = 0.050 * np.sin(np.clip(s * 2.2, 0, np.pi / 2)) + 0.012 * s
-        drop = length * s**1.5 - 0.012 * np.sin(np.pi * np.clip(s * 2.5, 0, 1))
-        spread = 1 + 1.6 * np.sin(np.pi * np.clip(s, 0, 0.85))
-        path = root + back[None, :] * out[:, None] - np.array([0, 1.0, 0]) * drop[:, None] + offset[None, :] * spread[:, None]
-        path = path + side[None, :] * (rng.uniform(-0.012, 0.012) * s**2)[:, None]
-        outward = unit(np.broadcast_to(offset + back * 0.004, path.shape))
-        across = unit(np.cross(outward, np.gradient(path, axis=0)))
-        width = 0.022 * (1 - 0.55 * s**2)
-        # From where a lock of the atlas is full: its thin beginning is not the tail's.
-        parts.append(ribbon(path, across, width, LOCK_U, (0.15, 1.0), bulge=0.003, out=outward, n=4))
+        drop = 0.25 * s**1.5 - 0.012 * np.sin(np.pi * np.clip(s * 2.5, 0, 1))
+        return root + back[None, :] * out[:, None] - np.array([0, 1.0, 0]) * drop[:, None]
+
+    def around(s, turn, lift=1.0, sway=0.0):
+        """A point on the tail's outline (or `lift` times as far from its middle), and the way
+        out of it there."""
+        path = middle(s)
+        along = unit(middle(s + 0.01) - middle(np.maximum(s - 0.01, 0.0)))
+        outward = unit(back - along * (along @ back)[:, None])
+        over = np.cross(along, outward)
+        way = np.cos(turn)[..., None] * outward + np.sin(turn)[..., None] * over
+        # Narrow at the tie, full below it, thinner to the end.
+        full = np.interp(s, [0.0, 0.1, 0.32, 0.55, 0.8, 1.0, 1.3], [0.013, 0.019, 0.027, 0.023, 0.015, 0.004, 0.001])
+        # Less deep than wide.
+        deep = 1 - 0.25 * np.cos(turn) ** 2
+        return path + way * (full * deep * lift)[..., None] + side * (sway * s**2)[..., None], way
+
+    s = np.linspace(0.0, 0.93, 18)
+    sides = 14
+    turn = np.linspace(0, 2 * np.pi, sides + 1)
+    core = np.stack([around(s, np.full_like(s, a), 0.85)[0] for a in turn], 1)
+    # The cap's strands, mirrored around.
+    u = CAP_U[0] + (CAP_U[1] - CAP_U[0]) * 0.5 * (1 - np.abs((np.arange(sides + 1) / sides * 4) % 2 - 1))
+    u, v = np.meshgrid(u, 0.12 + 0.68 * s / s[-1])
+    parts.append(mesh(core.reshape(-1, 3), np.stack([u, v], -1).reshape(-1, 2), grid_tris(len(s), sides + 1, flip=True)))
+    for k in range(25):
+        start = 2 * np.pi * k / 25 + rng.uniform(-0.15, 0.15)
+        end = rng.uniform(0.82, 1.14) if k % 3 else rng.uniform(0.6, 0.9)
+        s = np.linspace(0.0, end, 13)
+        twist = start + rng.uniform(-0.5, 0.5) * s
+        lift = rng.uniform(0.9, 1.04) + (0.1 * rng.uniform() if k % 5 == 0 else 0.0) * s
+        path, way = around(s, twist, lift, rng.uniform(-0.014, 0.014))
+        across = unit(np.cross(way, np.gradient(path, axis=0)))
+        width = rng.uniform(0.011, 0.016) * (1 - 0.72 * (s / end) ** 2)
+        u0 = LOCK_U[0] + (LOCK_U[1] - LOCK_U[0]) * rng.uniform(0, 0.25)
+        parts.append(ribbon(path, across, width, (u0, u0 + (LOCK_U[1] - LOCK_U[0]) * 0.75), (0.1, 1.0), bulge=0.0025, out=way, n=4))
+    # Loose hairs: most near the end, a few from higher up.
+    for k in range(56):
+        end = rng.uniform(0.95, 1.24) if k % 5 else rng.uniform(0.5, 0.9)
+        s = np.linspace(max(end - rng.uniform(0.3, 0.55), 0.04), end, 7)
+        lift = rng.uniform(0.9, 1.0) + rng.uniform(0.0, 0.45) * ((s - s[0]) / (end - s[0])) ** 2
+        path, way = around(s, rng.uniform(0, 2 * np.pi) + rng.uniform(-0.6, 0.6) * s, lift, rng.uniform(-0.02, 0.02))
+        across = unit(np.cross(way, np.gradient(path, axis=0)))
+        t = np.linspace(0, 1, 7)
+        width = rng.uniform(0.0003, 0.0008) * (1 - t**2)
+        u0 = rng.uniform(ROPE[0], ROPE[1] - 0.012)
+        parts.append(ribbon(path, across, width, (u0, u0 + 0.01), (0.75, 0.25), out=way, n=2))
     # The tie.
     turn = np.linspace(0, 2 * np.pi, 25)
     path = root + back * 0.016 + side * (0.016 * np.cos(turn))[:, None] + up * (0.016 * np.sin(turn))[:, None]
