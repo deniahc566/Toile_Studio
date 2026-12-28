@@ -8,7 +8,7 @@
 
 **Blocked by:** 40, 42; the contacts work of ticket 41 (both change drape numbers)
 
-**Status:** parked: no arm angle from 35° to 38° passes every drape test (tried again after ticket 47); the arms stay at 40° (nothing shipped)
+**Status:** parked: no arm angle from 35° to 38° passes every drape test (tried again after ticket 47); the arms stay at 40°. Only the collar fix (c) ships
 
 ## Done when
 
@@ -19,7 +19,7 @@
 - [ ] CPU and GPU match (0 m difference).
 - [ ] Pictures at 64 samples looked at; README and Result.
 
-## Result (2026-12-28, after ticket 47; not built)
+## Result (2026-12-28, after ticket 47; the angle is not built)
 
 The arms stay at 40°. Ticket 47 removed the block it was about (the bodice with a facing passes at 35°, and the other failures listed before are gone), but no angle from 35° to 38° passes every drape test. The code of the try is in the history of the branch (up to `d527ec9`) and is reverted. The shoulder part stays dropped.
 
@@ -36,7 +36,7 @@ With the collar fixed (below), 36°, 37° and 38° still fail one test each (bol
 
 **(b), the yoke.** The test compares two drapes of the same run, not recorded numbers. It is chance with the mesh, at 40° too: one of 9 meshes (95 to 105 %) fails there (20.4 mm at 95 %; the other eight are 13.9 to 18.2 mm). At 35° two of the 9 are over 20 mm (21.7 and 22.4) and one more leaves a corner seam 1.52 mm open (limit 1.5); the other six are 14.0 to 17.4 mm. No body-wide shift: the pieces move 2 to 5 mm on average, and folds that form differently make the far end of the spread. Not fixed.
 
-**(c), the collar.** Also chance with the mesh, at 40° too: at 102 % a vertex juts 6.3 mm, and at 101 % one place of cloth is over the collar. Cause: the step that lifts the leaf over cloth that comes through it lifted one vertex by itself (with that step off, the edge juts 2.8 mm and the cloth shows through). A fix held on every mesh tried (at most 5.1 mm): the lift tapers along the free edge of a flat collar (on a shirt collar it took men's S 8.3 mm off the cloth, limit 8). It is reverted with the rest; it could ship without the angle (`git diff 735f78c d527ec9 -- crates/sim`).
+**(c), the collar.** Also chance with the mesh, at 40° too: at 102 % a vertex juts 6.3 mm, and at 101 % one place of cloth is over the collar. Cause: the step that lifts the leaf over cloth that comes through it lifted one vertex by itself (with that step off, the edge juts 2.8 mm and the cloth shows through). A fix held on every mesh tried (at most 5.1 mm): the lift tapers along the free edge of a flat collar (on a shirt collar it took men's S 8.3 mm off the cloth, limit 8). This part ships without the angle, with a test on a 99 % mesh (6.1 mm before).
 
 **Seen at 38°** (64 samples, WebGL2 and the CPU cloth, the person): T-shirt, long-sleeved shirt and dress on women and men, and the men's jacket, look as at 40° ([women](../pictures/43/women-40-38.jpg), [men](../pictures/43/men-40-38.jpg)). **The women's M jacket is worse:** the left sleeve hangs in a pouch under the armpit, which it does not at 40°. Over four sizes ([backs](../pictures/43/jacket-back-sizes-40-38.jpg)) the pouch shows at M, L and XL at 38°, and a smaller one at L and XL at 40°: it is not new, but more frequent. By the rule that no garment may look worse, 38° fails on looks too.
 
