@@ -975,7 +975,7 @@ impl CollarLeaf {
     /// For a flat collar (a folded one stands farther from the cloth with it, past its limit).
     /// Where a vertex of a straight part of the free edge is lifted, the ones beside it along the
     /// edge go up with it, to within [`TAPER`] of its lift: one vertex lifted by itself sticks
-    /// out of the edge as a spike. A lift only grows, so what was clear of the cloth stays clear.
+    /// out of the edge as a spike. A lift is only ever replaced by a longer one.
     fn taper(&self, lifts: &mut [Vec3]) {
         let was = lifts.to_vec();
         for straight in &self.straight {
