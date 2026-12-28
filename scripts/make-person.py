@@ -1549,9 +1549,12 @@ def person(base, kind, spec, out):
     # The hair, of the head's own shape.
     ear = sum(np.linalg.norm(base.target(f"ears/{side}-ear-scale-incr"), axis=1) for side in "lr")[:BODY]
     of_head = base.weights[:, head_bones].sum(1)[:BODY] > 0.5
+    # The middle of an ear is where the hairline goes over it.
+    ear_at = body[of_head & (ear > 0.85 * ear.max()) & (body[:, 0] > 0)].mean(0)
+    # Without the ears: their rims would make the head there as wide as they are.
     on_head = (of_head & (ear < 0.25 * ear.max()))[quads].all(1)
     head_tris = np.concatenate([quads[on_head][:, [0, 1, 2]], quads[on_head][:, [0, 2, 3]]])
-    hair_head = person_hair.Head(body, head_tris, eye[1], kind)
+    hair_head = person_hair.Head(body, head_tris, eye[1], kind, ear_at)
     hairs = {name: person_hair.STYLES[name](hair_head, clip) for name in spec["hair"]}
     lashes = fitted(spec["lashes"][0])
     lashes["p"] = eye_grow(lashes["p"], eye_middles, grow)
