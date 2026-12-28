@@ -393,7 +393,7 @@ The 3D view draws a woman or a man in place of the mannequin (Avatar tab: Show a
 
 ```
 scripts/make-person.py (numpy, Pillow; the CC0 data of ara3d-data 1.4.0, not in the repository)
-   shape, face, pose (arms 38°), eyes, brows, lashes, shoes, texture atlases, per vertex what the fit does
+   shape, face, pose (arms 40°), eyes, brows, lashes, shoes, texture atlases, per vertex what the fit does
    scripts/person_hair.py: the hair (low bun, ponytail, short cut), strands made by code
    ─▶ cargo run -p toile-avatar --bin make-person: the body laid on the default mannequin, occlusion
    ─▶ crates/avatar/assets/person/<kind>.person, <kind>-<style>.hair, <kind>-detail.webp, hair.webp

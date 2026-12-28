@@ -111,10 +111,6 @@ const DRAWS: usize = 3;
 /// The width of the seam at the neck edge (a seam allowance), m: no lift there.
 const SEAM: f32 = 0.01;
 
-/// The most that the lift of a vertex of a straight part of the free edge (where the cloth comes
-/// through the leaf) is over the lift of the one beside it, m.
-const TAPER: f32 = 0.002;
-
 /// The passes that even the free edge, and how far a vertex goes in each (under 0.5, or the passes
 /// would grow a bump instead).
 const EVENINGS: usize = 6;
@@ -962,36 +958,11 @@ impl CollarLeaf {
                     }
                 }
             }
-            if self.kind != CollarKind::Folded {
-                self.taper(&mut lifts);
-            }
             for (p, lift) in laid.iter_mut().zip(lifts) {
                 *p += lift;
             }
         }
         laid
-    }
-
-    /// For a flat collar (a folded one stands farther from the cloth with it, past its limit).
-    /// Where a vertex of a straight part of the free edge is lifted, the ones beside it along the
-    /// edge go up with it, to within [`TAPER`] of its lift: one vertex lifted by itself sticks
-    /// out of the edge as a spike. A lift only grows, so what was clear of the cloth stays clear.
-    fn taper(&self, lifts: &mut [Vec3]) {
-        let was = lifts.to_vec();
-        for straight in &self.straight {
-            for &i in &straight.at {
-                let lift = was[i as usize];
-                for end in straight.ends {
-                    let beside = self.index[end as usize] as usize;
-                    let least = lift.length() - TAPER;
-                    if let Some(other) = lifts.get_mut(beside)
-                        && other.length() < least
-                    {
-                        *other = lift.normalize_or_zero() * least;
-                    }
-                }
-            }
-        }
     }
 
     /// Evens the free edge of `laid` where the pattern's edge is about straight, and takes the mesh
